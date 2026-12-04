@@ -26,7 +26,7 @@ const OnlineScript := preload("res://online.gd")
 const PropsScript := preload("res://props.gd")
 const SpawnMenuScript := preload("res://spawn_menu.gd")
 const InterfaceTheme := preload("res://interface_theme.tres")
-const LobbyMapShader := preload("res://lobby_map.gdshader")
+const LobbyMannequin := preload("res://assets/mannequin.glb")
 
 # A simple checkerboard floor so you can actually see yourself moving.
 const CHECKER_SHADER := """
@@ -59,6 +59,10 @@ var spawn_menu # the Q menu (see spawn_menu.gd)
 # UI
 var menu: Control
 var lobby_content: Control
+var lobby_camera: Camera3D
+var lobby_preview: Node3D
+var lobby_time := 0.0
+var lobby_tween: Tween
 var settings_button: Button
 var host_button: Button
 var join_button: Button
@@ -92,12 +96,17 @@ func _ready() -> void:
 	players_root.name = "Players"
 	add_child(players_root)
 
+	_build_lobby_preview()
 	_build_ui()
+	_show_lobby_actions()
 
 	pause_menu = PauseMenuScript.new()
 	pause_menu.settings = settings
 	pause_menu.leave_requested.connect(_on_leave_requested)
-	pause_menu.lobby_settings_closed.connect(_show_lobby_actions)
+	pause_menu.lobby_settings_closed.connect(func() -> void:
+		_show_lobby_actions()
+		settings_button.grab_focus()
+	)
 	add_child(pause_menu)
 
 	props = PropsScript.new()
@@ -119,7 +128,10 @@ func _ready() -> void:
 	_handle_launch_args()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if menu.visible:
+		lobby_time += delta
+		_move_lobby_camera()
 	crosshair.visible = pause_menu.in_game and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	fps_label.visible = settings.show_fps
 	if settings.show_fps:
@@ -220,8 +232,10 @@ func _leave_game(message: String) -> void:
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_clear_notification()
-	menu.visible = true
-	lobby_content.show()
+	menu.show()
+	lobby_preview.show()
+	lobby_camera.make_current()
+	_show_lobby_actions()
 	_set_buttons_disabled(false)
 	_set_status(message)
 	host_button.grab_focus()
@@ -392,6 +406,33 @@ func _build_spawn_box() -> void:
 # UI (menu + in-game overlay), built in code so there are no extra scene files
 # ---------------------------------------------------------------------------
 
+func _build_lobby_preview() -> void:
+	lobby_preview = Node3D.new()
+	add_child(lobby_preview)
+
+	for side in [-1, 1]:
+		var mannequin := LobbyMannequin.instantiate() as Node3D
+		lobby_preview.add_child(mannequin)
+		mannequin.position = Vector3(side * 1.85, SPAWN_BOX_SIZE.y, 0.1)
+		mannequin.rotation.y = -side * 0.35
+		var animation := mannequin.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		if animation and animation.has_animation(PlayerScript.ANIMATIONS[0]):
+			animation.play(PlayerScript.ANIMATIONS[0])
+
+	lobby_camera = Camera3D.new()
+	lobby_camera.fov = 43
+	lobby_camera.h_offset = -2.5
+	add_child(lobby_camera)
+	_move_lobby_camera()
+	lobby_camera.make_current()
+
+
+func _move_lobby_camera() -> void:
+	var angle := 0.47 + sin(lobby_time * 0.19) * 0.20
+	lobby_camera.position = Vector3(sin(angle) * 10.5, 5.3, cos(angle) * 10.5)
+	lobby_camera.look_at(Vector3(0.0, 1.6, 0.0))
+
+
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -401,19 +442,16 @@ func _build_ui() -> void:
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(menu)
 
-	var background := ColorRect.new()
-	background.color = Color("#14161a")
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	menu.add_child(background)
-
-	lobby_content = CenterContainer.new()
-	lobby_content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	lobby_content = PanelContainer.new()
+	lobby_content.theme_type_variation = &"MenuRail"
+	lobby_content.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	lobby_content.offset_right = 416
 	menu.add_child(lobby_content)
 
-	var layout := HBoxContainer.new()
-	layout.add_theme_constant_override("separation", 68)
+	var layout := VBoxContainer.new()
+	layout.alignment = BoxContainer.ALIGNMENT_CENTER
+	layout.add_theme_constant_override("separation", 20)
 	lobby_content.add_child(layout)
-	_build_lobby_identity(layout)
 	_build_lobby_actions(layout)
 	_build_notification(layer)
 	_build_crosshair(layer)
@@ -432,56 +470,15 @@ func _build_ui() -> void:
 	layer.add_child(fps_label)
 
 
-func _build_lobby_identity(layout: HBoxContainer) -> void:
-	var identity := VBoxContainer.new()
-	identity.custom_minimum_size.x = 548
-	identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	identity.add_theme_constant_override("separation", 14)
-	layout.add_child(identity)
-
-	var version := Label.new()
-	version.text = "VERSION %s" % _game_version()
-	version.theme_type_variation = &"KeyLabel"
-	version.add_theme_font_size_override("font_size", 14)
-	identity.add_child(version)
-
+func _build_lobby_actions(box: VBoxContainer) -> void:
 	var title := Label.new()
 	title.text = "Multiplayer\nPrototype"
 	title.theme_type_variation = &"TechnicalLabel"
-	title.add_theme_font_size_override("font_size", 66)
-	title.add_theme_constant_override("line_spacing", -13)
-	identity.add_child(title)
+	title.add_theme_font_size_override("font_size", 39)
+	title.add_theme_constant_override("line_spacing", -10)
+	box.add_child(title)
 
-	var subtitle := Label.new()
-	subtitle.text = "A two-player sandbox."
-	subtitle.theme_type_variation = &"MutedLabel"
-	subtitle.add_theme_font_size_override("font_size", 21)
-	identity.add_child(subtitle)
-
-	var map := ColorRect.new()
-	map.custom_minimum_size.y = 228
-	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var map_material := ShaderMaterial.new()
-	map_material.shader = LobbyMapShader
-	map.material = map_material
-	identity.add_child(map)
-
-
-func _build_lobby_actions(layout: HBoxContainer) -> void:
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size.x = 444
-	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	layout.add_child(panel)
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 13)
-	panel.add_child(box)
-
-	var heading := Label.new()
-	heading.text = "Multiplayer session"
-	heading.theme_type_variation = &"TechnicalLabel"
-	heading.add_theme_font_size_override("font_size", 26)
-	box.add_child(heading)
+	box.add_child(HSeparator.new())
 
 	host_button = Button.new()
 	host_button.text = "Host game"
@@ -492,50 +489,43 @@ func _build_lobby_actions(layout: HBoxContainer) -> void:
 
 	box.add_child(HSeparator.new())
 
-	var code_label := Label.new()
-	code_label.text = "Room code"
-	box.add_child(code_label)
+	var join_modes := TabContainer.new()
+	join_modes.clip_tabs = false
+	box.add_child(join_modes)
 
 	var code_row := HBoxContainer.new()
-	box.add_child(code_row)
+	code_row.name = "Room code"
+	join_modes.add_child(code_row)
 	code_input = LineEdit.new()
-	code_input.accessibility_name = code_label.text
-	code_input.placeholder_text = "e.g. K7QM2X"
+	code_input.accessibility_name = "Room code"
+	code_input.placeholder_text = "Six-character code"
 	code_input.max_length = OnlineScript.ROOM_CODE_LENGTH
 	code_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	code_input.text_submitted.connect(func(_text: String) -> void: _join_with_code())
 	code_row.add_child(code_input)
 
 	join_code_button = Button.new()
-	join_code_button.text = "Join with code"
-	join_code_button.custom_minimum_size = Vector2(144, 42)
+	join_code_button.text = "Join"
+	join_code_button.custom_minimum_size = Vector2(68, 42)
 	join_code_button.pressed.connect(_join_with_code)
 	code_row.add_child(join_code_button)
 
-	var ip_label := Label.new()
-	ip_label.text = "IP address"
-	box.add_child(ip_label)
-
 	var ip_row := HBoxContainer.new()
-	box.add_child(ip_row)
+	ip_row.name = "IP address"
+	join_modes.add_child(ip_row)
 	ip_input = LineEdit.new()
-	ip_input.accessibility_name = ip_label.text
+	ip_input.accessibility_name = "IP address"
 	ip_input.text = "127.0.0.1"
-	ip_input.placeholder_text = "e.g. 192.168.1.20"
+	ip_input.placeholder_text = "Host IP address"
 	ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ip_input.text_submitted.connect(func(_text: String) -> void: _join())
 	ip_row.add_child(ip_input)
 
 	join_button = Button.new()
-	join_button.text = "Join by IP"
-	join_button.custom_minimum_size = Vector2(144, 42)
+	join_button.text = "Join"
+	join_button.custom_minimum_size = Vector2(68, 42)
 	join_button.pressed.connect(_join)
 	ip_row.add_child(join_button)
-
-	var ip_hint := Label.new()
-	ip_hint.text = "For same Wi-Fi or port-forwarded games."
-	ip_hint.theme_type_variation = &"MutedLabel"
-	box.add_child(ip_hint)
 
 	status_label = Label.new()
 	status_label.theme_type_variation = &"AccentLabel"
@@ -550,12 +540,14 @@ func _build_lobby_actions(layout: HBoxContainer) -> void:
 
 	settings_button = Button.new()
 	settings_button.text = "Settings"
+	settings_button.theme_type_variation = &"MenuAction"
 	settings_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	settings_button.pressed.connect(_on_main_menu_settings_pressed)
 	bottom_row.add_child(settings_button)
 
 	var quit_button := Button.new()
 	quit_button.text = "Quit"
+	quit_button.theme_type_variation = &"MenuAction"
 	quit_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	quit_button.pressed.connect(func() -> void: get_tree().quit())
 	bottom_row.add_child(quit_button)
@@ -618,12 +610,19 @@ func _on_main_menu_settings_pressed() -> void:
 
 func _show_lobby_actions() -> void:
 	lobby_content.show()
-	settings_button.grab_focus()
+	if lobby_tween:
+		lobby_tween.kill()
+	lobby_content.position.x = -18
+	lobby_content.modulate.a = 0.0
+	lobby_tween = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	lobby_tween.tween_property(lobby_content, "position:x", 0.0, 0.2)
+	lobby_tween.tween_property(lobby_content, "modulate:a", 1.0, 0.15)
 
 
 func _enter_game(title: String, details := "") -> void:
 	pause_menu.match_connection.text = title if details.is_empty() else "%s\n%s" % [title, details]
 	menu.hide()
+	lobby_preview.hide()
 	pause_menu.close_all()
 	pause_menu.in_game = true
 	spawn_menu.in_game = true
@@ -648,12 +647,6 @@ func _set_buttons_disabled(disabled: bool) -> void:
 	join_code_button.disabled = disabled
 	code_input.editable = not disabled
 	ip_input.editable = not disabled
-
-
-# The game's version number (version.txt; updates replace this file too).
-func _game_version() -> String:
-	var file := FileAccess.open("res://version.txt", FileAccess.READ)
-	return file.get_as_text().strip_edges() if file else "?"
 
 
 # Finds this computer's address on the local network (what a friend on the
