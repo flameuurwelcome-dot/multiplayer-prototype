@@ -1,6 +1,10 @@
 extends Node3D
 
 signal prop_frozen(prop_name: String, holder: int)
+signal tool_received(tool_id: String) # the host handed us a tool we picked up (E)
+
+const Car := preload("res://car.gd")
+const Items := preload("res://items.gd")
 
 ## Physics objects you can spawn (Q menu) and grab (left mouse): crates, balls
 ## and a ragdoll dummy.
@@ -29,10 +33,172 @@ var _sync_timer := 0.0
 var _grabs := {} # authoritative grabs, by peer ID
 var _grab_serial := 0
 var _targets := {} # (guests only) body -> [position, rotation] received from the host
+var _drivers := {} # car prop name -> peer ID of whoever is driving it (kept on every computer)
+var _drive_inputs := {} # (host only) car prop name -> [throttle, steer, brake, age]
 
 
 func _ready() -> void:
-	multiplayer.peer_disconnected.connect(func(peer_id: int) -> void: _grabs.erase(peer_id))
+	multiplayer.peer_disconnected.connect(func(peer_id: int) -> void:
+		_grabs.erase(peer_id)
+		if multiplayer.is_server():
+			for car in _drivers.keys():
+				if _drivers[car] == peer_id:
+					_set_driver_as_host(car, 0)
+	)
+
+
+func _is_known_kind(kind: String) -> bool:
+	return KINDS.has(kind) or kind == "car" or Items.pickup_kinds().has(kind)
+
+
+func kind_of(prop_name: String) -> String:
+	var prop := get_node_or_null(prop_name)
+	return prop.get_meta("kind", "") if prop else ""
+
+
+# ---------------------------------------------------------------------------
+# Cars: getting in and out, and driving (see car.gd for the car itself)
+# ---------------------------------------------------------------------------
+
+# Which car this player is driving ("" if none). Works on every computer.
+func car_of_driver(peer_id: int) -> String:
+	for car in _drivers:
+		if _drivers[car] == peer_id:
+			return car
+	return ""
+
+
+func car_chassis(car: String) -> RigidBody3D:
+	var bodies := _bodies_of(get_node_or_null(car)) if has_node(car) else []
+	return bodies[0] if bodies.size() > 0 else null
+
+
+func request_enter_car(car: String) -> void:
+	if multiplayer.is_server():
+		_enter_car_as_host(1, car)
+	else:
+		_ask_host_to_enter.rpc_id(1, car)
+
+
+func request_exit_car() -> void:
+	if multiplayer.is_server():
+		_exit_car_as_host(1)
+	else:
+		_ask_host_to_exit.rpc_id(1)
+
+
+# The driver calls this every physics frame while seated.
+func send_drive_input(car: String, throttle: float, steer: float, brake: bool) -> void:
+	if multiplayer.is_server():
+		_set_drive_input(1, car, throttle, steer, brake)
+	else:
+		_drive_input.rpc_id(1, car, throttle, steer, brake)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ask_host_to_enter(car: String) -> void:
+	if multiplayer.is_server():
+		_enter_car_as_host(multiplayer.get_remote_sender_id(), car)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ask_host_to_exit() -> void:
+	if multiplayer.is_server():
+		_exit_car_as_host(multiplayer.get_remote_sender_id())
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _drive_input(car: String, throttle: float, steer: float, brake: bool) -> void:
+	if multiplayer.is_server():
+		_set_drive_input(multiplayer.get_remote_sender_id(), car, throttle, steer, brake)
+
+
+func _enter_car_as_host(peer_id: int, car: String) -> void:
+	if kind_of(car) != "car" or _drivers.get(car, 0) != 0 or car_of_driver(peer_id) != "":
+		return
+	_set_driver_as_host(car, peer_id)
+
+
+func _exit_car_as_host(peer_id: int) -> void:
+	var car := car_of_driver(peer_id)
+	if car != "":
+		_set_driver_as_host(car, 0)
+
+
+func _set_drive_input(peer_id: int, car: String, throttle: float, steer: float, brake: bool) -> void:
+	if _drivers.get(car, 0) != peer_id or not is_finite(throttle) or not is_finite(steer):
+		return
+	_drive_inputs[car] = [clampf(throttle, -1.0, 1.0), clampf(steer, -1.0, 1.0), brake, 0.0]
+
+
+func _set_driver_as_host(car: String, peer_id: int) -> void:
+	_drive_inputs.erase(car)
+	_set_driver.rpc(car, peer_id)
+
+
+@rpc("authority", "call_local", "reliable")
+func _set_driver(car: String, peer_id: int) -> void:
+	if peer_id == 0:
+		_drivers.erase(car)
+	else:
+		_drivers[car] = peer_id
+
+
+# Host only: run every car's motors. Nobody driving = handbrake on.
+func _drive_cars(delta: float) -> void:
+	for prop in get_children():
+		if prop.get_meta("kind", "") != "car":
+			continue
+		var input: Array = _drive_inputs.get(prop.name, [0.0, 0.0, true, 0.0])
+		input[3] += delta
+		if input[3] > 0.3: # driver stopped sending (lag or left): stop the car
+			input = [0.0, 0.0, true, input[3]]
+		if _drive_inputs.has(prop.name):
+			_drive_inputs[prop.name] = input
+		Car.apply_drive(prop, input[0], input[1], input[2])
+
+
+# ---------------------------------------------------------------------------
+# Picking up tools (E) - see items.gd
+# ---------------------------------------------------------------------------
+
+func request_pickup(prop_name: String) -> void:
+	if multiplayer.is_server():
+		_pickup_as_host(1, prop_name)
+	else:
+		_ask_host_to_pickup.rpc_id(1, prop_name)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ask_host_to_pickup(prop_name: String) -> void:
+	if multiplayer.is_server():
+		_pickup_as_host(multiplayer.get_remote_sender_id(), prop_name)
+
+
+func _pickup_as_host(peer_id: int, prop_name: String) -> void:
+	var tool_id := Items.tool_of_pickup(kind_of(prop_name))
+	if tool_id.is_empty():
+		return
+	_remove_as_host(prop_name) # first come, first served
+	if peer_id == 1:
+		tool_received.emit(tool_id)
+	else:
+		_give_tool.rpc_id(peer_id, tool_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _give_tool(tool_id: String) -> void:
+	tool_received.emit(tool_id)
+
+
+# Host only, when a game starts: a car and a few tools to pick up near the spawn box.
+func spawn_starting_items() -> void:
+	request_spawn("car", Transform3D(Basis(Vector3.UP, PI * 0.75), Vector3(9.0, 0.05, 9.0)))
+	# Two of each tool (one per player), in two rows in front of the spawn box.
+	for row in 2:
+		for i in Items.DROPPABLE.size():
+			var spot := Vector3(-1.5 + i * 1.5, 0.05, -4.0 - row * 1.3)
+			request_spawn(Items.PICKUP_PREFIX + Items.DROPPABLE[i], Transform3D(Basis(Vector3.UP, PI / 2.0), spot))
 
 
 # ---------------------------------------------------------------------------
@@ -151,7 +317,7 @@ func _ask_host_to_clear() -> void:
 
 
 func _spawn_as_host(kind: String, where: Transform3D, creator: int) -> void:
-	if not KINDS.has(kind) or not where.is_finite() or get_child_count() >= MAX_PROPS:
+	if not _is_known_kind(kind) or not where.is_finite() or get_child_count() >= MAX_PROPS:
 		return
 	var prop_name := "prop_%d" % _next_id
 	_next_id += 1
@@ -179,6 +345,8 @@ func _clear_as_host() -> void:
 func send_everything_to(peer_id: int) -> void:
 	for prop in get_children():
 		_create_copy.rpc_id(peer_id, prop.name, prop.get_meta("kind"), prop.global_transform, _capture_prop_pose(prop))
+	for car in _drivers:
+		_set_driver.rpc_id(peer_id, car, _drivers[car])
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -213,6 +381,8 @@ func _remove_all() -> void:
 
 
 func _remove(prop: Node) -> void:
+	_drivers.erase(prop.name) # a deleted car throws its driver out
+	_drive_inputs.erase(prop.name)
 	for body in _bodies_of(prop):
 		_targets.erase(body)
 	remove_child(prop)
@@ -384,6 +554,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if multiplayer.is_server():
 		_apply_grabs(delta)
+		_drive_cars(delta)
 		_remove_fallen()
 		_sync_timer -= delta
 		if _sync_timer <= 0.0 and get_child_count() > 0:
@@ -477,6 +648,11 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 			bodies.append(ball)
 		"ragdoll":
 			bodies = _build_ragdoll(prop, where, simulate)
+		"car":
+			bodies = Car.build(prop, where, simulate, _make_body)
+		_:
+			if Items.pickup_kinds().has(kind):
+				bodies = Items.build_pickup(prop, kind, where, simulate, _make_body)
 	for i in bodies.size():
 		bodies[i].set_meta("prop_name", prop_name)
 		bodies[i].set_meta("part", i)

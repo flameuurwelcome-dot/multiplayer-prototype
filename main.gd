@@ -135,6 +135,10 @@ func _handle_launch_args() -> void:
 		_run_props_test.call_deferred()
 	if "--test-client" in args:
 		_run_client_test.call_deferred()
+	if "--test-items" in args:
+		_run_items_test.call_deferred()
+	if "--test-car" in args:
+		_run_car_test.call_deferred()
 	if "--test-world" in args:
 		_run_world_test.call_deferred()
 	var join_index := args.find("--join")
@@ -163,6 +167,8 @@ func _host() -> void:
 	multiplayer.multiplayer_peer = peer
 	_spawn_player(1) # the host is always ID 1
 	_enter_game("Hosting", "Getting a room code…")
+	if not "--test-props" in OS.get_cmdline_user_args(): # the props test expects an empty world
+		props.spawn_starting_items() # a car and tools to pick up, near the spawn box
 
 	var code: String = await online.open_room(peer, PORT, public_address)
 	if multiplayer.multiplayer_peer != peer:
@@ -306,7 +312,10 @@ func _on_leave_requested() -> void:
 func _on_spawn_requested(kind: String) -> void:
 	var me = players_root.get_node_or_null(str(multiplayer.get_unique_id()))
 	if me:
-		props.request_spawn(kind, me.get_spawn_transform())
+		var where: Transform3D = me.get_spawn_transform()
+		if kind == "car":
+			where.basis = where.basis.rotated(Vector3.UP, PI) # facing away from you, ready to drive
+		props.request_spawn(kind, where)
 
 
 func _on_clear_requested() -> void:
@@ -688,6 +697,125 @@ func _run_props_test() -> void:
 	get_tree().quit()
 
 
+# Developer test for a guest (host with plain  -- --host , guest with
+# -- --join 127.0.0.1 --test-items): picks up tools, drops one, uses the Launcher,
+# then gets in the host's starting car, drives it with the real keys and gets out with E.
+func _run_items_test() -> void:
+	while not pause_menu.in_game:
+		await get_tree().process_frame
+	await get_tree().create_timer(2.0).timeout
+	var me = players_root.get_node(str(multiplayer.get_unique_id()))
+	var find_kind := func(kind: String) -> String:
+		for prop in props.get_children():
+			if prop.get_meta("kind") == kind:
+				return str(prop.name)
+		return ""
+	var count_kind := func(kind: String) -> int:
+		return props.get_children().filter(func(p): return p.get_meta("kind") == kind).size()
+	print("ITEMS TEST starting items: ", props.get_children().map(func(p): return str(p.get_meta("kind"))))
+	print("ITEMS TEST inventory at start: ", me.inventory.owned)
+
+	# Pick up a Launcher and a Gravity Gun.
+	for kind in ["pickup_launcher", "pickup_gravity"]:
+		props.request_pickup(find_kind.call(kind))
+		await get_tree().create_timer(0.4).timeout
+	print("ITEMS TEST after picking up 2 tools: inventory %s, holding %s, launchers left %d, gravity guns left %d" % [
+			me.inventory.owned, me.inventory.current_tool(), count_kind.call("pickup_launcher"), count_kind.call("pickup_gravity")])
+	# G drops the one in your hand.
+	me._drop_tool()
+	await get_tree().create_timer(0.4).timeout
+	print("ITEMS TEST after G: inventory %s, holding %s, gravity guns lying around %d" % [
+			me.inventory.owned, me.inventory.current_tool(), count_kind.call("pickup_gravity")])
+
+	# Launcher: hold a pickup in front, then fire it.
+	var target: String = find_kind.call("pickup_remover")
+	var item: Node3D = props.get_node(target).get_meta("bodies")[0]
+	var hold_spot := Vector3(0, 2.0, -8)
+	props.begin_grab(target, 0, Vector3.ZERO, hold_spot)
+	for i in 60:
+		props.update_grab(hold_spot)
+		await get_tree().physics_frame
+	print("ITEMS TEST launcher holding item at (%.2f, %.2f, %.2f), wanted (0, 2, -8)" % [item.global_position.x, item.global_position.y, item.global_position.z])
+	props.end_grab()
+	props.request_push(target, Vector3(0, 2.4, -30))
+	await get_tree().create_timer(0.5).timeout
+	print("ITEMS TEST launched item now at (%.2f, %.2f, %.2f)" % [item.global_position.x, item.global_position.y, item.global_position.z])
+
+	# Car: get in, drive with W, brake with Space, get out with E.
+	var car: String = find_kind.call("car")
+	var chassis: RigidBody3D = props.car_chassis(car)
+	props.request_enter_car(car)
+	await get_tree().create_timer(0.5).timeout
+	print("ITEMS TEST in car: driving_car=%s, collision off=%s, distance to seat %.2f" % [
+			me.driving_car, me.capsule_node.disabled, me.global_position.distance_to(chassis.global_transform * me.Car.SEAT)])
+	var start := chassis.global_position
+	var press := func(key: Key, down: bool) -> void:
+		var event := InputEventKey.new()
+		event.physical_keycode = key
+		event.keycode = key
+		event.pressed = down
+		Input.parse_input_event(event)
+	press.call(KEY_W, true)
+	for i in 8:
+		await get_tree().create_timer(0.25).timeout
+		if not is_instance_valid(chassis):
+			print("ITEMS TEST the car disappeared")
+			get_tree().quit()
+			return
+		print("ITEMS TEST driving: car at %s, speed %.2f" % [chassis.global_position, chassis.linear_velocity.length()])
+	press.call(KEY_W, false)
+	press.call(KEY_SPACE, true)
+	await get_tree().create_timer(1.5).timeout
+	press.call(KEY_SPACE, false)
+	print("ITEMS TEST drove the car %.1f m (car copy here), now %.2f m/s, me still seated: %s" % [
+			chassis.global_position.distance_to(start), chassis.linear_velocity.length(), me.driving_car == car])
+	press.call(KEY_E, true)
+	press.call(KEY_E, false)
+	await get_tree().create_timer(0.5).timeout
+	print("ITEMS TEST after E: driving_car='%s', collision off=%s, %.2f m from the car" % [
+			me.driving_car, me.capsule_node.disabled, me.global_position.distance_to(chassis.global_position)])
+	get_tree().quit()
+
+
+# Developer test (run with  -- --host --test-car): drives a car with a
+# pretend driver (peer 999) and prints how it moved. Forward should be -Z, and
+# steering right should turn it clockwise seen from above (yaw goes down).
+func _run_car_test() -> void:
+	while not pause_menu.in_game:
+		await get_tree().process_frame
+	props.request_spawn("car", Transform3D(Basis(), Vector3(-20, 0.05, 15)))
+	var car: String = props.get_child(props.get_child_count() - 1).name
+	var chassis: RigidBody3D = props.car_chassis(car)
+	var report := func(label: String) -> void:
+		var axle: RigidBody3D = props.get_node(car).get_meta("bodies")[1]
+		var steer_angle := (chassis.global_basis.orthonormalized().inverse() * axle.global_basis.orthonormalized() * Basis(Vector3.BACK, -PI / 2.0)).get_euler().y
+		var forward_speed := -(chassis.global_basis.orthonormalized().inverse() * chassis.linear_velocity).z
+		print("CAR TEST %s: at (%.2f, %.2f, %.2f) yaw %.1f deg, upright %.2f, forward speed %.2f m/s, steer %.1f deg" % [label,
+				chassis.global_position.x, chassis.global_position.y, chassis.global_position.z,
+				rad_to_deg(chassis.global_basis.get_euler().y), chassis.global_basis.y.y, forward_speed, rad_to_deg(steer_angle)])
+	var drive := func(seconds: float, throttle: float, steer: float, brake: bool) -> void:
+		for i in int(seconds * 60):
+			props._set_drive_input(999, car, throttle, steer, brake)
+			await get_tree().physics_frame
+	await get_tree().create_timer(1.5).timeout
+	report.call("parked")
+	props._set_driver_as_host(car, 999)
+	await drive.call(0.5, 0.0, 0.0, false)
+	report.call("after 0.5 s doing nothing")
+	await drive.call(0.5, 1.0, 0.0, false)
+	report.call("after 0.5 s throttle")
+	await drive.call(2.5, 1.0, 0.0, false)
+	report.call("after 3 s full throttle")
+	await drive.call(2.0, 1.0, 1.0, false)
+	report.call("after 2 s throttle + steer right")
+	await drive.call(2.0, 0.0, 0.0, true)
+	report.call("after 2 s braking")
+	await drive.call(2.0, -1.0, 0.0, false)
+	report.call("after 2 s reverse")
+	print("CAR TEST driver recorded as ", props._drivers.get(car, 0))
+	get_tree().quit()
+
+
 # Developer test (run with  -- --test-world, not headless): checks the ground is solid
 # where it should be, then saves a few screenshots of the map to the user:// folder.
 func _run_world_test() -> void:
@@ -721,12 +849,22 @@ func _run_world_test() -> void:
 	while not pause_menu.in_game:
 		await get_tree().process_frame
 	var me = players_root.get_node("1")
-	me.inventory.select_slot(2)
+	me.inventory.add_tool("gravity")
+	me.inventory.add_tool("launcher")
 	for frame in 20:
 		await RenderingServer.frame_post_draw
 	var hud_path := ProjectSettings.globalize_path("user://world_test_hud.png")
 	get_viewport().get_texture().get_image().save_png(hud_path)
 	print("WORLD TEST screenshot ", hud_path)
+	# The starting car and tool pickups.
+	lobby_camera.position = Vector3(4, 4, -11)
+	lobby_camera.look_at(Vector3(4, 0.5, 2))
+	lobby_camera.make_current()
+	for frame in 20:
+		await RenderingServer.frame_post_draw
+	var items_path := ProjectSettings.globalize_path("user://world_test_items.png")
+	get_viewport().get_texture().get_image().save_png(items_path)
+	print("WORLD TEST screenshot ", items_path)
 	get_tree().quit()
 
 
@@ -748,26 +886,18 @@ func _run_client_test() -> void:
 	if host_player:
 		print("CLIENT TEST host player animation as seen here: ", host_player.anim_player.current_animation)
 
-	# Tools: switching, then launching, freezing and removing props from the guest's side.
-	var me = players_root.get_node(str(multiplayer.get_unique_id()))
-	var picked := []
-	for slot in [0, 2, 3, 1]:
-		me.inventory.select_slot(slot)
-		picked.append(me.inventory.current_tool())
-	me.inventory.cycle(1)
-	picked.append(me.inventory.current_tool())
-	print("CLIENT TEST tools picked by keys 1,3,4,2 then scroll: ", picked)
+	# Tools from the guest's side: launching, freezing (Gravity Gun right click) and removing.
 	var crate: Node3D = props.get_node("prop_2").get_meta("bodies")[0]
 	var before := crate.global_position.y
 	props.request_push("prop_2", Vector3(0, 12, 0))
 	await get_tree().create_timer(0.5).timeout
 	print("CLIENT TEST launched crate: height %.2f -> %.2f" % [before, crate.global_position.y])
 	var ball: Node3D = props.get_node("prop_3").get_meta("bodies")[0]
+	props.begin_grab("prop_3", 0, Vector3.ZERO, Vector3(-2, 4.0, -6))
 	for i in 30: # lift the ball, then freeze it in the air
-		props.update_grab("prop_3", 0, Vector3.ZERO, Vector3(-2, 4.0, -6))
+		props.update_grab(Vector3(-2, 4.0, -6))
 		await get_tree().physics_frame
-	props.end_grab()
-	props.request_freeze("prop_3")
+	props.end_grab(true)
 	await get_tree().create_timer(0.3).timeout
 	var frozen_at := ball.global_position.y
 	await get_tree().create_timer(1.0).timeout

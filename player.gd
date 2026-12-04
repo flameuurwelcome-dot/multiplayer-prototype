@@ -84,7 +84,13 @@ const GRAB_BEAM_CORE := Vector3(1.0, 0.88, 0.62)
 const LAUNCH_BEAM := [Vector3(0.15, 0.55, 1.0), Vector3(0.70, 0.90, 1.0)] # edge, core
 const REMOVE_BEAM := [Vector3(1.0, 0.15, 0.15), Vector3(1.0, 0.65, 0.60)]
 
+const Car := preload("res://car.gd")
+const Items := preload("res://items.gd")
+const INTERACT_RANGE := 3.5 # how close you must be to press E on something
+
 var inventory # tool slots and HUD (inventory.gd), only on your own player
+var driving_car := "" # the car prop we're sitting in ("" = on foot)
+var grab_mode := "" # "gravity" or "launcher": which gun is holding the prop
 var grab_line: MeshInstance3D
 var grab_line_material: ShaderMaterial
 var grab_body: Node3D
@@ -116,6 +122,7 @@ func _ready() -> void:
 			view_arms.add_child(view_reach)
 		_build_grab_line()
 		props.prop_frozen.connect(_on_prop_frozen)
+		props.tool_received.connect(_on_tool_received)
 		grab_outline = GrabOutline.new()
 		add_child(grab_outline)
 		inventory = Inventory.new()
@@ -180,8 +187,16 @@ func _update_view_arm_motion(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# Whoever is in a car doesn't collide (on any computer), so they can't shove it.
+	var seat_car: String = props.car_of_driver(get_multiplayer_authority())
+	capsule_node.disabled = seat_car != ""
 	if is_multiplayer_authority():
-		_move_from_keyboard(delta)
+		if seat_car != driving_car:
+			_seat_changed(seat_car)
+		if driving_car != "":
+			_drive()
+		else:
+			_move_from_keyboard(delta)
 		var anim := _choose_animation(delta)
 		var playback := _locomotion_playback(anim)
 		_play_animation(anim, playback)
@@ -309,6 +324,8 @@ func _update_body_facing(stride: Vector3, delta: float) -> void:
 # ---------------------------------------------------------------------------
 
 func _choose_animation(delta: float) -> int:
+	if driving_car != "":
+		return Anim.CROUCH_IDLE # close enough to sitting
 	if vclip:
 		return Anim.FLY
 	var on_floor := is_on_floor()
@@ -390,18 +407,28 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif click.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			wheel = -1
 		if wheel != 0:
-			if grabbing: # mouse wheel pulls/pushes whatever you're holding
+			if grabbing and grab_mode == "launcher":
+				pass # the Launcher holds things at a fixed distance
+			elif grabbing: # mouse wheel pulls/pushes whatever you're holding
 				grab_distance = clampf(grab_distance + wheel * 0.5, GRAB_MIN_DISTANCE, GRAB_MAX_DISTANCE)
 			else: # otherwise it switches tools (down = next)
 				inventory.cycle(-wheel)
 			return
 
 	var key := event as InputEventKey
+	if key and key.pressed and not key.echo and (key.physical_keycode == KEY_E or key.keycode == KEY_E):
+		_interact()
+		get_viewport().set_input_as_handled()
+		return
+	if key and key.pressed and not key.echo and (key.physical_keycode == KEY_G or key.keycode == KEY_G):
+		_drop_tool()
+		get_viewport().set_input_as_handled()
+		return
 	if key and key.pressed and not key.echo and key.physical_keycode == KEY_Z:
 		props.request_undo()
 		get_viewport().set_input_as_handled()
 		return
-	if key and key.pressed and not key.echo and (key.physical_keycode == KEY_V or key.keycode == KEY_V):
+	if key and key.pressed and not key.echo and (key.physical_keycode == KEY_V or key.keycode == KEY_V) and driving_car == "":
 		_toggle_vclip()
 		get_viewport().set_input_as_handled()
 		return
@@ -449,18 +476,22 @@ func _aim_ray(max_distance: float) -> Dictionary:
 
 const SHOVE_RANGE := 3.0
 const SHOVE_SPEED := 5.0
-const LAUNCH_RANGE := 40.0
+const LAUNCH_RANGE := 40.0 # punting something you aren't holding
 const LAUNCH_SPEED := 30.0
-const PULL_SPEED := 14.0
+const LAUNCHER_PICKUP_RANGE := 10.0
+const LAUNCHER_HOLD_DISTANCE := 2.5
 const REMOVE_RANGE := 60.0
 
 
 # Left mouse button pressed (or let go).
 func _use_tool(pressed: bool) -> void:
+	if driving_car != "":
+		return # hands on the wheel
 	var tool_id: String = inventory.current_tool()
-	if tool_id == "grabber":
+	if tool_id == "gravity":
+		# Gravity Gun: hold to drag things around (scroll = distance, R = rotate).
 		if pressed:
-			_try_grab()
+			_try_grab("gravity", GRAB_RANGE)
 		else:
 			_release_grab()
 		return
@@ -472,10 +503,17 @@ func _use_tool(pressed: bool) -> void:
 			if not hit.is_empty():
 				props.request_push(hit.collider.get_meta("prop_name"), -camera.global_basis.z * SHOVE_SPEED)
 		"launcher":
+			# Launcher: fire whatever you're holding, or punt what you're aiming at.
+			var direction := (-camera.global_basis.z + Vector3.UP * 0.08).normalized()
+			if grabbing:
+				var held := grab_prop
+				_release_grab()
+				props.request_push(held, direction * LAUNCH_SPEED)
+				return
 			var hit := _aim_at_prop(LAUNCH_RANGE)
 			if not hit.is_empty():
-				var direction := (-camera.global_basis.z + Vector3.UP * 0.15).normalized()
-				props.request_push(hit.collider.get_meta("prop_name"), direction * LAUNCH_SPEED)
+				var speed := LAUNCH_SPEED * (0.3 if props.kind_of(hit.collider.get_meta("prop_name")) == "car" else 1.0)
+				props.request_push(hit.collider.get_meta("prop_name"), direction * speed)
 				_flash_beam(hit.position, LAUNCH_BEAM[0], LAUNCH_BEAM[1])
 		"remover":
 			var hit := _aim_at_prop(REMOVE_RANGE)
@@ -486,16 +524,92 @@ func _use_tool(pressed: bool) -> void:
 
 # Right mouse button pressed.
 func _use_tool_secondary() -> void:
+	if driving_car != "":
+		return
 	match inventory.current_tool():
-		"grabber":
-			if grabbing:
+		"gravity":
+			if grabbing: # freeze it right where it is
 				_release_grab(true)
 		"launcher":
-			var hit := _aim_at_prop(LAUNCH_RANGE)
-			if not hit.is_empty():
-				var toward_me: Vector3 = camera.global_position - hit.position
-				props.request_push(hit.collider.get_meta("prop_name"), toward_me.normalized() * PULL_SPEED + Vector3.UP * 2.0)
-				_flash_beam(hit.position, LAUNCH_BEAM[0], LAUNCH_BEAM[1])
+			# Pick up what you're aiming at and hold it in front of you; again to drop it.
+			if grabbing:
+				_release_grab()
+			else:
+				_try_grab("launcher", LAUNCHER_PICKUP_RANGE)
+
+
+# E: get in/out of a car, or pick up a tool you're looking at.
+func _interact() -> void:
+	if driving_car != "":
+		props.request_exit_car()
+		return
+	var hit := _aim_at_prop(INTERACT_RANGE + (5.0 if not first_person else 0.0)) # third-person camera sits back
+	if hit.is_empty() or hit.position.distance_to(global_position + Vector3.UP) > INTERACT_RANGE:
+		return
+	var prop_name: String = hit.collider.get_meta("prop_name")
+	var kind: String = props.kind_of(prop_name)
+	if kind == "car":
+		props.request_enter_car(prop_name)
+		return
+	var tool_id := Items.tool_of_pickup(kind)
+	if tool_id != "" and not inventory.has_tool(tool_id):
+		props.request_pickup(prop_name)
+
+
+func _on_tool_received(tool_id: String) -> void:
+	inventory.add_tool(tool_id)
+
+
+# G: drop the tool you're holding (not your Hands) in front of you.
+func _drop_tool() -> void:
+	var tool_id: String = inventory.current_tool()
+	if driving_car != "" or not Items.DROPPABLE.has(tool_id):
+		return
+	_release_grab()
+	inventory.remove_tool(tool_id)
+	var spot := global_position + cam_yaw.global_basis * Vector3(0.0, 1.2, -1.2)
+	props.request_spawn(Items.PICKUP_PREFIX + tool_id, Transform3D(Basis(Vector3.UP, cam_yaw.rotation.y), spot))
+
+
+# ---------------------------------------------------------------------------
+# Driving (see car.gd; the host runs the car, we just steer and ride along)
+# ---------------------------------------------------------------------------
+
+# The host told everyone we got in (car != "") or out (car == "").
+func _seat_changed(car: String) -> void:
+	var old_chassis: RigidBody3D = props.car_chassis(driving_car) if driving_car != "" else null
+	driving_car = car
+	velocity = Vector3.ZERO
+	if car != "":
+		_release_grab()
+		if vclip:
+			_toggle_vclip()
+		_set_crouched(false)
+		return
+	# Out: step out on the driver's side, or on the roof if that's blocked.
+	if old_chassis:
+		global_position = old_chassis.global_transform * Car.EXIT_SPOT
+		if test_move(global_transform, Vector3.ZERO):
+			global_position = old_chassis.global_position + Vector3.UP * 1.0
+	reset_physics_interpolation()
+
+
+# While seated: sit in the seat, and send WASD/Space to the host as throttle/steer/brake.
+func _drive() -> void:
+	var chassis: RigidBody3D = props.car_chassis(driving_car)
+	if chassis == null:
+		_seat_changed("") # car was deleted
+		return
+	global_position = chassis.global_transform * Car.SEAT
+	body_pivot.rotation.y = chassis.global_basis.get_euler().y
+	var throttle := 0.0
+	var steer := 0.0
+	var brake := false
+	if not settings.menu_open and not settings.spawn_menu_open:
+		throttle = float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S))
+		steer = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
+		brake = Input.is_physical_key_pressed(KEY_SPACE)
+	props.send_drive_input(driving_car, throttle, steer, brake)
 
 
 func _set_beam_colors(edge: Vector3, core: Vector3) -> void:
@@ -531,19 +645,32 @@ func _flash_beam(to: Vector3, edge: Vector3, core: Vector3) -> void:
 		grab_line.hide()
 
 
-func _try_grab() -> void:
-	var hit := _aim_ray(GRAB_RANGE)
+func _try_grab(mode: String, max_range: float) -> void:
+	var hit := _aim_ray(max_range)
 	if hit.is_empty() or not hit.collider.has_meta("prop_name"):
 		return
+	if mode == "launcher" and props.kind_of(hit.collider.get_meta("prop_name")) == "car":
+		return # too heavy to carry
+	grab_mode = mode
 	grab_body = hit.collider
 	grab_prop = grab_body.get_meta("prop_name")
 	grab_part = grab_body.get_meta("part")
-	grab_local_point = grab_body.to_local(hit.position) # the exact spot you clicked on
-	grab_distance = clampf(camera.global_position.distance_to(hit.position), GRAB_MIN_DISTANCE, GRAB_MAX_DISTANCE)
+	if mode == "launcher":
+		# Hold it by its middle, a short way in front of you.
+		grab_local_point = Vector3.ZERO
+		grab_distance = LAUNCHER_HOLD_DISTANCE
+		if not first_person:
+			grab_distance += THIRD_PERSON_OFFSET.z
+	else:
+		grab_local_point = grab_body.to_local(hit.position) # the exact spot you clicked on
+		grab_distance = clampf(camera.global_position.distance_to(hit.position), GRAB_MIN_DISTANCE, GRAB_MAX_DISTANCE)
 	grabbing = true
 	props.begin_grab(grab_prop, grab_part, grab_local_point, _grab_target())
 	grab_rotation_goal = Quaternion(0, 0, 0, 0)
-	_set_beam_colors(GRAB_BEAM_EDGE, GRAB_BEAM_CORE)
+	if mode == "launcher":
+		_set_beam_colors(LAUNCH_BEAM[0], LAUNCH_BEAM[1])
+	else:
+		_set_beam_colors(GRAB_BEAM_EDGE, GRAB_BEAM_CORE)
 	grab_outline.show_prop(grab_body.get_parent())
 
 
@@ -582,7 +709,7 @@ func _grab_target() -> Vector3:
 
 
 func _wants_grab_rotation() -> bool:
-	return grabbing and is_instance_valid(grab_body) and Input.is_physical_key_pressed(KEY_R)
+	return grabbing and grab_mode == "gravity" and is_instance_valid(grab_body) and Input.is_physical_key_pressed(KEY_R)
 
 
 func _begin_grab_rotation() -> void:
