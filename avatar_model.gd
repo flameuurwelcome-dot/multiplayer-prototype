@@ -6,16 +6,16 @@ const FILE_ERROR := "Choose a GLB with its textures embedded."
 const RIG_ERROR := "This model needs a humanoid skeleton with a pelvis, head, hands and feet."
 
 const VALVE_BONES := {
-	"Pelvis": "DEF-spine", "Spine": "DEF-spine.001", "Spine1": "DEF-spine.002",
-	"Spine2": "DEF-spine.003", "Spine4": "DEF-spine.003", "Neck1": "DEF-spine.004", "Head1": "DEF-head",
+	"Pelvis": "DEF-hips", "Spine": "DEF-spine.001", "Spine1": "DEF-spine.002",
+	"Spine2": "DEF-spine.003", "Spine4": "DEF-spine.003", "Neck1": "DEF-neck", "Head1": "DEF-head",
 }
 const VALVE_LIMBS := {
 	"Clavicle": "shoulder", "UpperArm": "upper_arm", "Forearm": "forearm", "Hand": "hand",
 	"Thigh": "thigh", "Calf": "shin", "Foot": "foot", "Toe0": "toe",
 }
 const HUMANOID_BONES := {
-	"Hips": "DEF-spine", "Spine": "DEF-spine.001", "Chest": "DEF-spine.002", "UpperChest": "DEF-spine.003",
-	"Neck": "DEF-spine.004", "Head": "DEF-head",
+	"Hips": "DEF-hips", "Spine": "DEF-spine.001", "Chest": "DEF-spine.002", "UpperChest": "DEF-spine.003",
+	"Neck": "DEF-neck", "Head": "DEF-head",
 }
 const HUMANOID_LIMBS := {
 	"Shoulder": "shoulder", "UpperArm": "upper_arm", "LowerArm": "forearm", "Hand": "hand",
@@ -44,10 +44,11 @@ static func parse(data: PackedByteArray) -> Dictionary:
 	var rig := rigs[0] as Skeleton3D
 	var mapped := {}
 	for index in rig.get_bone_count():
-		var bone_name := driver_bone(rig.get_bone_name(index))
-		if not bone_name.is_empty():
+		var rig_name := rig.get_bone_name(index)
+		var bone_name := driver_bone(rig_name)
+		if not bone_name.is_empty() and (not mapped.has(bone_name) or rig_name == bone_name):
 			mapped[bone_name] = index
-	for required in ["DEF-spine", "DEF-head", "DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-hand.L", "DEF-hand.R",
+	for required in ["DEF-hips", "DEF-head", "DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-hand.L", "DEF-hand.R",
 			"DEF-thigh.L", "DEF-thigh.R", "DEF-foot.L", "DEF-foot.R"]:
 		if not mapped.has(required):
 			visual.free()
@@ -92,6 +93,10 @@ static func instantiate(asset: Dictionary, height: float, turn: float = 0.0) -> 
 
 
 static func driver_bone(bone: String) -> String:
+	if bone == "DEF-spine":
+		return "DEF-hips"
+	if bone == "DEF-spine.004":
+		return "DEF-neck"
 	if bone.begins_with("DEF-"):
 		return bone
 	var name := bone.replace("ValveBiped_", "ValveBiped.").trim_prefix("ValveBiped.").trim_prefix("Bip01_")
