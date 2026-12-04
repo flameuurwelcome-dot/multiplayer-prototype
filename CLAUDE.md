@@ -40,9 +40,11 @@ and grab them. Keep this file current: when something here stops being true, fix
 | File | What it is |
 |------|------------|
 | `boot.tscn` / `boot.gd` | Main scene. The auto-updater; changes to `main.tscn` when done |
-| `main.gd` | World, lobby UI, host/join, spawning players, notifications, test modes |
-| `player.gd` | Movement, camera (F5 first/third person), animations, grab, VClip flight |
-| `props.gd` | Spawned physics props (ragdoll, crate, ball), syncing and grabbing |
+| `main.gd` | Lobby UI, host/join, spawning players, notifications, test modes |
+| `world.gd` | The map: grass terrain, trees, test grid area, mountain border, sky/sun |
+| `player.gd` | Movement, camera (F5 first/third person), animations, tools, VClip flight |
+| `inventory.gd` | Tool slots (keys 1-4 / scroll) and their HUD; only on your own player |
+| `props.gd` | Spawned physics props (ragdoll, crate, ball), syncing, grab/push/freeze/remove |
 | `spawn_menu.gd` | Q spawn menu |
 | `grab_outline.gd`, `grab_outline.gdshader` | Outline drawn on props you can grab |
 | `pause_menu.gd` | Esc menu: settings, Match Info (room code, players, controls) |
@@ -66,6 +68,11 @@ Almost everything is built in code. The `.tscn` files are tiny.
 - Physics props: only the host simulates. Clients get frozen kinematic copies that
   follow positions synced at 20 Hz. Grabbing: the client sends a target point and the
   host pushes the prop there with impulses. Late joiners get `send_everything_to`.
+  The other tools work the same way: guests ask the host (`request_push`,
+  `request_freeze`, `request_remove` in `props.gd`) and the host does it for everyone.
+- The map is generated from a fixed seed (`world.gd`), so every computer builds the same
+  terrain and trees without sending anything. Change the seed or the shape and everyone
+  needs the same version.
 - Tested only with two copies on the same PC. Joining over the real internet is untested.
 
 ## How updates reach players (read before publishing)
@@ -98,15 +105,26 @@ has in memory, not what's on disk.
 
 - Headless with the console exe: `--headless --path . --quit-after 600 -- --host`, and a
   second process with `-- --join 127.0.0.1`. Other launch args: `--test-props` (host
-  spawns props and grabs one), `--test-client` (client grabs a prop).
+  spawns props and grabs one), `--test-client` (client grabs a prop, then checks tool
+  switching, launch, freeze and remove). Run the host with `--test-props` and the guest
+  with `--test-client` together.
+- `--test-world` (not headless, e.g. `--path . --resolution 1280x720 -- --test-world`)
+  checks ground collision and saves screenshots of the map and the tool HUD as
+  `world_test_*.png` in `%APPDATA%\Godot\app_userdata\Multiplayer Prototype\`.
 - Read the output for `SCRIPT ERROR` / `ERROR` lines.
 - Windows shows a firewall prompt the first time a new exe hosts. The owner has to click Allow.
 
 ## Controls
 
-WASD move (Shift sprint, Ctrl walk), Space jump, click to capture the mouse, hold left
-mouse to grab (scroll changes distance), Q spawn menu, V VClip flight (Space up, Ctrl
-down), F5 camera, Esc pause menu.
+WASD move (Shift sprint, Ctrl walk), Space jump, click to capture the mouse, Q spawn
+menu, V VClip flight (Space up, Ctrl down), F5 camera, Esc pause menu.
+Tools: 1-4 or scroll to switch. 1 Hands (click shoves), 2 Grabber (hold click, scroll for
+distance, right click freezes it in place; grabbing again unfreezes), 3 Launcher (click
+launches, right click pulls), 4 Remover (click deletes a prop).
+
+Map: spawn box at the center of a grassy clearing; the grey test grid (150 x 150 m, with
+ramps, stairs, cubes, a wall and a 20 m tower) is about 75 m east; mountains ring the
+edge and invisible walls stop walkers 330 m out.
 
 ## Gotchas
 
@@ -114,7 +132,11 @@ down), F5 camera, Esc pause menu.
   Idle, Walk, Jog_Fwd, Sprint, Jump, Jump_Land, Jump_Start.
 - The mannequin faces +Z, so the model is rotated by PI. Mesh surface 0 is the body
   (player color), surface 1 is the joints.
-- Movement reads physical keys. Q, V and F5 accept keycodes too.
+- Movement reads physical keys. Q, V and F5 accept keycodes too. Tool number keys are physical.
+- Ground collision must be the trimesh (`create_trimesh_shape`). A HeightMapShape3D was
+  tried and ragdoll shins got stuck inside it, which broke grabbing ragdolls.
+- The player can't climb steps taller than about 0.12 m (no step-up logic), so the test
+  area's stairs use 0.12 m steps.
 
 ## Status (keep this short and current)
 
@@ -122,5 +144,7 @@ down), F5 camera, Esc pause menu.
   FlimLick's first UI refresh).
 - On GitHub but not published as an update yet: FlimLick's graphite UI, VClip flight,
   the lobby rebuilt around the live arena, docked menus, stacked notifications, grab
-  feedback with prop outlines (`grab_outline.gd` / `.gdshader`), and a smoother camera.
+  feedback with prop outlines (`grab_outline.gd` / `.gdshader`), a smoother camera,
+  FlimLick's head look (`player_look.gd`), the outdoor map (`world.gd`) and the tool
+  inventory (`inventory.gd`).
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

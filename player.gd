@@ -59,8 +59,12 @@ var land_timer := 0.0
 
 # Grabbing (only used by the player who owns this body)
 const GrabOutline := preload("res://grab_outline.gd")
+const Inventory := preload("res://inventory.gd")
+const GRAB_LINE_COLOR := Color("#ffc16a")
 
+var inventory # tool slots and HUD (inventory.gd), only on your own player
 var grab_line: MeshInstance3D
+var grab_line_material: StandardMaterial3D
 var grab_body: Node3D
 var grab_outline: CanvasLayer
 var grabbing := false
@@ -82,6 +86,10 @@ func _ready() -> void:
 		_build_grab_line()
 		grab_outline = GrabOutline.new()
 		add_child(grab_outline)
+		inventory = Inventory.new()
+		inventory.settings = settings
+		inventory.tool_changed.connect(_on_tool_changed)
+		add_child(inventory)
 		_set_first_person(settings.camera_first_person)
 	_play_animation(Anim.IDLE)
 
@@ -277,18 +285,23 @@ func _unhandled_input(event: InputEvent) -> void:
 			if click.pressed:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED # first click just grabs the mouse
 			return
-		if click.pressed:
-			_try_grab()
-		else:
-			_release_grab()
+		_use_tool(click.pressed)
 		return
-	# Mouse wheel pulls/pushes whatever you're holding
-	if click and click.pressed and grabbing:
+	if click and click.button_index == MOUSE_BUTTON_RIGHT and click.pressed and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_use_tool_secondary()
+		return
+	if click and click.pressed and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var wheel := 0
 		if click.button_index == MOUSE_BUTTON_WHEEL_UP:
-			grab_distance = minf(grab_distance + 0.5, GRAB_MAX_DISTANCE)
+			wheel = 1
 		elif click.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			grab_distance = maxf(grab_distance - 0.5, GRAB_MIN_DISTANCE)
-		return
+			wheel = -1
+		if wheel != 0:
+			if grabbing: # mouse wheel pulls/pushes whatever you're holding
+				grab_distance = clampf(grab_distance + wheel * 0.5, GRAB_MIN_DISTANCE, GRAB_MAX_DISTANCE)
+			else: # otherwise it switches tools (down = next)
+				inventory.cycle(-wheel)
+			return
 
 	var key := event as InputEventKey
 	if key and key.pressed and not key.echo and (key.physical_keycode == KEY_V or key.keycode == KEY_V):
@@ -328,6 +341,93 @@ func _aim_ray(max_distance: float) -> Dictionary:
 	return get_world_3d().direct_space_state.intersect_ray(query)
 
 
+# ---------------------------------------------------------------------------
+# Tools (number keys / mouse wheel pick one, see inventory.gd)
+# ---------------------------------------------------------------------------
+
+const SHOVE_RANGE := 3.0
+const SHOVE_SPEED := 5.0
+const LAUNCH_RANGE := 40.0
+const LAUNCH_SPEED := 30.0
+const PULL_SPEED := 14.0
+const REMOVE_RANGE := 60.0
+
+
+# Left mouse button pressed (or let go).
+func _use_tool(pressed: bool) -> void:
+	var tool_id: String = inventory.current_tool()
+	if tool_id == "grabber":
+		if pressed:
+			_try_grab()
+		else:
+			_release_grab()
+		return
+	if not pressed:
+		return
+	match tool_id:
+		"hands":
+			var hit := _aim_at_prop(SHOVE_RANGE)
+			if not hit.is_empty():
+				props.request_push(hit.collider.get_meta("prop_name"), -camera.global_basis.z * SHOVE_SPEED)
+		"launcher":
+			var hit := _aim_at_prop(LAUNCH_RANGE)
+			if not hit.is_empty():
+				var direction := (-camera.global_basis.z + Vector3.UP * 0.15).normalized()
+				props.request_push(hit.collider.get_meta("prop_name"), direction * LAUNCH_SPEED)
+				_flash_beam(hit.position, Color("#7fd7ff"))
+		"remover":
+			var hit := _aim_at_prop(REMOVE_RANGE)
+			if not hit.is_empty():
+				props.request_remove(hit.collider.get_meta("prop_name"))
+				_flash_beam(hit.position, Color("#ff6a6a"))
+
+
+# Right mouse button pressed.
+func _use_tool_secondary() -> void:
+	match inventory.current_tool():
+		"grabber":
+			if grabbing: # freeze it right where it is
+				var prop_name := grab_prop
+				_release_grab()
+				props.request_freeze(prop_name)
+		"launcher":
+			var hit := _aim_at_prop(LAUNCH_RANGE)
+			if not hit.is_empty():
+				var toward_me: Vector3 = camera.global_position - hit.position
+				props.request_push(hit.collider.get_meta("prop_name"), toward_me.normalized() * PULL_SPEED + Vector3.UP * 2.0)
+				_flash_beam(hit.position, Color("#7fd7ff"))
+
+
+func _on_tool_changed(_tool: String) -> void:
+	_release_grab()
+
+
+func _aim_at_prop(max_distance: float) -> Dictionary:
+	var hit := _aim_ray(max_distance)
+	if hit.is_empty() or not hit.collider.has_meta("prop_name"):
+		return {}
+	return hit
+
+
+# A quick beam from your hand to what you hit, so you can see the tool fire.
+func _flash_beam(to: Vector3, color: Color) -> void:
+	if grabbing:
+		return # the grab line is busy
+	var origin := cam_yaw.to_global(Vector3(0.32, -0.37, -0.28))
+	var line := to - origin
+	var length := line.length()
+	if length < 0.01:
+		return
+	grab_line.global_transform = Transform3D(Basis(Quaternion(Vector3.UP, line / length)).scaled_local(Vector3(1.0, length, 1.0)), origin.lerp(to, 0.5))
+	grab_line_material.albedo_color = color
+	grab_line.show()
+	var flash_id := Time.get_ticks_msec()
+	grab_line.set_meta("flash", flash_id)
+	await get_tree().create_timer(0.08).timeout
+	if is_instance_valid(grab_line) and grab_line.get_meta("flash", 0) == flash_id and not grabbing:
+		grab_line.hide()
+
+
 func _try_grab() -> void:
 	var hit := _aim_ray(GRAB_RANGE)
 	if hit.is_empty() or not hit.collider.has_meta("prop_name"):
@@ -338,6 +438,7 @@ func _try_grab() -> void:
 	grab_local_point = grab_body.to_local(hit.position) # the exact spot you clicked on
 	grab_distance = clampf(camera.global_position.distance_to(hit.position), GRAB_MIN_DISTANCE, GRAB_MAX_DISTANCE)
 	grabbing = true
+	grab_line_material.albedo_color = GRAB_LINE_COLOR
 	grab_outline.show_prop(grab_body.get_parent())
 
 
@@ -387,9 +488,10 @@ func _build_grab_line() -> void:
 	beam.radial_segments = 8
 	beam.rings = 0
 
-	var material := StandardMaterial3D.new()
+	grab_line_material = StandardMaterial3D.new()
+	var material := grab_line_material
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = Color("#ffc16a")
+	material.albedo_color = GRAB_LINE_COLOR
 
 	grab_line = MeshInstance3D.new()
 	grab_line.top_level = true

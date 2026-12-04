@@ -14,7 +14,6 @@ extends Node3D
 
 const PORT := 7777
 const MAX_CLIENTS := 1 # people who can join the host. Raise this for more players.
-const GROUND_SIZE := 200.0
 # White box in the middle of the world that players spawn on top of.
 const SPAWN_BOX_SIZE := Vector3(10.0, 2.0, 4.0)
 const SPAWN_HEIGHT := 2.5 # just above the box's top (box is 2 tall)
@@ -25,30 +24,9 @@ const PauseMenuScript := preload("res://pause_menu.gd")
 const OnlineScript := preload("res://online.gd")
 const PropsScript := preload("res://props.gd")
 const SpawnMenuScript := preload("res://spawn_menu.gd")
+const WorldScript := preload("res://world.gd")
 const InterfaceTheme := preload("res://interface_theme.tres")
 const LobbyMannequin := preload("res://assets/mannequin.glb")
-
-# A simple checkerboard floor so you can actually see yourself moving.
-const CHECKER_SHADER := """
-shader_type spatial;
-
-uniform vec3 color_a : source_color = vec3(0.36, 0.39, 0.44);
-uniform vec3 color_b : source_color = vec3(0.27, 0.29, 0.33);
-uniform float tile_size = 2.0;
-
-varying vec3 world_pos;
-
-void vertex() {
-	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-
-void fragment() {
-	vec2 cell = floor(world_pos.xz / tile_size);
-	float checker = mod(cell.x + cell.y, 2.0);
-	ALBEDO = mix(color_a, color_b, checker);
-	ROUGHNESS = 0.9;
-}
-"""
 
 var players_root: Node3D
 var settings # shared by the players and the pause menu (see settings.gd)
@@ -148,6 +126,8 @@ func _handle_launch_args() -> void:
 		_run_props_test.call_deferred()
 	if "--test-client" in args:
 		_run_client_test.call_deferred()
+	if "--test-world" in args:
+		_run_world_test.call_deferred()
 	var join_index := args.find("--join")
 	if join_index != -1:
 		if join_index + 1 < args.size():
@@ -328,45 +308,10 @@ func _remove_all_players() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_world() -> void:
-	# Sky + ambient light
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	sky.sky_material = ProceduralSkyMaterial.new()
-	env.sky = sky
-	var world_env := WorldEnvironment.new()
-	world_env.environment = env
-	add_child(world_env)
-
-	# Sun
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50.0, -30.0, 0.0)
-	sun.shadow_enabled = true
-	add_child(sun)
-
-	# Ground: a big flat slab you can stand on
-	var ground := StaticBody3D.new()
-	ground.name = "Ground"
-	add_child(ground)
-
-	var shape := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(GROUND_SIZE, 1.0, GROUND_SIZE)
-	shape.shape = box
-	shape.position.y = -0.5 # top of the box sits at y = 0
-	ground.add_child(shape)
-
-	var floor_mesh := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(GROUND_SIZE, GROUND_SIZE)
-	floor_mesh.mesh = plane
-	var shader := Shader.new()
-	shader.code = CHECKER_SHADER
-	var floor_material := ShaderMaterial.new()
-	floor_material.shader = shader
-	floor_mesh.material_override = floor_material
-	ground.add_child(floor_mesh)
-
+	# Sky, sun, grass, trees, test grid and mountains (see world.gd)
+	var world := WorldScript.new()
+	world.name = "World"
+	add_child(world)
 	_build_spawn_box()
 
 
@@ -710,6 +655,48 @@ func _run_props_test() -> void:
 	get_tree().quit()
 
 
+# Developer test (run with  -- --test-world, not headless): checks the ground is solid
+# where it should be, then saves a few screenshots of the map to the user:// folder.
+func _run_world_test() -> void:
+	set_process(false) # stop the lobby camera from moving
+	menu.hide()
+	await get_tree().physics_frame
+	var space := get_world_3d().direct_space_state
+	for spot in [Vector2(0, 8), Vector2(60, 60), Vector2(150, 30), Vector2(-200, 100), Vector2(0, -320)]:
+		var query := PhysicsRayQueryParameters3D.create(Vector3(spot.x, 300, spot.y), Vector3(spot.x, -50, spot.y))
+		var hit := space.intersect_ray(query)
+		var expected: float = $World.height_at(spot.x, spot.y)
+		print("WORLD TEST ground at %s: hit %s (map says %.2f)" % [spot, "%.2f on %s" % [hit.position.y, hit.collider.name] if hit else "NOTHING", expected])
+	var views := [
+		[Vector3(-12, 7, 20), Vector3(0, 2, 0)],
+		[Vector3(60, 30, 70), Vector3(150, 0, 0)],
+		[Vector3(120, 4, 30), Vector3(140, 2, -45)],
+		[Vector3(0, 60, 100), Vector3(0, 40, -300)],
+	]
+	for i in views.size():
+		lobby_camera.h_offset = 0.0
+		lobby_camera.fov = 70
+		lobby_camera.position = views[i][0]
+		lobby_camera.look_at(views[i][1])
+		for frame in 10:
+			await RenderingServer.frame_post_draw
+		var path := ProjectSettings.globalize_path("user://world_test_%d.png" % i)
+		get_viewport().get_texture().get_image().save_png(path)
+		print("WORLD TEST screenshot ", path)
+	# In game, with the tool slots showing.
+	_host()
+	while not pause_menu.in_game:
+		await get_tree().process_frame
+	var me = players_root.get_node("1")
+	me.inventory.select_slot(2)
+	for frame in 20:
+		await RenderingServer.frame_post_draw
+	var hud_path := ProjectSettings.globalize_path("user://world_test_hud.png")
+	get_viewport().get_texture().get_image().save_png(hud_path)
+	print("WORLD TEST screenshot ", hud_path)
+	get_tree().quit()
+
+
 # Developer test for the joining side (run with  -- --join 127.0.0.1 --test-client):
 # checks that spawned things show up, and that grabbing works from a guest.
 func _run_client_test() -> void:
@@ -726,4 +713,32 @@ func _run_client_test() -> void:
 	var host_player = players_root.get_node_or_null("1")
 	if host_player:
 		print("CLIENT TEST host player animation as seen here: ", host_player.anim_player.current_animation)
+
+	# Tools: switching, then launching, freezing and removing props from the guest's side.
+	var me = players_root.get_node(str(multiplayer.get_unique_id()))
+	var picked := []
+	for slot in [0, 2, 3, 1]:
+		me.inventory.select_slot(slot)
+		picked.append(me.inventory.current_tool())
+	me.inventory.cycle(1)
+	picked.append(me.inventory.current_tool())
+	print("CLIENT TEST tools picked by keys 1,3,4,2 then scroll: ", picked)
+	var crate: Node3D = props.get_node("prop_2").get_meta("bodies")[0]
+	var before := crate.global_position.y
+	props.request_push("prop_2", Vector3(0, 12, 0))
+	await get_tree().create_timer(0.5).timeout
+	print("CLIENT TEST launched crate: height %.2f -> %.2f" % [before, crate.global_position.y])
+	var ball: Node3D = props.get_node("prop_3").get_meta("bodies")[0]
+	for i in 30: # lift the ball, then freeze it in the air
+		props.update_grab("prop_3", 0, Vector3.ZERO, Vector3(-2, 4.0, -6))
+		await get_tree().physics_frame
+	props.end_grab()
+	props.request_freeze("prop_3")
+	await get_tree().create_timer(0.3).timeout
+	var frozen_at := ball.global_position.y
+	await get_tree().create_timer(1.0).timeout
+	print("CLIENT TEST frozen ball height %.2f, one second later %.2f" % [frozen_at, ball.global_position.y])
+	props.request_remove("prop_2")
+	await get_tree().create_timer(0.5).timeout
+	print("CLIENT TEST after removing the crate: ", props.get_children().map(func(p): return str(p.name)))
 	get_tree().quit()
