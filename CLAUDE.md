@@ -165,7 +165,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 12 (HD donut, quiet generated sound effects, faint photo in
-  the sky). Version 11 added the Cube Resizer, revised jump and grab poses, and steadier
-  ragdolls.
+- Published update: version 13 (lower, steadier first-person hand framing).
+  Version 12 added the HD donut, sound effects, and sky photo.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

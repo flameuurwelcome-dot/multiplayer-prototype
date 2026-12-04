@@ -180,8 +180,13 @@ func _on_reach_pose() -> void:
 	var hand_pose := skeleton.get_bone_global_pose(reach.get_end_bone(0))
 	var grip := skeleton.global_transform * (hand_pose * Vector3(0.0, 0.08, 0.0))
 	if first_person:
-		var tuck := smoothstep(0.35, 1.3, absf(cam_pitch.rotation.x))
-		var framing := Vector3(0.0, lerpf(0.30, -0.05, tuck), lerpf(-0.17, 0.10, tuck))
+		# Frame the animated pose low in camera space without changing its joint rotations.
+		var camera_grip := camera.to_local(grip)
+		var depth := clampf(0.62 + (-camera_grip.z - 0.55) * 0.18, 0.54, 0.70)
+		var half_height := depth * tan(deg_to_rad(camera.fov * 0.5))
+		var vertical_motion := clampf((camera_grip.y + 0.4) * 0.13, -0.04, 0.04)
+		var height := -half_height * 0.79 + vertical_motion
+		var framing := Vector3(0.0, height - camera_grip.y, -depth - camera_grip.z)
 		view_arms.transform = camera.global_transform.affine_inverse() * skeleton.global_transform
 		view_arms.position += framing
 		for bone in skeleton.get_bone_count():
