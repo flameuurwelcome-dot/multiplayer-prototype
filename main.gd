@@ -873,6 +873,15 @@ func _run_world_test() -> void:
 	var items_path := ProjectSettings.globalize_path("user://world_test_items.png")
 	get_viewport().get_texture().get_image().save_png(items_path)
 	print("WORLD TEST screenshot ", items_path)
+	# The donut up close, and looking up at the sky.
+	for shot in [["donut", Vector3(-6.0, 0.75, 4.75), Vector3(-6.0, 0.15, 6.0)], ["sky", Vector3(0, 2, 0), Vector3(0, 500, -60)]]:
+		lobby_camera.position = shot[1]
+		lobby_camera.look_at(shot[2])
+		for frame in 20:
+			await RenderingServer.frame_post_draw
+		var shot_path := ProjectSettings.globalize_path("user://world_test_%s.png" % shot[0])
+		get_viewport().get_texture().get_image().save_png(shot_path)
+		print("WORLD TEST screenshot ", shot_path)
 	get_tree().quit()
 
 

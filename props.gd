@@ -5,6 +5,8 @@ signal tool_received(tool_id: String) # the host handed us a tool we picked up (
 
 const Car := preload("res://car.gd")
 const Items := preload("res://items.gd")
+const Donut := preload("res://donut.gd")
+const Sfx := preload("res://sfx.gd")
 
 ## Physics objects you can spawn (Q menu) and grab (left mouse): crates, balls
 ## and a ragdoll dummy.
@@ -14,7 +16,8 @@ const Items := preload("res://items.gd")
 ## (20 times a second). When a guest spawns or grabs something, their game asks
 ## the host to do it. That way both screens always agree.
 
-const KINDS := ["ragdoll", "crate", "ball", "resize_cube"]
+const KINDS := ["ragdoll", "crate", "ball", "resize_cube", "donut"]
+const IMPACT_SPEED := 3.0 # sudden speed loss (m/s in one physics frame) that makes a thud
 const MAX_PROPS := 40
 const SYNC_INTERVAL := 1.0 / 20.0
 const FOLLOW_SMOOTHING := 22.0 # how quickly copies glide to the host's positions
@@ -194,6 +197,7 @@ func _give_tool(tool_id: String) -> void:
 # Host only, when a game starts: a car and a few tools to pick up near the spawn box.
 func spawn_starting_items() -> void:
 	request_spawn("car", Transform3D(Basis(Vector3.UP, PI * 0.75), Vector3(9.0, 0.05, 9.0)))
+	request_spawn("donut", Transform3D(Basis(), Vector3(-6.0, 0.05, 6.0)))
 	# Two of each tool (one per player), in two rows in front of the spawn box.
 	for row in 2:
 		for i in Items.DROPPABLE.size():
@@ -315,6 +319,7 @@ func _remove_as_host(prop_name: String) -> void:
 	var prop := get_node_or_null(prop_name)
 	if prop == null:
 		return
+	_sound_as_host("zap", prop, 0.7)
 	_remove(prop)
 	_remove_copy.rpc(prop_name)
 
@@ -325,6 +330,7 @@ func _push_as_host(prop_name: String, velocity_change: Vector3) -> void:
 		return
 	_set_frozen_as_host(prop_name, false)
 	velocity_change = velocity_change.limit_length(MAX_PUSH_SPEED)
+	_sound_as_host("whoosh", prop, velocity_change.length() / MAX_PUSH_SPEED)
 	for body in _bodies_of(prop):
 		body.sleeping = false
 		body.apply_central_impulse(velocity_change * body.mass)
@@ -622,6 +628,7 @@ func _physics_process(delta: float) -> void:
 		_apply_grabs(delta)
 		_drive_cars(delta)
 		_remove_fallen()
+		_detect_impacts()
 		_sync_timer -= delta
 		if _sync_timer <= 0.0 and get_child_count() > 0:
 			_sync_timer = SYNC_INTERVAL
@@ -677,6 +684,31 @@ func _update_prop_pose(prop: Node, pose: Array) -> void:
 		_targets[body] = goal
 
 
+# Sounds: the host hears every bump (it runs the physics) and tells everyone to play it.
+func _detect_impacts() -> void:
+	var now := Time.get_ticks_msec()
+	for prop in get_children():
+		for body: RigidBody3D in _bodies_of(prop):
+			var velocity := body.linear_velocity
+			var before: Vector3 = body.get_meta("last_velocity", velocity)
+			body.set_meta("last_velocity", velocity)
+			var hit := (before - velocity).length()
+			if hit > IMPACT_SPEED and velocity.length() < before.length() - 0.5 and now >= int(prop.get_meta("next_sound", 0)):
+				prop.set_meta("next_sound", now + 120) # a ragdoll landing is one thud, not eleven
+				_play_sound.rpc("impact", body.global_position, clampf(hit / 12.0, 0.15, 1.0))
+
+
+func _sound_as_host(sound: String, prop: Node, strength: float) -> void:
+	var bodies := _bodies_of(prop)
+	if bodies.size() > 0:
+		_play_sound.rpc(sound, bodies[0].global_position, strength)
+
+
+@rpc("authority", "call_local", "unreliable")
+func _play_sound(sound: String, where: Vector3, strength: float) -> void:
+	Sfx.play(self, sound, where, strength)
+
+
 func _remove_fallen() -> void:
 	for prop in get_children():
 		var bodies := _bodies_of(prop)
@@ -725,6 +757,8 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 			bodies = _build_ragdoll(prop, where, simulate)
 		"car":
 			bodies = Car.build(prop, where, simulate, _make_body)
+		"donut":
+			bodies = Donut.build(prop, where, simulate, _make_body)
 		_:
 			if Items.pickup_kinds().has(kind):
 				bodies = Items.build_pickup(prop, kind, where, simulate, _make_body)

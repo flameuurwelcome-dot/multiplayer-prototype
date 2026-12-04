@@ -87,6 +87,7 @@ const REMOVE_BEAM := [Vector3(1.0, 0.15, 0.15), Vector3(1.0, 0.65, 0.60)]
 
 const Car := preload("res://car.gd")
 const Items := preload("res://items.gd")
+const Sfx := preload("res://sfx.gd")
 const INTERACT_RANGE := 3.5 # how close you must be to press E on something
 
 var inventory # tool slots and HUD (inventory.gd), only on your own player
@@ -379,6 +380,8 @@ func _choose_animation(delta: float) -> int:
 	var on_floor := is_on_floor()
 	if on_floor and not was_on_floor:
 		land_timer = 0.19
+		if is_multiplayer_authority():
+			Sfx.play(self, "impact", global_position, 0.3)
 	was_on_floor = on_floor
 	land_timer = maxf(land_timer - delta, 0.0)
 	takeoff_timer = maxf(takeoff_timer - delta, 0.0)
@@ -622,6 +625,7 @@ func _interact() -> void:
 
 func _on_tool_received(tool_id: String) -> void:
 	inventory.add_tool(tool_id)
+	Sfx.play(self, "pop", global_position + Vector3.UP, 0.6)
 
 
 # G: drop the tool you're holding (not your Hands) in front of you.

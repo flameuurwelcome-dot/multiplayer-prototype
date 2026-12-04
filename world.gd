@@ -205,6 +205,23 @@ func _build_sky_and_sun() -> void:
 	sun.directional_shadow_max_distance = 140.0
 	add_child(sun)
 
+	# A barely-there face high above the spawn. You only notice it if you look up.
+	var face_material := StandardMaterial3D.new()
+	face_material.albedo_texture = preload("res://assets/sky_face.png")
+	face_material.albedo_color = Color(1.0, 1.0, 1.0, 0.045)
+	face_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	face_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	face_material.disable_fog = true
+	var face_quad := QuadMesh.new()
+	face_quad.size = Vector2(700.0, 700.0)
+	var face := MeshInstance3D.new()
+	face.mesh = face_quad
+	face.material_override = face_material
+	face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	face.position = Vector3(0.0, 500.0, 0.0)
+	face.rotation.x = PI / 2.0 # facing down, upright when you face north and look up
+	add_child(face)
+
 
 # ---------------------------------------------------------------------------
 # Terrain
