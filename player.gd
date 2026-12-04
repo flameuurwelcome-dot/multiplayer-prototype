@@ -13,15 +13,20 @@ var vclip_start := Vector3.ZERO
 
 const MannequinScene := preload("res://assets/mannequin.glb")
 const PlayerLook := preload("res://player_look.gd")
+const PlayerReach := preload("res://player_reach.gd")
+const GrabBeam := preload("res://grab_beam.gdshader")
 
 const RUN_SPEED := 5.5
 const SPRINT_SPEED := 8.5 # hold Shift
-const WALK_SPEED := 2.2 # hold Ctrl
+const CROUCH_SPEED := 2.2
 const JUMP_VELOCITY := 5.0
 const MOUSE_SENSITIVITY := 0.003 # multiplied by the "Mouse sensitivity" setting
 const REMOTE_SMOOTHING := 15.0 # higher = remote players snap faster to where they really are
 
 const EYE_HEIGHT := 1.6
+const CROUCH_EYE_HEIGHT := 0.98
+const STAND_HEIGHT := 1.8
+const CROUCH_HEIGHT := 1.16
 const THIRD_PERSON_OFFSET := Vector3(0.0, 0.6, 5.0) # camera sits up and behind you
 const THIRD_PERSON_PITCH := Vector2(-1.2, 0.3) # how far down/up you can look
 const FIRST_PERSON_PITCH := Vector2(-1.5, 1.5)
@@ -29,12 +34,14 @@ const FIRST_PERSON_PITCH := Vector2(-1.5, 1.5)
 const GRAB_RANGE := 25.0
 const GRAB_MIN_DISTANCE := 1.0
 const GRAB_MAX_DISTANCE := 20.0
+const GRAB_ROTATE_SENSITIVITY := 0.008
+const GRAB_SNAP := PI / 4.0
 
 # Animation names inside mannequin.glb (Godot drops the "_Loop" ending when importing).
 # Index numbers are what gets sent over the network.
-const ANIMATIONS := ["Idle", "Walk", "Jog_Fwd", "Sprint", "Jump", "Jump_Land"]
-const LOOPING_ANIMATIONS := ["Idle", "Walk", "Jog_Fwd", "Sprint", "Jump"]
-enum Anim { IDLE, WALK, RUN, SPRINT, AIR, LAND }
+const ANIMATIONS := ["Idle", "Walk", "Jog_Fwd", "Sprint", "Jump", "Jump_Land", "Crouch_Idle", "Crouch_Fwd", "Fly"]
+const LOOPING_ANIMATIONS := ["Idle", "Walk", "Jog_Fwd", "Sprint", "Jump", "Crouch_Idle", "Crouch_Fwd", "Fly"]
+enum Anim { IDLE, WALK, RUN, SPRINT, AIR, LAND, CROUCH_IDLE, CROUCH_MOVE, FLY }
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var settings # shared settings object, set by main.gd before the player is added
@@ -46,6 +53,8 @@ var model_meshes: Array[MeshInstance3D] = []
 var anim_player: AnimationPlayer
 var current_anim := -1
 var look_modifier: SkeletonModifier3D
+var reach: PlayerReach
+var remote_holding := false
 var walking_backwards := false
 var remote_look := Vector2.ZERO
 var target_look := Vector2.ZERO
@@ -56,15 +65,22 @@ var camera: Camera3D
 var first_person := false
 var was_on_floor := true
 var land_timer := 0.0
+var capsule_node: CollisionShape3D
+var standing_capsule: CapsuleShape3D
+var crouching_capsule: CapsuleShape3D
+var crouched := false
 
 # Grabbing (only used by the player who owns this body)
 const GrabOutline := preload("res://grab_outline.gd")
 const Inventory := preload("res://inventory.gd")
-const GRAB_LINE_COLOR := Color("#ffc16a")
+const GRAB_BEAM_EDGE := Vector3(1.0, 0.48, 0.14) # same as grab_beam.gdshader's defaults
+const GRAB_BEAM_CORE := Vector3(1.0, 0.88, 0.62)
+const LAUNCH_BEAM := [Vector3(0.15, 0.55, 1.0), Vector3(0.70, 0.90, 1.0)] # edge, core
+const REMOVE_BEAM := [Vector3(1.0, 0.15, 0.15), Vector3(1.0, 0.65, 0.60)]
 
 var inventory # tool slots and HUD (inventory.gd), only on your own player
 var grab_line: MeshInstance3D
-var grab_line_material: StandardMaterial3D
+var grab_line_material: ShaderMaterial
 var grab_body: Node3D
 var grab_outline: CanvasLayer
 var grabbing := false
@@ -72,6 +88,10 @@ var grab_prop := ""
 var grab_part := 0
 var grab_local_point := Vector3.ZERO
 var grab_distance := 3.0
+var grab_rotating := false
+var grab_rotation_start := Quaternion.IDENTITY
+var grab_rotation_input := Vector2.ZERO
+var grab_rotation_goal := Quaternion(0, 0, 0, 0)
 
 # Latest position/facing/animation we got over the network (other people's players)
 var target_position := Vector3.ZERO
@@ -98,9 +118,10 @@ func _process(delta: float) -> void:
 	var look: Vector2
 	if is_multiplayer_authority():
 		camera.fov = settings.fov
+		var eye_height := CROUCH_EYE_HEIGHT if crouched else EYE_HEIGHT
+		cam_yaw.position.y = move_toward(cam_yaw.position.y, eye_height, 5.0 * delta)
 		if settings.camera_first_person != first_person:
 			_set_first_person(settings.camera_first_person)
-		_update_grab_visuals()
 		look = Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
 	else:
 		var weight := 1.0 - exp(-REMOTE_SMOOTHING * delta)
@@ -108,6 +129,14 @@ func _process(delta: float) -> void:
 		remote_look.y = lerpf(remote_look.y, target_look.y, weight)
 		look = remote_look
 
+	if reach:
+		var aim := Basis.from_euler(Vector3(look.y, look.x, 0.0))
+		var eye := global_position + Vector3.UP * (CROUCH_EYE_HEIGHT if crouched else EYE_HEIGHT)
+		reach.update_pose(eye, aim, grabbing if is_multiplayer_authority() else remote_holding, first_person, delta)
+	if is_multiplayer_authority():
+		_update_grab_visuals()
+
+	name_tag.position.y = move_toward(name_tag.position.y, 1.5 if crouched else 2.2, 5.0 * delta)
 	if look_modifier:
 		var body_basis := body_pivot.get_global_transform_interpolated().basis.orthonormalized()
 		look_modifier.facing = body_basis
@@ -123,7 +152,7 @@ func _physics_process(delta: float) -> void:
 		_play_animation(anim, playback)
 		_update_grab()
 		var look := Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
-		_receive_state.rpc(position, body_pivot.rotation.y, anim, playback, look)
+		_receive_state.rpc(position, body_pivot.rotation.y, anim, playback, look, crouched, grabbing)
 	else:
 		var t := clampf(delta * REMOTE_SMOOTHING, 0.0, 1.0)
 		position = position.lerp(target_position, t)
@@ -131,10 +160,12 @@ func _physics_process(delta: float) -> void:
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _receive_state(new_position: Vector3, new_yaw: float, anim: int, playback: float, look: Vector2) -> void:
+func _receive_state(new_position: Vector3, new_yaw: float, anim: int, playback: float, look: Vector2, new_crouched: bool, holding: bool) -> void:
 	target_position = new_position
 	target_yaw = new_yaw
 	target_look = look
+	remote_holding = holding
+	_set_crouched(new_crouched)
 	_play_animation(anim, playback)
 
 
@@ -145,7 +176,7 @@ func _move_from_keyboard(delta: float) -> void:
 				float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 				float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
 			)
-			var lift := float(Input.is_physical_key_pressed(KEY_SPACE)) - float(Input.is_key_pressed(KEY_CTRL))
+			var lift := float(Input.is_physical_key_pressed(KEY_SPACE)) - float(Input.is_key_pressed(KEY_CTRL) and not _wants_grab_rotation())
 			var direction := cam_yaw.global_basis * Vector3(horizontal.x, lift, horizontal.y).normalized()
 			global_position += direction * SPRINT_SPEED * delta
 		_update_body_facing(Vector3.ZERO, delta)
@@ -158,6 +189,11 @@ func _move_from_keyboard(delta: float) -> void:
 	var input_dir := Vector2.ZERO
 	var jump := false
 	var speed := RUN_SPEED
+	var wants_crouch: bool = not settings.menu_open and not settings.spawn_menu_open and Input.is_key_pressed(KEY_CTRL) and not _wants_grab_rotation()
+	if wants_crouch:
+		_set_crouched(true)
+	elif crouched and _has_headroom():
+		_set_crouched(false)
 	if not settings.menu_open:
 		if Input.is_physical_key_pressed(KEY_W):
 			input_dir.y -= 1.0
@@ -167,11 +203,11 @@ func _move_from_keyboard(delta: float) -> void:
 			input_dir.x -= 1.0
 		if Input.is_physical_key_pressed(KEY_D):
 			input_dir.x += 1.0
-		jump = Input.is_physical_key_pressed(KEY_SPACE)
-		if Input.is_key_pressed(KEY_SHIFT):
+		jump = Input.is_physical_key_pressed(KEY_SPACE) and not crouched
+		if crouched:
+			speed = CROUCH_SPEED
+		elif Input.is_key_pressed(KEY_SHIFT):
 			speed = SPRINT_SPEED
-		elif Input.is_key_pressed(KEY_CTRL):
-			speed = WALK_SPEED
 	input_dir = input_dir.normalized()
 
 	# Make "forward" mean the way the camera is looking.
@@ -205,6 +241,23 @@ func _move_from_keyboard(delta: float) -> void:
 		reset_physics_interpolation()
 
 
+func _set_crouched(value: bool) -> void:
+	if crouched == value:
+		return
+	crouched = value
+	capsule_node.shape = crouching_capsule if crouched else standing_capsule
+	capsule_node.position.y = CROUCH_HEIGHT * 0.5 if crouched else STAND_HEIGHT * 0.5
+
+
+func _has_headroom() -> bool:
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = standing_capsule
+	query.transform.origin = global_position + Vector3.UP * (STAND_HEIGHT * 0.5 + 0.02)
+	query.collision_mask = collision_mask
+	query.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
+
+
 func _update_body_facing(stride: Vector3, delta: float) -> void:
 	var facing := body_pivot.rotation.y
 	var turn := angle_difference(facing, cam_yaw.rotation.y)
@@ -221,7 +274,7 @@ func _update_body_facing(stride: Vector3, delta: float) -> void:
 
 func _choose_animation(delta: float) -> int:
 	if vclip:
-		return Anim.IDLE
+		return Anim.FLY
 	var on_floor := is_on_floor()
 	if on_floor and not was_on_floor:
 		land_timer = 0.35 # just landed: show the landing pose briefly
@@ -231,6 +284,8 @@ func _choose_animation(delta: float) -> int:
 	var speed := _ground_speed()
 	if not on_floor:
 		return Anim.AIR
+	if crouched:
+		return Anim.CROUCH_MOVE if speed >= 0.2 else Anim.CROUCH_IDLE
 	if speed < 0.2:
 		return Anim.LAND if land_timer > 0.0 else Anim.IDLE
 	if speed < 3.5:
@@ -248,8 +303,10 @@ func _ground_speed() -> float:
 func _locomotion_playback(anim: int) -> float:
 	var pace: float
 	match anim:
-		Anim.WALK:
-			pace = WALK_SPEED
+		Anim.FLY:
+			return 0.5
+		Anim.WALK, Anim.CROUCH_MOVE:
+			pace = CROUCH_SPEED
 		Anim.RUN:
 			pace = RUN_SPEED
 		Anim.SPRINT:
@@ -315,6 +372,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	var motion := event as InputEventMouseMotion
 	if motion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if _wants_grab_rotation():
+			_begin_grab_rotation()
+			grab_rotation_input -= motion.relative * GRAB_ROTATE_SENSITIVITY
+			return
 		var sensitivity: float = MOUSE_SENSITIVITY * settings.mouse_sensitivity
 		var y_direction := -1.0 if settings.invert_y else 1.0
 		cam_yaw.rotate_y(-motion.relative.x * sensitivity)
@@ -327,6 +388,7 @@ func _toggle_vclip() -> void:
 	velocity = Vector3.ZERO
 	if vclip:
 		vclip_start = global_position
+		_set_crouched(false)
 	elif global_position.y < -30.0 or test_move(global_transform, Vector3.ZERO, null, safe_margin, true):
 		global_position = vclip_start
 		reset_physics_interpolation()
@@ -374,12 +436,12 @@ func _use_tool(pressed: bool) -> void:
 			if not hit.is_empty():
 				var direction := (-camera.global_basis.z + Vector3.UP * 0.15).normalized()
 				props.request_push(hit.collider.get_meta("prop_name"), direction * LAUNCH_SPEED)
-				_flash_beam(hit.position, Color("#7fd7ff"))
+				_flash_beam(hit.position, LAUNCH_BEAM[0], LAUNCH_BEAM[1])
 		"remover":
 			var hit := _aim_at_prop(REMOVE_RANGE)
 			if not hit.is_empty():
 				props.request_remove(hit.collider.get_meta("prop_name"))
-				_flash_beam(hit.position, Color("#ff6a6a"))
+				_flash_beam(hit.position, REMOVE_BEAM[0], REMOVE_BEAM[1])
 
 
 # Right mouse button pressed.
@@ -395,7 +457,12 @@ func _use_tool_secondary() -> void:
 			if not hit.is_empty():
 				var toward_me: Vector3 = camera.global_position - hit.position
 				props.request_push(hit.collider.get_meta("prop_name"), toward_me.normalized() * PULL_SPEED + Vector3.UP * 2.0)
-				_flash_beam(hit.position, Color("#7fd7ff"))
+				_flash_beam(hit.position, LAUNCH_BEAM[0], LAUNCH_BEAM[1])
+
+
+func _set_beam_colors(edge: Vector3, core: Vector3) -> void:
+	grab_line_material.set_shader_parameter("edge_color", edge)
+	grab_line_material.set_shader_parameter("core_color", core)
 
 
 func _on_tool_changed(_tool: String) -> void:
@@ -410,17 +477,15 @@ func _aim_at_prop(max_distance: float) -> Dictionary:
 
 
 # A quick beam from your hand to what you hit, so you can see the tool fire.
-func _flash_beam(to: Vector3, color: Color) -> void:
+# It reuses the grab beam, recolored.
+func _flash_beam(to: Vector3, edge: Vector3, core: Vector3) -> void:
 	if grabbing:
-		return # the grab line is busy
-	var origin := cam_yaw.to_global(Vector3(0.32, -0.37, -0.28))
-	var line := to - origin
-	var length := line.length()
-	if length < 0.01:
+		return # the grab beam is busy
+	var origin := reach.hand.to_global(Vector3(0.0, 0.08, 0.0)) if reach else cam_yaw.to_global(Vector3(0.32, -0.37, -0.28))
+	if origin.distance_squared_to(to) < 0.0001:
 		return
-	grab_line.global_transform = Transform3D(Basis(Quaternion(Vector3.UP, line / length)).scaled_local(Vector3(1.0, length, 1.0)), origin.lerp(to, 0.5))
-	grab_line_material.albedo_color = color
-	grab_line.show()
+	_set_beam_colors(edge, core)
+	_draw_grab_beam(origin, to - origin, camera.global_position)
 	var flash_id := Time.get_ticks_msec()
 	grab_line.set_meta("flash", flash_id)
 	await get_tree().create_timer(0.08).timeout
@@ -438,13 +503,15 @@ func _try_grab() -> void:
 	grab_local_point = grab_body.to_local(hit.position) # the exact spot you clicked on
 	grab_distance = clampf(camera.global_position.distance_to(hit.position), GRAB_MIN_DISTANCE, GRAB_MAX_DISTANCE)
 	grabbing = true
-	grab_line_material.albedo_color = GRAB_LINE_COLOR
+	grab_rotation_goal = Quaternion(0, 0, 0, 0)
+	_set_beam_colors(GRAB_BEAM_EDGE, GRAB_BEAM_CORE)
 	grab_outline.show_prop(grab_body.get_parent())
 
 
 func _release_grab() -> void:
 	if grabbing:
 		grabbing = false
+		grab_rotating = false
 		grab_line.hide()
 		grab_outline.clear()
 		grab_body = null
@@ -459,7 +526,33 @@ func _update_grab() -> void:
 		_release_grab()
 		return
 	var target := camera.global_position - camera.global_transform.basis.z * grab_distance
-	props.update_grab(grab_prop, grab_part, grab_local_point, target)
+	if _wants_grab_rotation():
+		_begin_grab_rotation()
+		grab_rotation_goal = _grab_rotation_target(Input.is_key_pressed(KEY_CTRL))
+	else:
+		grab_rotating = false
+	props.update_grab(grab_prop, grab_part, grab_local_point, target, grab_rotation_goal)
+
+
+func _wants_grab_rotation() -> bool:
+	return grabbing and is_instance_valid(grab_body) and Input.is_physical_key_pressed(KEY_R)
+
+
+func _begin_grab_rotation() -> void:
+	if grab_rotating:
+		return
+	grab_rotating = true
+	grab_rotation_start = grab_rotation_goal if grab_rotation_goal.is_normalized() else grab_body.global_basis.get_rotation_quaternion()
+	grab_rotation_input = Vector2.ZERO
+
+
+func _grab_rotation_target(snap: bool) -> Quaternion:
+	var aim := camera.global_basis
+	var turn := Basis(aim.y, grab_rotation_input.x) * Basis(aim.x, grab_rotation_input.y)
+	var orientation := turn * Basis(grab_rotation_start)
+	if snap:
+		orientation = Basis.from_euler(orientation.get_euler().snapped(Vector3.ONE * GRAB_SNAP))
+	return orientation.get_rotation_quaternion()
 
 
 func _update_grab_visuals() -> void:
@@ -468,36 +561,53 @@ func _update_grab_visuals() -> void:
 
 	var render_offset := get_global_transform_interpolated().origin - global_position
 	grab_outline.sync_camera(camera, camera.global_position + render_offset)
-	var origin := cam_yaw.to_global(Vector3(0.32, -0.37, -0.28)) + render_offset
+	var origin := reach.hand.to_global(Vector3(0.0, 0.08, 0.0)) + render_offset
 	var attachment := grab_body.get_global_transform_interpolated() * grab_local_point
-	var line := attachment - origin
-	var length := line.length()
-	if length < 0.01:
+	var end := attachment - origin
+	if end.length_squared() < 0.0001:
 		grab_line.hide()
 		return
-	var basis := Basis(Quaternion(Vector3.UP, line / length)).scaled_local(Vector3(1.0, length, 1.0))
-	grab_line.global_transform = Transform3D(basis, origin.lerp(attachment, 0.5))
+	_draw_grab_beam(origin, end, camera.global_position + render_offset)
+
+
+func _draw_grab_beam(origin: Vector3, end: Vector3, eye: Vector3) -> void:
+	var aim := camera.global_basis
+	var drift := (origin + end - eye).slide(aim.z)
+	# Let small physics corrections settle without bending the beam.
+	var bend := drift.limit_length(1.0) * smoothstep(0.12, 0.65, drift.length())
+	var start_control := end / 3.0 - bend * 0.8
+	var end_control := end * (2.0 / 3.0) - bend * 0.35
+
+	var beam := grab_line.mesh as ImmediateMesh
+	beam.clear_surfaces()
+	beam.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in range(25):
+		var t := float(i) / 24.0
+		var point := Vector3.ZERO.bezier_interpolate(start_control, end_control, end, t)
+		var tangent := Vector3.ZERO.bezier_derivative(start_control, end_control, end, t)
+		var side := tangent.cross(eye - origin - point)
+		if side.length_squared() < 0.000001:
+			side = aim.x
+		var edge := side.normalized() * lerpf(0.026, 0.014, t)
+		beam.surface_set_uv(Vector2(t, 0.0))
+		beam.surface_add_vertex(point - edge)
+		beam.surface_set_uv(Vector2(t, 1.0))
+		beam.surface_add_vertex(point + edge)
+	beam.surface_end()
+	grab_line.global_position = origin
 	grab_line.show()
 
 
 func _build_grab_line() -> void:
-	var beam := CylinderMesh.new()
-	beam.top_radius = 0.013
-	beam.bottom_radius = 0.013
-	beam.height = 1.0
-	beam.radial_segments = 8
-	beam.rings = 0
-
-	grab_line_material = StandardMaterial3D.new()
+	grab_line_material = ShaderMaterial.new()
 	var material := grab_line_material
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = GRAB_LINE_COLOR
+	material.shader = GrabBeam
 
 	grab_line = MeshInstance3D.new()
 	grab_line.top_level = true
 	grab_line.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	grab_line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	grab_line.mesh = beam
+	grab_line.mesh = ImmediateMesh.new()
 	grab_line.material_override = material
 	grab_line.hide()
 	add_child(grab_line)
@@ -540,13 +650,17 @@ func _build_body() -> void:
 	var is_me := is_multiplayer_authority()
 
 	# Collision: what actually bumps into the floor and other players
-	var shape := CollisionShape3D.new()
-	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.4
-	capsule.height = 1.8
-	shape.shape = capsule
-	shape.position.y = 0.9 # so the player's origin is at their feet
-	add_child(shape)
+	standing_capsule = CapsuleShape3D.new()
+	standing_capsule.radius = 0.4
+	standing_capsule.height = STAND_HEIGHT
+	crouching_capsule = CapsuleShape3D.new()
+	crouching_capsule.radius = standing_capsule.radius
+	crouching_capsule.height = CROUCH_HEIGHT
+
+	capsule_node = CollisionShape3D.new()
+	capsule_node.shape = standing_capsule
+	capsule_node.position.y = STAND_HEIGHT * 0.5
+	add_child(capsule_node)
 
 	# Visuals: the mannequin model, tinted with this player's color
 	body_pivot = Node3D.new()
@@ -579,6 +693,10 @@ func _build_body() -> void:
 	if skeleton:
 		look_modifier = PlayerLook.new()
 		skeleton.add_child(look_modifier)
+		reach = PlayerReach.new()
+		skeleton.add_child(reach)
+		if is_me:
+			reach.build_view_arms(model_meshes)
 
 	# Name tag floating above the head, always facing the camera
 	name_tag = Label3D.new()
