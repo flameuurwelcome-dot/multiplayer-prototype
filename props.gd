@@ -17,12 +17,14 @@ const FOLLOW_SMOOTHING := 18.0 # how quickly copies glide to the host's position
 const GRAB_STRENGTH := 10.0 # how hard the held point is pulled toward the crosshair
 const GRAB_MAX_SPEED := 25.0
 const GRAB_TIMEOUT := 0.5 # drop it if the holder stops sending updates (e.g. disconnected)
+const MAX_PUSH_SPEED := 40.0 # fastest the Launcher can throw something (m/s)
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
 var _next_id := 1
 var _sync_timer := 0.0
 var _grabs := {} # peer id -> {"prop", "part", "local_point", "target", "age"}
+var _ignore_grabs := {} # peer id -> [prop name, until msec] (see _freeze_for)
 var _targets := {} # (guests only) body -> [position, rotation] received from the host
 
 
@@ -46,6 +48,93 @@ func request_clear() -> void:
 
 func has_prop(prop_name: String) -> bool:
 	return has_node(prop_name)
+
+
+# Tools (see inventory.gd): these ask the host, who does it for everyone.
+
+# Remover: delete one prop.
+func request_remove(prop_name: String) -> void:
+	if multiplayer.is_server():
+		_remove_as_host(prop_name)
+	else:
+		_ask_host_to_remove.rpc_id(1, prop_name)
+
+
+# Hands / Launcher: change how fast a prop is moving (every part of it, so ragdolls fly whole).
+func request_push(prop_name: String, velocity_change: Vector3) -> void:
+	if multiplayer.is_server():
+		_push_as_host(prop_name, velocity_change)
+	else:
+		_ask_host_to_push.rpc_id(1, prop_name, velocity_change)
+
+
+# Grabber right click: pin a prop in place (grabbing it again lets it go).
+func request_freeze(prop_name: String) -> void:
+	if multiplayer.is_server():
+		_freeze_for(1, prop_name)
+	else:
+		_ask_host_to_freeze.rpc_id(1, prop_name)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ask_host_to_remove(prop_name: String) -> void:
+	if multiplayer.is_server():
+		_remove_as_host(prop_name)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ask_host_to_push(prop_name: String, velocity_change: Vector3) -> void:
+	if multiplayer.is_server():
+		_push_as_host(prop_name, velocity_change)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ask_host_to_freeze(prop_name: String) -> void:
+	if multiplayer.is_server():
+		_freeze_for(multiplayer.get_remote_sender_id(), prop_name)
+
+
+# Grab updates travel separately from the freeze request, so a few of them can arrive
+# just after it. Ignore those for a moment, or they would grab the prop and unfreeze it.
+func _freeze_for(peer_id: int, prop_name: String) -> void:
+	_set_frozen_as_host(prop_name, true)
+	_grabs.erase(peer_id)
+	_ignore_grabs[peer_id] = [prop_name, Time.get_ticks_msec() + 400]
+
+
+func _remove_as_host(prop_name: String) -> void:
+	var prop := get_node_or_null(prop_name)
+	if prop == null:
+		return
+	_remove(prop)
+	_remove_copy.rpc(prop_name)
+
+
+func _push_as_host(prop_name: String, velocity_change: Vector3) -> void:
+	var prop := get_node_or_null(prop_name)
+	if prop == null:
+		return
+	_set_frozen_as_host(prop_name, false)
+	velocity_change = velocity_change.limit_length(MAX_PUSH_SPEED)
+	for body in _bodies_of(prop):
+		body.sleeping = false
+		body.apply_central_impulse(velocity_change * body.mass)
+
+
+func _set_frozen_as_host(prop_name: String, frozen: bool) -> void:
+	var prop := get_node_or_null(prop_name)
+	if prop == null or prop.get_meta("frozen", false) == frozen:
+		return
+	prop.set_meta("frozen", frozen)
+	for body in _bodies_of(prop):
+		body.freeze = frozen
+		if frozen:
+			body.linear_velocity = Vector3.ZERO
+			body.angular_velocity = Vector3.ZERO
+	if frozen:
+		for peer_id in _grabs.keys():
+			if _grabs[peer_id]["prop"] == prop_name:
+				_grabs.erase(peer_id)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -149,7 +238,12 @@ func _grab_end() -> void:
 
 
 func _set_grab(peer_id: int, prop_name: String, part: int, local_point: Vector3, target: Vector3) -> void:
-	_grabs[peer_id] = {"prop": prop_name, "part": part, "local_point": local_point, "target": target, "age": 0.0}
+	var ignore: Array = _ignore_grabs.get(peer_id, [])
+	if not ignore.is_empty() and ignore[0] == prop_name and Time.get_ticks_msec() < ignore[1]:
+		return
+	if not _grabs.has(peer_id) or _grabs[peer_id]["prop"] != prop_name:
+		_set_frozen_as_host(prop_name, false) # grabbing a frozen prop lets it move again
+	_grabs[peer_id] ={"prop": prop_name, "part": part, "local_point": local_point, "target": target, "age": 0.0}
 
 
 # Host only: pull every held object toward where its holder is aiming.
@@ -288,6 +382,9 @@ func _make_body(prop: Node3D, part_name: String, where: Transform3D, shape: Shap
 	var body := RigidBody3D.new()
 	body.name = part_name
 	body.mass = mass
+	# The outdoor ground is a thin height map: without this, thin parts (ragdoll shins)
+	# can slip through it and get stuck underneath.
+	body.continuous_cd = true
 	if not simulate:
 		# Guests' copies don't run physics; they just follow the host.
 		body.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
