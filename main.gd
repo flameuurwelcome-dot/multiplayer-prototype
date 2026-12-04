@@ -73,6 +73,7 @@ func _ready() -> void:
 	add_child(players_root)
 
 	_build_lobby_preview()
+	settings.apply_graphics(get_viewport())
 	_build_ui()
 	_show_lobby_actions()
 
@@ -530,10 +531,10 @@ func _build_notification(layer: CanvasLayer) -> void:
 	notifications.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	notifications.add_theme_constant_override("separation", 8)
 	layer.add_child(notifications)
-	notifications.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	notifications.offset_left = -190
-	notifications.offset_right = 190
-	notifications.offset_top = 24
+	notifications.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	notifications.offset_left = -404
+	notifications.offset_right = -24
+	notifications.offset_top = 60 # under the FPS counter
 
 
 # Small "+" in the middle of the screen, so you can see what you'll grab.
@@ -828,11 +829,30 @@ func _run_ui_test() -> void:
 	await snap.call("hud")
 	spawn_menu.open()
 	await snap.call("spawn_menu")
+	for button: Button in spawn_menu.find_children("*", "Button", true, false):
+		if button.text.ends_with("Things"):
+			button.pressed.emit() # fold a section up
+	await snap.call("spawn_menu_folded")
 	spawn_menu.close()
 	pause_menu.open_pause()
 	await snap.call("pause")
 	pause_menu._open_controls()
 	await snap.call("controls")
+	pause_menu._open_credits()
+	await snap.call("credits")
+	pause_menu.open_settings(false)
+	pause_menu._open_graphics()
+	await snap.call("graphics")
+	pause_menu._on_preset_pressed("Low")
+	await snap.call("graphics_low")
+	pause_menu._graphics_widgets["shadows"][0].item_selected.emit(4) # change one option by hand
+	await snap.call("graphics_custom")
+	pause_menu._on_preset_pressed("Max")
+	pause_menu.close_all()
+	await snap.call("game_max")
+	pause_menu._on_preset_pressed("Low")
+	await snap.call("game_low")
+	pause_menu._on_preset_pressed("High")
 	get_tree().quit()
 
 

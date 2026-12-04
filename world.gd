@@ -197,12 +197,14 @@ func _build_sky_and_sun() -> void:
 	env.fog_aerial_perspective = 0.4
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
+	world_env.add_to_group("world_environment") # graphics.gd changes its effects
 	add_child(world_env)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50.0, -30.0, 0.0)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 140.0
+	sun.add_to_group("sun") # graphics.gd sets its shadows
 	add_child(sun)
 
 	# A barely-there face high above the spawn. You only notice it if you look up.

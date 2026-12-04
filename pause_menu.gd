@@ -9,8 +9,9 @@ signal leave_requested
 signal respawn_requested
 signal lobby_settings_closed
 
-const MAX_FPS_CHOICES := [0, 60, 144, 240, 360] # 0 = unlimited
 const InterfaceTheme := preload("res://interface_theme.tres")
+const Graphics := preload("res://graphics.gd")
+const CREDITS_PICTURE := preload("res://assets/credits_picture.webp")
 
 var settings # the shared settings object, handed to us by main.gd
 var in_game := false # main.gd sets this; Esc only opens the menu during a game
@@ -20,6 +21,13 @@ var pause_root: Control
 var settings_root: Control
 var controls_root: Control
 var controls_back: Button
+var graphics_root: Control
+var graphics_done: Button
+var credits_root: Control
+var credits_back: Button
+var _preset_buttons := {} # preset name -> Button
+var _preset_note: Label
+var _graphics_widgets := {} # setting -> [control, option row from graphics.gd]
 var match_connection: Label # room code / how to join, shown at the top of the pause menu
 var match_players: Label
 var settings_opened_from_main_menu := false
@@ -33,10 +41,6 @@ var sensitivity_value: Label
 var invert_y_box: CheckButton
 var fov_slider: HSlider
 var fov_value: Label
-var fullscreen_box: CheckButton
-var vsync_box: CheckButton
-var max_fps_choice: OptionButton
-var show_fps_box: CheckButton
 
 
 func _ready() -> void:
@@ -50,6 +54,8 @@ func _ready() -> void:
 	pause_root = _build_pause_screen()
 	settings_root = _build_settings_screen()
 	controls_root = _build_controls_screen()
+	graphics_root = _build_graphics_screen()
+	credits_root = _build_credits_screen()
 	close_all()
 
 
@@ -57,9 +63,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo or key.keycode != KEY_ESCAPE:
 		return
-	if settings_root.visible:
+	if graphics_root.visible:
+		_close_graphics()
+	elif settings_root.visible:
 		_close_settings()
-	elif controls_root.visible:
+	elif controls_root.visible or credits_root.visible:
 		open_pause()
 	elif pause_root.visible:
 		resume()
@@ -81,6 +89,8 @@ func open_pause() -> void:
 	_reveal(pause_root)
 	settings_root.visible = false
 	controls_root.hide()
+	graphics_root.hide()
+	credits_root.hide()
 	resume_button.grab_focus()
 
 
@@ -97,6 +107,8 @@ func close_all() -> void:
 	pause_root.visible = false
 	settings_root.visible = false
 	controls_root.hide()
+	graphics_root.hide()
+	credits_root.hide()
 
 
 func open_settings(from_main_menu: bool) -> void:
@@ -110,7 +122,11 @@ func open_settings(from_main_menu: bool) -> void:
 	camera_choice.grab_focus()
 
 
+# Shows one screen and hides all the others.
 func _reveal(screen: Control) -> void:
+	for other in [pause_root, settings_root, controls_root, graphics_root, credits_root]:
+		if other != screen:
+			other.hide()
 	if screen_tween:
 		screen_tween.kill()
 	screen.show()
@@ -156,6 +172,12 @@ func _build_pause_screen() -> Control:
 	box.add_child(bottom)
 	_add_button(bottom, "Leave game", _on_leave_pressed).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_add_button(bottom, "Quit", _on_quit_pressed).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Out of the way: a small, plain link under everything else.
+	var credits := _add_button(box, "Credits", _open_credits)
+	credits.theme_type_variation = &"MenuAction"
+	credits.custom_minimum_size.y = 24
+	credits.add_theme_font_size_override("font_size", 13)
+	credits.modulate.a = 0.6
 	return root
 
 
@@ -277,23 +299,7 @@ func _build_settings_screen() -> Control:
 	fov_slider.value_changed.connect(_on_fov_changed)
 	_add_row(gameplay, "Field of view", fov_row)
 
-	fullscreen_box = CheckButton.new()
-	fullscreen_box.toggled.connect(_on_fullscreen_toggled)
-	_add_row(gameplay, "Fullscreen", fullscreen_box)
-
-	vsync_box = CheckButton.new()
-	vsync_box.toggled.connect(_on_vsync_toggled)
-	_add_row(gameplay, "VSync", vsync_box)
-
-	max_fps_choice = OptionButton.new()
-	for fps in MAX_FPS_CHOICES:
-		max_fps_choice.add_item("Unlimited" if fps == 0 else str(fps))
-	max_fps_choice.item_selected.connect(_on_max_fps_selected)
-	_add_row(gameplay, "Max FPS", max_fps_choice)
-
-	show_fps_box = CheckButton.new()
-	show_fps_box.toggled.connect(_on_show_fps_toggled)
-	_add_row(gameplay, "Show FPS counter", show_fps_box)
+	_add_button(box, "Graphics and display", _open_graphics)
 
 	box.add_child(HSeparator.new())
 	var footer := HBoxContainer.new()
@@ -332,26 +338,6 @@ func _on_fov_changed(value: float) -> void:
 	_settings_changed()
 
 
-func _on_fullscreen_toggled(on: bool) -> void:
-	settings.fullscreen = on
-	_settings_changed()
-
-
-func _on_vsync_toggled(on: bool) -> void:
-	settings.vsync = on
-	_settings_changed()
-
-
-func _on_max_fps_selected(index: int) -> void:
-	settings.max_fps = MAX_FPS_CHOICES[index]
-	_settings_changed()
-
-
-func _on_show_fps_toggled(on: bool) -> void:
-	settings.show_fps = on
-	_settings_changed()
-
-
 func _on_reset_pressed() -> void:
 	settings.reset_to_defaults()
 	_settings_changed()
@@ -361,6 +347,159 @@ func _on_reset_pressed() -> void:
 func _settings_changed() -> void:
 	settings.save()
 	settings.apply_display()
+	settings.apply_graphics(get_viewport())
+
+
+# ---------------------------------------------------------------------------
+# Graphics screen: presets on top, then every option (built from graphics.gd)
+# ---------------------------------------------------------------------------
+
+func _open_graphics() -> void:
+	settings_root.hide()
+	_show_graphics_values()
+	_reveal(graphics_root)
+	graphics_done.grab_focus()
+
+
+func _close_graphics() -> void:
+	graphics_root.hide()
+	_reveal(settings_root)
+
+
+func _build_graphics_screen() -> Control:
+	var root := CenterContainer.new()
+	var box := _make_panel(root, "Graphics", 600)
+
+	var presets := HBoxContainer.new()
+	box.add_child(presets)
+	for preset in Graphics.PRESETS:
+		var button := _add_button(presets, preset, _on_preset_pressed.bind(preset))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_preset_buttons[preset] = button
+	_preset_note = Label.new()
+	_preset_note.theme_type_variation = &"MutedLabel"
+	_preset_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_preset_note)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size.y = 380
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 10)
+	scroll.add_child(list)
+	for section in Graphics.OPTIONS:
+		var heading := Label.new()
+		heading.text = section[0]
+		heading.theme_type_variation = &"AccentLabel"
+		list.add_child(heading)
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 18)
+		grid.add_theme_constant_override("v_separation", 6)
+		list.add_child(grid)
+		for option in section[1]:
+			_add_graphics_row(grid, option)
+
+	graphics_done = _add_button(box, "Done", _close_graphics)
+	graphics_done.theme_type_variation = &"AccentButton"
+	return root
+
+
+func _add_graphics_row(grid: GridContainer, option: Array) -> void:
+	var setting: String = option[0]
+	var kind = option[2] if option.size() > 2 else null
+	var control: Control
+	if kind == null:
+		var switch := CheckButton.new()
+		switch.toggled.connect(func(on: bool) -> void: _graphics_changed(setting, on))
+		control = switch
+	elif kind is Vector3:
+		var row := _make_slider(kind.x, kind.y, kind.z)
+		var slider: HSlider = row.get_child(0)
+		slider.accessibility_name = option[1]
+		slider.value_changed.connect(func(value: float) -> void: _graphics_changed(setting, value))
+		control = row
+	else:
+		var choice := OptionButton.new()
+		var labels: Array = kind.keys() if kind is Dictionary else kind
+		for label in labels:
+			choice.add_item(label)
+		choice.item_selected.connect(func(index: int) -> void:
+			_graphics_changed(setting, kind.values()[index] if kind is Dictionary else index))
+		control = choice
+	_graphics_widgets[setting] = [control, option]
+	_add_row(grid, option[1], control)
+
+
+func _graphics_changed(setting: String, value) -> void:
+	settings.set(setting, value)
+	if Graphics.is_preset_setting(setting):
+		settings.graphics_preset = "Custom"
+	_settings_changed()
+	_show_graphics_values()
+
+
+func _on_preset_pressed(preset: String) -> void:
+	settings.apply_preset(preset)
+	_settings_changed()
+	_show_graphics_values()
+
+
+func _show_graphics_values() -> void:
+	for preset in _preset_buttons:
+		_preset_buttons[preset].theme_type_variation = &"AccentButton" if preset == settings.graphics_preset else &""
+	_preset_note.text = "Custom: you changed something below" if settings.graphics_preset == "Custom" \
+			else "Preset: %s" % settings.graphics_preset
+	for setting in _graphics_widgets:
+		var control: Control = _graphics_widgets[setting][0]
+		var option: Array = _graphics_widgets[setting][1]
+		var value = settings.get(setting)
+		if control is CheckButton:
+			control.set_pressed_no_signal(value)
+		elif control is OptionButton:
+			var kind = option[2]
+			control.select(maxi(kind.values().find(value), 0) if kind is Dictionary else int(value))
+		else:
+			control.get_child(0).set_value_no_signal(value)
+			var unit: String = option[3] if option.size() > 3 else ""
+			control.get_child(1).text = "%d%%" % roundi(value * 100.0) if unit == "percent" \
+					else "%d m" % roundi(value) if unit == "meters" else str(value)
+
+
+# ---------------------------------------------------------------------------
+# Credits screen
+# ---------------------------------------------------------------------------
+
+func _open_credits() -> void:
+	pause_root.hide()
+	_reveal(credits_root)
+	credits_back.grab_focus()
+
+
+func _build_credits_screen() -> Control:
+	var root := CenterContainer.new()
+	var box := _make_panel(root, "Credits", 420)
+	var picture := TextureRect.new()
+	picture.texture = CREDITS_PICTURE
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.custom_minimum_size = Vector2(0, 300)
+	box.add_child(picture)
+	for line in [
+		["Made by", "flameuurwelcome-dot and FlimLick"],
+		["Engine", "Godot 4.7"],
+		["Mannequin", "Quaternius (CC0)"],
+		["Font", "Space Mono (SIL OFL)"],
+	]:
+		var row := Label.new()
+		row.text = "%s: %s" % line
+		row.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(row)
+	credits_back = _add_button(box, "Back", open_pause)
+	credits_back.theme_type_variation = &"AccentButton"
+	return root
 
 
 # Put the saved values into the widgets without triggering their "changed" signals.
@@ -371,11 +510,6 @@ func _show_current_values() -> void:
 	invert_y_box.set_pressed_no_signal(settings.invert_y)
 	fov_slider.set_value_no_signal(settings.fov)
 	fov_value.text = str(int(settings.fov))
-	fullscreen_box.set_pressed_no_signal(settings.fullscreen)
-	vsync_box.set_pressed_no_signal(settings.vsync)
-	var fps_index: int = MAX_FPS_CHOICES.find(settings.max_fps)
-	max_fps_choice.select(maxi(fps_index, 0))
-	show_fps_box.set_pressed_no_signal(settings.show_fps)
 
 
 # ---------------------------------------------------------------------------

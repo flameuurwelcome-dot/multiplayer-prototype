@@ -4,9 +4,14 @@ extends RefCounted
 ## to the players and the pause menu, so everyone reads the same values.
 ## They're saved to a file so they stick between sessions.
 
+const Graphics := preload("res://graphics.gd")
 const SAVE_PATH := "user://settings.cfg"
 const NAMES := ["camera_first_person", "mouse_sensitivity", "invert_y", "fov",
-		"fullscreen", "vsync", "max_fps", "show_fps"]
+		"fullscreen", "vsync", "max_fps", "show_fps",
+		"graphics_preset", "render_scale", "upscaler", "msaa", "screen_aa", "taa", "shadows",
+		"shadow_distance", "view_distance", "ambient_occlusion", "indirect_light", "reflections",
+		"global_illumination", "glow", "fog", "texture_filtering", "model_detail", "debanding",
+		"brightness", "contrast", "saturation"]
 
 var camera_first_person := false
 var mouse_sensitivity := 1.0 # multiplier: 1.0 = normal
@@ -16,6 +21,30 @@ var fullscreen := false
 var vsync := true
 var max_fps := 0 # 0 = no limit
 var show_fps := false
+
+# Graphics (graphics.gd says what each one does and what the presets set).
+# Defaults are the "High" preset.
+var graphics_preset := "High"
+var render_scale := 1.0
+var upscaler := 0 # 0 plain, 1 FSR 1, 2 FSR 2
+var msaa := 1 # 0 off, 1 2x, 2 4x, 3 8x
+var screen_aa := 0 # 0 off, 1 FXAA, 2 SMAA
+var taa := false
+var shadows := 3 # 0 off .. 4 ultra
+var shadow_distance := 140.0
+var view_distance := 1200.0
+var ambient_occlusion := true
+var indirect_light := false
+var reflections := false
+var global_illumination := false
+var glow := true
+var fog := true
+var texture_filtering := 3 # 0 off, 1 2x, 2 4x, 3 8x, 4 16x
+var model_detail := 2 # 0 low .. 3 max
+var debanding := true
+var brightness := 1.0
+var contrast := 1.0
+var saturation := 1.0
 
 # Not saved: true while the pause/settings menu is on screen (players ignore input then)
 var menu_open := false
@@ -54,3 +83,13 @@ func apply_display() -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = max_fps
+
+
+func apply_preset(preset: String) -> void:
+	for setting in Graphics.PRESETS[preset]:
+		set(setting, Graphics.PRESETS[preset][setting])
+	graphics_preset = preset
+
+
+func apply_graphics(viewport: Viewport) -> void:
+	Graphics.apply(self, viewport)

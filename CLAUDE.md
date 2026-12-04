@@ -40,16 +40,17 @@ and grab them. Keep this file current: when something here stops being true, fix
 | File | What it is |
 |------|------------|
 | `boot.tscn` / `boot.gd` | Main scene. The auto-updater; changes to `main.tscn` when done |
-| `main.gd` | Main menu (one centered card; the Join box takes a room code or an IP), host/join, spawning players, notifications (top center), test modes |
+| `main.gd` | Main menu (one centered card; the Join box takes a room code or an IP), host/join, spawning players, notifications (top right), test modes |
 | `world.gd` | The map: grass terrain, trees, test grid area, mountain border, sky/sun |
 | `player.gd` | Movement, camera (F5 first/third person), animations, tools, VClip flight |
 | `inventory.gd` | Hotbar inventory (tools you own, keys 1-5 / scroll) and its HUD at the bottom center; local player only |
 | `items.gd` | Tool list (names, slots, colors) and the tool pickup props you press E on |
 | `car.gd` | The car: chassis, two axles, four wheels on hinge motors; host-side drive logic |
 | `props.gd` | Spawned physics props (ragdoll, crate, ball, car, tool pickups), syncing, grab/push/freeze/remove, car drivers, pickups |
-| `spawn_menu.gd` | Q spawn menu (centered grid: Things, Tools) |
+| `spawn_menu.gd` | Q spawn menu: slim panel on the left edge, sections fold up when you click their heading |
 | `grab_outline.gd`, `grab_outline.gdshader` | Outline drawn on props you can grab |
-| `pause_menu.gd` | Esc menu (room code and players at the top), Settings, Controls. All menus are centered panels using `interface_theme.tres` |
+| `pause_menu.gd` | Esc menu (room code and players at the top), Settings, Graphics, Controls, a small Credits link (picture: `assets/credits_picture.webp`). Centered panels using `interface_theme.tres` |
+| `graphics.gd` | Graphics presets (Low/Medium/High/Max) and options; the Graphics menu is built from its `OPTIONS` list and `apply()` hands the saved values (`settings.gd`) to the engine |
 | `settings.gd` | Saved settings plus runtime flags `menu_open` / `spawn_menu_open` |
 | `online.gd`, `mqtt_client.gd` | Room codes: STUN, MQTT signaling, UDP hole punching |
 | `interface_theme.tres` | Shared UI theme (FlimLick's). Use its type variations for new UI |

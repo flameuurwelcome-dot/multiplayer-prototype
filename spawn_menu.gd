@@ -25,48 +25,46 @@ const InterfaceTheme := preload("res://interface_theme.tres")
 var settings # shared settings object, handed to us by main.gd
 var in_game := false # main.gd sets this
 
-var _panel_root: CenterContainer
+const BUTTON_HEIGHT := 30
+const FONT_SIZE := 14
+
+var _panel_root: PanelContainer
 var _mouse_was_captured := false
 var _last_cursor := Vector2.INF
 var _opened_at_msec := 0
 var _open_tween: Tween
 
 
+# A slim panel on the left edge, so you can still see what's in front of you.
+# Each section folds up when you click its heading.
 func _ready() -> void:
 	layer = 5 # above the HUD, below the pause menu
-	_panel_root = CenterContainer.new()
+	var column := VBoxContainer.new() # keeps the panel vertically centered as it folds
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	column.offset_left = 16
+	add_child(column)
+	_panel_root = PanelContainer.new()
 	_panel_root.theme = InterfaceTheme
-	_panel_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(_panel_root)
-	var panel := PanelContainer.new()
-	_panel_root.add_child(panel)
+	column.add_child(_panel_root)
 
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(520, 0)
-	box.add_theme_constant_override("separation", 12)
-	panel.add_child(box)
+	box.custom_minimum_size = Vector2(236, 0)
+	box.add_theme_constant_override("separation", 6)
+	_panel_root.add_child(box)
 
 	var title := Label.new()
 	title.text = "Spawn"
 	title.theme_type_variation = &"TechnicalLabel"
-	title.add_theme_font_size_override("font_size", 30)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 20)
 	box.add_child(title)
-	var hint := Label.new()
-	hint.text = "Click one to drop it where you're looking"
-	hint.theme_type_variation = &"MutedLabel"
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(hint)
 
 	_add_section(box, "Things", ITEMS.filter(func(item: Array) -> bool: return not item[1].begins_with("pickup_")))
 	_add_section(box, "Tools", ITEMS.filter(func(item: Array) -> bool: return item[1].begins_with("pickup_")))
 
-	box.add_child(HSeparator.new())
-	var clear_button := Button.new()
-	clear_button.text = "Clear everything spawned"
-	clear_button.custom_minimum_size.y = 40
-	clear_button.focus_mode = Control.FOCUS_NONE
+	var clear_button := _small_button("Clear all")
+	clear_button.modulate.a = 0.75
 	clear_button.pressed.connect(clear_requested.emit)
 	box.add_child(clear_button)
 
@@ -74,24 +72,37 @@ func _ready() -> void:
 
 
 func _add_section(box: VBoxContainer, heading_text: String, items: Array) -> void:
-	var heading := Label.new()
-	heading.text = heading_text
-	heading.theme_type_variation = &"AccentLabel"
-	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var heading := _small_button("")
+	heading.theme_type_variation = &"MenuAction"
+	heading.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	heading.add_theme_color_override("font_color", Color(0.99, 0.73, 0.38))
 	box.add_child(heading)
 	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
 	box.add_child(grid)
 	for item in items:
-		var button := Button.new()
-		button.text = item[0]
-		button.custom_minimum_size.y = 46
+		var button := _small_button(item[0])
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.focus_mode = Control.FOCUS_NONE
 		button.pressed.connect(spawn_requested.emit.bind(item[1]))
 		grid.add_child(button)
+	var label_heading := func() -> void:
+		heading.text = ("▾  " if grid.visible else "▸  ") + heading_text
+	heading.pressed.connect(func() -> void:
+		grid.visible = not grid.visible
+		label_heading.call()
+	)
+	label_heading.call()
+
+
+func _small_button(text: String) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size.y = BUTTON_HEIGHT
+	button.add_theme_font_size_override("font_size", FONT_SIZE)
+	button.focus_mode = Control.FOCUS_NONE
+	return button
 
 
 func _input(event: InputEvent) -> void:
@@ -129,7 +140,7 @@ func open() -> void:
 	if _last_cursor != Vector2.INF:
 		get_viewport().warp_mouse(_last_cursor.clamp(Vector2.ZERO, get_viewport().get_visible_rect().size - Vector2.ONE))
 	elif _mouse_was_captured:
-		get_viewport().warp_mouse(get_viewport().get_visible_rect().size * 0.5)
+		get_viewport().warp_mouse(_panel_root.get_global_rect().get_center())
 
 
 func close() -> void:
