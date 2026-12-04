@@ -178,10 +178,12 @@ func _build_match_screen() -> Control:
 	box.add_child(controls)
 	for binding in [
 		["WASD", "Move"],
-		["Shift / Ctrl", "Sprint / walk"],
+		["Shift / Ctrl", "Sprint / crouch"],
 		["Space", "Jump"],
 		["Click / hold", "Capture mouse / grab"],
 		["Scroll", "Adjust grab distance"],
+		["Hold R", "Rotate held prop with mouse"],
+		["R + Ctrl", "Snap rotation to 45°"],
 		["Q", "Spawn menu"],
 		["V", "Toggle VClip flight"],
 		["Space / Ctrl", "Ascend / descend in VClip"],
