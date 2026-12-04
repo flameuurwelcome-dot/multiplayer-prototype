@@ -13,7 +13,7 @@ extends Node3D
 ##   their own body on everyone else's screen.
 
 const PORT := 7777
-const MAX_CLIENTS := 1 # people who can join the host. Raise this for more players.
+const ENET_CLIENT_CAPACITY := 4095
 # White box in the middle of the world that players spawn on top of.
 const SPAWN_BOX_SIZE := Vector3(10.0, 2.0, 4.0)
 const SPAWN_HEIGHT := 2.5 # just above the box's top (box is 2 tall)
@@ -211,7 +211,7 @@ func _host() -> void:
 	var public_address: Dictionary = await online.find_public_address(PORT)
 
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(PORT, MAX_CLIENTS)
+	var err := peer.create_server(PORT, ENET_CLIENT_CAPACITY)
 	if err != OK:
 		_set_buttons_disabled(false)
 		_set_status("Couldn't host on port %d (error %d). Is another copy of the game already hosting?" % [PORT, err])
@@ -744,7 +744,7 @@ func _enter_game(title: String, details := "") -> void:
 
 
 func _update_player_count() -> void:
-	pause_menu.match_players.text = "%d / %d players" % [players_root.get_child_count(), MAX_CLIENTS + 1]
+	pause_menu.match_players.text = "%d players" % players_root.get_child_count()
 
 
 func _set_status(text: String) -> void:

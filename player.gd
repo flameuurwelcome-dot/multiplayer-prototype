@@ -43,7 +43,6 @@ const FIRST_PERSON_PITCH := Vector2(-1.5, 1.5)
 
 const GRAB_RANGE := 25.0
 const GRAB_MIN_DISTANCE := 1.0
-const GRAB_MAX_DISTANCE := 20.0
 const GRAB_ROTATE_SENSITIVITY := 0.008
 const GRAB_SNAP := PI / 4.0
 
@@ -332,7 +331,9 @@ func respawn() -> void:
 func apply_blast_kick(kick: Vector3) -> void:
 	if not is_multiplayer_authority() or vclip or not driving_car.is_empty() or not kick.is_finite():
 		return
-	blast_kick = (blast_kick + kick).limit_length(36.0)
+	var combined := blast_kick + kick
+	if combined.is_finite():
+		blast_kick = combined
 
 
 func _move_from_keyboard(delta: float) -> void:
@@ -353,7 +354,9 @@ func _move_from_keyboard(delta: float) -> void:
 		_update_body_facing(Vector3.ZERO, delta)
 		return
 	var launched := blast_kick.length_squared() > 0.0
-	velocity += blast_kick
+	var kicked_velocity := velocity + blast_kick
+	if kicked_velocity.is_finite():
+		velocity = kicked_velocity
 	blast_kick = Vector3.ZERO
 	if not is_on_floor():
 		velocity.y -= gravity * delta
@@ -650,7 +653,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if grabbing and grab_mode == "launcher":
 				pass # the Launcher holds things at a fixed distance
 			elif grabbing: # mouse wheel pulls/pushes whatever you're holding
-				grab_distance = clampf(grab_distance + wheel * 0.5, GRAB_MIN_DISTANCE, GRAB_MAX_DISTANCE)
+				grab_distance = maxf(grab_distance + wheel * 0.5, GRAB_MIN_DISTANCE)
 			else: # otherwise it switches tools (down = next)
 				inventory.cycle(-wheel)
 			return
@@ -965,7 +968,7 @@ func _try_grab(mode: String, max_range: float) -> void:
 			grab_distance += THIRD_PERSON_OFFSET.z
 	else:
 		grab_local_point = grab_body.to_local(hit.position) # the exact spot you clicked on
-		grab_distance = clampf(camera.global_position.distance_to(hit.position), GRAB_MIN_DISTANCE, GRAB_MAX_DISTANCE)
+		grab_distance = maxf(camera.global_position.distance_to(hit.position), GRAB_MIN_DISTANCE)
 	grabbing = true
 	props.begin_grab(grab_prop, grab_part, grab_local_point, _grab_target())
 	grab_rotation_goal = Quaternion(0, 0, 0, 0)

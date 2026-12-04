@@ -23,7 +23,6 @@ const ITEMS := [
 	["Welder", "pickup_welder"],
 ]
 
-const Props := preload("res://props.gd")
 const InterfaceTheme := preload("res://interface_theme.tres")
 
 var settings # shared settings object, handed to us by main.gd
@@ -77,8 +76,8 @@ func _ready() -> void:
 	var fields := GridContainer.new()
 	fields.columns = 2
 	_bomb_options.add_child(fields)
-	var radius := _bomb_field(fields, "Blast radius", Props.MIN_BOMB_SETTINGS.x, Props.MAX_BOMB_SETTINGS.x, 24, "m")
-	var speed := _bomb_field(fields, "Launch speed", Props.MIN_BOMB_SETTINGS.y, Props.MAX_BOMB_SETTINGS.y, 90, "m/s")
+	var radius := _bomb_field(fields, "Blast radius", 24, "m", 0.1)
+	var speed := _bomb_field(fields, "Launch speed", 90, "m/s")
 	var confirmed := _small_button("Spawn Custom Bomb")
 	confirmed.pressed.connect(func() -> void: spawn_requested.emit("bomb", Vector2(radius.value, speed.value)))
 	_bomb_options.add_child(confirmed)
@@ -124,13 +123,14 @@ func _add_section(box: VBoxContainer, heading_text: String, items: Array) -> voi
 	label_heading.call()
 
 
-func _bomb_field(fields: GridContainer, caption: String, minimum: float, maximum: float, initial: float, unit: String) -> SpinBox:
+func _bomb_field(fields: GridContainer, caption: String, initial: float, unit: String, minimum := 0.0) -> SpinBox:
 	var label := Label.new()
 	label.text = caption
 	fields.add_child(label)
 	var field := SpinBox.new()
 	field.min_value = minimum
-	field.max_value = maximum
+	field.allow_greater = true
+	field.step = 0.1
 	field.value = initial
 	field.suffix = unit
 	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL

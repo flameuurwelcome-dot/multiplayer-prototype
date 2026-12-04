@@ -14,3 +14,12 @@ Excerpt low-passed and mixed into the blast.
 Bomb audio tail: Large explosion by SamsterBirdies, CC0
 https://freesound.org/people/SamsterBirdies/sounds/592000/
 Excerpt low-passed and mixed into the blast.
+
+Poly Haven environment textures — CC0 1.0 (https://polyhaven.com/license)
+Aerial Grass Rock: https://polyhaven.com/a/aerial_grass_rock
+Asphalt 03: https://polyhaven.com/a/asphalt_03
+Concrete Floor Worn 001: https://polyhaven.com/a/concrete_floor_worn_001
+Corrugated Iron 02: https://polyhaven.com/a/corrugated_iron_02
+Red Bricks 04: https://polyhaven.com/a/red_bricks_04
+Plywood: https://polyhaven.com/a/plywood
+Color maps were sourced at 1K. Normal maps were downsampled to 512 pixels.

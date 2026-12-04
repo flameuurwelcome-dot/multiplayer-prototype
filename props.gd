@@ -11,7 +11,7 @@ const Donut := preload("res://donut.gd")
 const Sfx := preload("res://sfx.gd")
 const PropEffects := preload("res://prop_effects.gd")
 const Obj := preload("res://obj_model.gd")
-const MAX_MODELS := 8
+const ResizeTool := preload("res://resize_tool.gd")
 const MODEL_CHUNK := 12 * 1024
 const MODEL_CHUNKS_PER_TICK := 4
 const MODEL_IDLE_TIMEOUT := 30000
@@ -31,8 +31,6 @@ const WELD_RANGE := 20.0
 const BOMB_TRIGGER := 7.0 # sudden speed change (m/s in one physics frame) that sets a bomb off
 const BOMB_ARM_TIME := 1000 # ms after spawning before a bomb can go off
 const BLAST_RADIUS := 12.0
-const MIN_BOMB_SETTINGS := Vector2(4.0, 10.0)
-const MAX_BOMB_SETTINGS := Vector2(100.0, 320.0)
 const BLAST_SPEED := 40.0 # how fast things right next to a bomb get thrown (m/s); less farther out
 const SYNC_INTERVAL := 1.0 / 20.0
 const FOLLOW_SMOOTHING := 22.0 # how quickly copies glide to the host's positions
@@ -320,12 +318,6 @@ func _append_model_chunk(data: PackedByteArray, chunk: PackedByteArray, total: i
 func _import_error(total: int, options: Dictionary, where: Transform3D, peer_id: int) -> String:
 	if total <= 0 or total > Obj.MAX_BYTES:
 		return Obj.FILE_SIZE_ERROR
-	var models := 0
-	for prop in get_children():
-		if prop.get_meta("kind", "") == "obj":
-			models += 1
-	if models >= MAX_MODELS:
-		return "The session can hold 8 imported models. Remove one first."
 	if not _valid_model_options(options):
 		return "The size or physics values are out of range."
 	var player := get_node_or_null("../Players/%d" % peer_id) as Node3D
@@ -342,8 +334,8 @@ func _valid_model_options(options: Dictionary) -> bool:
 	var dimensions: Vector3 = options.size
 	var values: Vector3 = options.physics
 	return dimensions.is_finite() and dimensions[dimensions.min_axis_index()] >= Obj.MIN_DIMENSION - 0.000001 \
-			and dimensions[dimensions.max_axis_index()] <= Obj.MAX_DIMENSION and values.is_finite() \
-			and values.x >= 0.5 and values.x <= 200.0 and values.y >= 0.0 and values.y <= 1.0 and values.z >= 0.0 and values.z <= 1.0
+			and values.is_finite() and values.x > 0.0 \
+			and values.y >= 0.0 and values.y <= 1.0 and values.z >= 0.0 and values.z <= 1.0
 
 
 func _import_as_host(data: PackedByteArray, options: Dictionary, where: Transform3D, creator: int) -> String:
@@ -545,16 +537,22 @@ func _resize_as_host(peer_id: int, prop_name: String, axis: int, side: int, size
 		return
 	var body := get_prop_body(prop_name, 0)
 	var player := get_parent().get_node_or_null("Players/%d" % peer_id) as Node3D
-	if not player or not body or player.global_position.distance_squared_to(body.global_position) > 26.0 * 26.0:
+	if not player or not body:
 		return
 	var dimensions := _cube_size(body)
-	var next_size := clampf(size, 0.25, 8.0)
+	var local_player := body.to_local(player.global_position)
+	var half := dimensions * 0.5
+	if local_player.distance_squared_to(local_player.clamp(-half, half)) > 26.0 * 26.0:
+		return
+	var next_size := maxf(size, ResizeTool.MIN_SIZE)
 	if is_equal_approx(dimensions[axis], next_size):
 		return
 	var offset := body.global_basis[axis] * side * (next_size - dimensions[axis]) * 0.5
 	dimensions[axis] = next_size
 	var transform_before := body.global_transform
 	transform_before.origin += offset
+	if not dimensions.is_finite() or not transform_before.is_finite():
+		return
 	_set_cube_size(body, dimensions)
 	body.global_transform = transform_before
 	PhysicsServer3D.body_set_state(body.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, transform_before)
@@ -700,7 +698,7 @@ func _spawn_as_host(kind: String, where: Transform3D, creator: int, bomb_setting
 	prop.set_meta("creator", creator)
 	var custom := Vector2.ZERO
 	if kind == "bomb" and bomb_settings != Vector2.ZERO and bomb_settings.is_finite():
-		custom = bomb_settings.clamp(MIN_BOMB_SETTINGS, MAX_BOMB_SETTINGS)
+		custom = bomb_settings.max(Vector2.ZERO)
 		prop.set_meta("bomb_settings", custom)
 	_create_copy.rpc(prop_name, kind, where, _capture_prop_pose(prop), custom)
 
@@ -1099,7 +1097,7 @@ func _explode_as_host(bomb: Node) -> void:
 		var distance := offset.length()
 		if distance >= blast.x:
 			continue
-		var speed := minf(32.0, blast.y * 0.62 * (1.0 - distance / blast.x))
+		var speed := blast.y * 0.62 * (1.0 - distance / blast.x)
 		var direction := offset.normalized()
 		direction.y = maxf(direction.y, 0.32)
 		var kick := direction.normalized() * speed
@@ -1110,7 +1108,7 @@ func _explode_as_host(bomb: Node) -> void:
 			_receive_player_blast.rpc_id(owner, kick)
 	for prop in get_children():
 		var near := _bodies_of(prop).filter(func(body: RigidBody3D) -> bool:
-			return body.global_position.distance_squared_to(center) < blast.x * blast.x)
+			return body.global_position.distance_to(center) < blast.x)
 		if near.is_empty():
 			continue
 		if prop.get_meta("kind", "") == "bomb" and not prop.has_meta("blast_fuse"):
@@ -1126,7 +1124,9 @@ func _explode_as_host(bomb: Node) -> void:
 		var spin := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * minf(strength, 90.0) * 0.15
 		for body: RigidBody3D in _bodies_of(prop):
 			body.sleeping = false
-			body.linear_velocity = (body.linear_velocity + direction * strength).limit_length(blast.y * 1.2)
+			var launched := body.linear_velocity + direction * strength
+			if launched.is_finite():
+				body.linear_velocity = launched
 			body.angular_velocity += spin
 
 
@@ -1208,7 +1208,7 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 		"crate":
 			bodies.append(_make_body(prop, "body", where * Transform3D(Basis(), Vector3(0, 0.4, 0)),
 					_box_shape(Vector3(0.8, 0.8, 0.8)), _box_mesh(Vector3(0.8, 0.8, 0.8)),
-					Color(0.62, 0.45, 0.26), 10.0, simulate))
+					Color(0.83, 0.73, 0.59), 10.0, simulate, preload("res://assets/textures/plywood_diff_1k.jpg")))
 		"ball":
 			var sphere_shape := SphereShape3D.new()
 			sphere_shape.radius = 0.35
@@ -1240,7 +1240,7 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 
 
 func _make_body(prop: Node3D, part_name: String, where: Transform3D, shape: Shape3D, mesh: Mesh,
-		color: Color, mass: float, simulate: bool) -> RigidBody3D:
+		color: Color, mass: float, simulate: bool, texture: Texture2D = null) -> RigidBody3D:
 	var body := RigidBody3D.new()
 	body.name = part_name
 	body.mass = mass
@@ -1262,6 +1262,7 @@ func _make_body(prop: Node3D, part_name: String, where: Transform3D, shape: Shap
 	visual.mesh = mesh
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
+	material.albedo_texture = texture
 	visual.material_override = material
 	body.add_child(visual)
 	prop.add_child(body)
