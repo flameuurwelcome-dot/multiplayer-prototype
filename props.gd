@@ -11,7 +11,7 @@ const Donut := preload("res://donut.gd")
 const Sfx := preload("res://sfx.gd")
 const PropEffects := preload("res://prop_effects.gd")
 const Obj := preload("res://obj_model.gd")
-const MAX_MODELS := 8
+const ResizeTool := preload("res://resize_tool.gd")
 const MODEL_CHUNK := 12 * 1024
 const MODEL_CHUNKS_PER_TICK := 4
 const MODEL_IDLE_TIMEOUT := 30000
@@ -235,11 +235,11 @@ func spawn_starting_items() -> void:
 # Spawning and removing
 # ---------------------------------------------------------------------------
 
-func request_spawn(kind: String, where: Transform3D) -> void:
+func request_spawn(kind: String, where: Transform3D, bomb_settings := Vector2.ZERO) -> void:
 	if multiplayer.is_server():
-		_spawn_as_host(kind, where, 1)
+		_spawn_as_host(kind, where, 1, bomb_settings)
 	else:
-		_ask_host_to_spawn.rpc_id(1, kind, where)
+		_ask_host_to_spawn.rpc_id(1, kind, where, bomb_settings)
 
 
 func request_import(data: PackedByteArray, options: Dictionary, where: Transform3D) -> void:
@@ -318,12 +318,6 @@ func _append_model_chunk(data: PackedByteArray, chunk: PackedByteArray, total: i
 func _import_error(total: int, options: Dictionary, where: Transform3D, peer_id: int) -> String:
 	if total <= 0 or total > Obj.MAX_BYTES:
 		return Obj.FILE_SIZE_ERROR
-	var models := 0
-	for prop in get_children():
-		if prop.get_meta("kind", "") == "obj":
-			models += 1
-	if models >= MAX_MODELS:
-		return "The session can hold 8 imported models. Remove one first."
 	if not _valid_model_options(options):
 		return "The size or physics values are out of range."
 	var player := get_node_or_null("../Players/%d" % peer_id) as Node3D
@@ -340,8 +334,8 @@ func _valid_model_options(options: Dictionary) -> bool:
 	var dimensions: Vector3 = options.size
 	var values: Vector3 = options.physics
 	return dimensions.is_finite() and dimensions[dimensions.min_axis_index()] >= Obj.MIN_DIMENSION - 0.000001 \
-			and dimensions[dimensions.max_axis_index()] <= Obj.MAX_DIMENSION and values.is_finite() \
-			and values.x >= 0.5 and values.x <= 200.0 and values.y >= 0.0 and values.y <= 1.0 and values.z >= 0.0 and values.z <= 1.0
+			and values.is_finite() and values.x > 0.0 \
+			and values.y >= 0.0 and values.y <= 1.0 and values.z >= 0.0 and values.z <= 1.0
 
 
 func _import_as_host(data: PackedByteArray, options: Dictionary, where: Transform3D, creator: int) -> String:
@@ -543,16 +537,22 @@ func _resize_as_host(peer_id: int, prop_name: String, axis: int, side: int, size
 		return
 	var body := get_prop_body(prop_name, 0)
 	var player := get_parent().get_node_or_null("Players/%d" % peer_id) as Node3D
-	if not player or not body or player.global_position.distance_squared_to(body.global_position) > 26.0 * 26.0:
+	if not player or not body:
 		return
 	var dimensions := _cube_size(body)
-	var next_size := clampf(size, 0.25, 8.0)
+	var local_player := body.to_local(player.global_position)
+	var half := dimensions * 0.5
+	if local_player.distance_squared_to(local_player.clamp(-half, half)) > 26.0 * 26.0:
+		return
+	var next_size := maxf(size, ResizeTool.MIN_SIZE)
 	if is_equal_approx(dimensions[axis], next_size):
 		return
 	var offset := body.global_basis[axis] * side * (next_size - dimensions[axis]) * 0.5
 	dimensions[axis] = next_size
 	var transform_before := body.global_transform
 	transform_before.origin += offset
+	if not dimensions.is_finite() or not transform_before.is_finite():
+		return
 	_set_cube_size(body, dimensions)
 	body.global_transform = transform_before
 	PhysicsServer3D.body_set_state(body.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, transform_before)
@@ -671,9 +671,9 @@ func _set_body_frozen_as_host(prop_name: String, frozen: bool) -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _ask_host_to_spawn(kind: String, where: Transform3D) -> void:
+func _ask_host_to_spawn(kind: String, where: Transform3D, bomb_settings: Vector2) -> void:
 	if multiplayer.is_server():
-		_spawn_as_host(kind, where, multiplayer.get_remote_sender_id())
+		_spawn_as_host(kind, where, multiplayer.get_remote_sender_id(), bomb_settings)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -688,7 +688,7 @@ func _ask_host_to_clear() -> void:
 		_clear_as_host()
 
 
-func _spawn_as_host(kind: String, where: Transform3D, creator: int) -> void:
+func _spawn_as_host(kind: String, where: Transform3D, creator: int, bomb_settings := Vector2.ZERO) -> void:
 	if not _is_known_kind(kind) or not where.is_finite(): # no limit on how many
 		return
 	var prop_name := "prop_%d" % _next_id
@@ -696,7 +696,11 @@ func _spawn_as_host(kind: String, where: Transform3D, creator: int) -> void:
 	_create(prop_name, kind, where, true)
 	var prop := get_node(prop_name)
 	prop.set_meta("creator", creator)
-	_create_copy.rpc(prop_name, kind, where, _capture_prop_pose(prop))
+	var custom := Vector2.ZERO
+	if kind == "bomb" and bomb_settings != Vector2.ZERO and bomb_settings.is_finite():
+		custom = bomb_settings.max(Vector2.ZERO)
+		prop.set_meta("bomb_settings", custom)
+	_create_copy.rpc(prop_name, kind, where, _capture_prop_pose(prop), custom)
 
 
 func _undo_as_host(creator: int) -> void:
@@ -719,7 +723,8 @@ func send_everything_to(peer_id: int) -> void:
 		if prop.get_meta("kind") == "obj":
 			_send_model(peer_id, prop)
 		else:
-			_create_copy.rpc_id(peer_id, prop.name, prop.get_meta("kind"), prop.global_transform, _capture_prop_pose(prop))
+			_create_copy.rpc_id(peer_id, prop.name, prop.get_meta("kind"), prop.global_transform,
+					_capture_prop_pose(prop), prop.get_meta("bomb_settings", Vector2.ZERO))
 	for car in _drivers:
 		_set_driver.rpc_id(peer_id, car, _drivers[car])
 	for pair: Array in _welds:
@@ -727,10 +732,13 @@ func send_everything_to(peer_id: int) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _create_copy(prop_name: String, kind: String, where: Transform3D, pose: Array) -> void:
+func _create_copy(prop_name: String, kind: String, where: Transform3D, pose: Array, bomb_settings: Vector2) -> void:
 	if not has_node(prop_name):
 		_create(prop_name, kind, where, false)
-		_update_prop_pose(get_node(prop_name), pose)
+		var prop := get_node(prop_name)
+		if kind == "bomb" and bomb_settings != Vector2.ZERO:
+			prop.set_meta("bomb_settings", bomb_settings)
+		_update_prop_pose(prop, pose)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -1078,13 +1086,29 @@ func _is_held(prop_name: StringName) -> bool:
 # Host only: the bomb goes, and everything nearby is thrown away from it
 # (harder the closer it is). Other bombs caught in it go off too, a frame later.
 func _explode_as_host(bomb: Node) -> void:
+	var blast: Vector2 = bomb.get_meta("bomb_settings", Vector2(BLAST_RADIUS, BLAST_SPEED))
 	var center: Vector3 = _bodies_of(bomb)[0].global_position
 	_remove(bomb)
 	_remove_copy.rpc(bomb.name)
-	_play_explosion.rpc(center)
+	_play_explosion.rpc(center, clampf(sqrt(blast.x / BLAST_RADIUS), 0.65, 2.75))
+	for child in get_node("../Players").get_children():
+		var player := child as CharacterBody3D
+		var offset := player.global_position + Vector3.UP * 0.8 - center
+		var distance := offset.length()
+		if distance >= blast.x:
+			continue
+		var speed := blast.y * 0.62 * (1.0 - distance / blast.x)
+		var direction := offset.normalized()
+		direction.y = maxf(direction.y, 0.32)
+		var kick := direction.normalized() * speed
+		var owner := player.get_multiplayer_authority()
+		if owner == 1:
+			player.apply_blast_kick(kick)
+		else:
+			_receive_player_blast.rpc_id(owner, kick)
 	for prop in get_children():
 		var near := _bodies_of(prop).filter(func(body: RigidBody3D) -> bool:
-			return body.global_position.distance_to(center) < BLAST_RADIUS)
+			return body.global_position.distance_to(center) < blast.x)
 		if near.is_empty():
 			continue
 		if prop.get_meta("kind", "") == "bomb" and not prop.has_meta("blast_fuse"):
@@ -1095,19 +1119,28 @@ func _explode_as_host(bomb: Node) -> void:
 		for body: RigidBody3D in near:
 			middle += body.global_position / near.size()
 		var offset := middle - center
-		var strength := BLAST_SPEED * (1.0 - offset.length() / BLAST_RADIUS)
+		var strength := blast.y * (1.0 - offset.length() / blast.x)
 		var direction := ((offset.normalized() if offset.length() > 0.05 else Vector3.UP) + Vector3.UP * 0.35).normalized()
-		var spin := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * strength * 0.15
+		var spin := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * minf(strength, 90.0) * 0.15
 		for body: RigidBody3D in _bodies_of(prop):
 			body.sleeping = false
-			body.linear_velocity = (body.linear_velocity + direction * strength).limit_length(BLAST_SPEED * 1.2)
+			var launched := body.linear_velocity + direction * strength
+			if launched.is_finite():
+				body.linear_velocity = launched
 			body.angular_velocity += spin
 
 
+@rpc("authority", "call_remote", "reliable")
+func _receive_player_blast(kick: Vector3) -> void:
+	var player := get_node_or_null("../Players/%d" % multiplayer.get_unique_id()) as CharacterBody3D
+	if player:
+		player.apply_blast_kick(kick)
+
+
 @rpc("authority", "call_local", "reliable")
-func _play_explosion(where: Vector3) -> void:
+func _play_explosion(where: Vector3, effect_scale: float) -> void:
 	Sfx.play(self, "boom", where, 1.0)
-	PropEffects.blast(self, where)
+	PropEffects.blast(self, where, effect_scale)
 
 func _sound_as_host(sound: String, prop: Node, strength: float) -> void:
 	var bodies := _bodies_of(prop)
@@ -1175,7 +1208,7 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 		"crate":
 			bodies.append(_make_body(prop, "body", where * Transform3D(Basis(), Vector3(0, 0.4, 0)),
 					_box_shape(Vector3(0.8, 0.8, 0.8)), _box_mesh(Vector3(0.8, 0.8, 0.8)),
-					Color(0.62, 0.45, 0.26), 10.0, simulate))
+					Color(0.83, 0.73, 0.59), 10.0, simulate, preload("res://assets/textures/plywood_diff_1k.jpg")))
 		"ball":
 			var sphere_shape := SphereShape3D.new()
 			sphere_shape.radius = 0.35
@@ -1207,7 +1240,7 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 
 
 func _make_body(prop: Node3D, part_name: String, where: Transform3D, shape: Shape3D, mesh: Mesh,
-		color: Color, mass: float, simulate: bool) -> RigidBody3D:
+		color: Color, mass: float, simulate: bool, texture: Texture2D = null) -> RigidBody3D:
 	var body := RigidBody3D.new()
 	body.name = part_name
 	body.mass = mass
@@ -1229,6 +1262,7 @@ func _make_body(prop: Node3D, part_name: String, where: Transform3D, shape: Shap
 	visual.mesh = mesh
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
+	material.albedo_texture = texture
 	visual.material_override = material
 	body.add_child(visual)
 	prop.add_child(body)
@@ -1281,7 +1315,6 @@ func _build_bomb(prop: Node3D, where: Transform3D, simulate: bool) -> RigidBody3
 	glow.albedo_color = Color(1.0, 0.55, 0.15)
 	spark.material_override = glow
 	bomb.add_child(spark)
-	PropEffects.fuse(bomb, spark.position)
 	if simulate:
 		bomb.contact_monitor = true # it only goes off when it hits something
 		bomb.max_contacts_reported = 4

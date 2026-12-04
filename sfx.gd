@@ -23,6 +23,7 @@ static func play(parent: Node, sound: String, where: Vector3, strength := 1.0) -
 		player.volume_db = linear_to_db(clampf(strength, 0.05, 1.0))
 		player.max_db = 0.0
 		player.unit_size = 32.0
+		player.attenuation_filter_db = 0.0
 		player.max_distance = 250.0
 	else:
 		player.volume_db = (-14.0 if sound == "impact" else -10.0) + linear_to_db(clampf(strength, 0.05, 1.0))
@@ -44,5 +45,5 @@ static func _prepare_blast_bus() -> void:
 	AudioServer.set_bus_name(index, BLAST_BUS)
 	AudioServer.set_bus_send(index, &"Master")
 	var limiter := AudioEffectHardLimiter.new()
-	limiter.ceiling_db = -1.5
+	limiter.ceiling_db = -2.5
 	AudioServer.add_bus_effect(index, limiter)

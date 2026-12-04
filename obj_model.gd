@@ -5,8 +5,7 @@ const MAX_FILE_LABEL := "2 MiB"
 const FILE_SIZE_ERROR := "Choose an OBJ up to " + MAX_FILE_LABEL + "."
 const MAX_VERTICES := 50000
 const MAX_TRIANGLES := 80000
-const MAX_DIMENSION := 12.0
-const MIN_DIMENSION := 0.05
+const MIN_DIMENSION := 0.01
 
 
 # Only share geometry records. Comments, material libraries and file paths stay local.

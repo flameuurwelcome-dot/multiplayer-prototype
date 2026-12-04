@@ -35,11 +35,9 @@ var screen_tween: Tween
 
 # Settings widgets (kept so we can show the current values when the screen opens)
 var camera_choice: OptionButton
-var sensitivity_slider: HSlider
-var sensitivity_value: Label
+var sensitivity_field: SpinBox
 var invert_y_box: CheckButton
-var fov_slider: HSlider
-var fov_value: Label
+var fov_field: SpinBox
 
 
 func _ready() -> void:
@@ -281,23 +279,16 @@ func _build_settings_screen() -> Control:
 	camera_choice.item_selected.connect(_on_camera_selected)
 	_add_row(gameplay, "Camera", camera_choice)
 
-	var sens_row := _make_slider(0.1, 3.0, 0.05)
-	sensitivity_slider = sens_row.get_child(0)
-	sensitivity_slider.accessibility_name = "Mouse sensitivity"
-	sensitivity_value = sens_row.get_child(1)
-	sensitivity_slider.value_changed.connect(_on_sensitivity_changed)
-	_add_row(gameplay, "Mouse sensitivity", sens_row)
+	sensitivity_field = _number("Mouse sensitivity", Vector3(0.0, INF, 0.05), _on_sensitivity_changed)
+	_add_row(gameplay, "Mouse sensitivity", sensitivity_field)
 
 	invert_y_box = CheckButton.new()
 	invert_y_box.toggled.connect(_on_invert_y_toggled)
 	_add_row(gameplay, "Invert mouse Y", invert_y_box)
 
-	var fov_row := _make_slider(60.0, 110.0, 1.0)
-	fov_slider = fov_row.get_child(0)
-	fov_slider.accessibility_name = "Field of view"
-	fov_value = fov_row.get_child(1)
-	fov_slider.value_changed.connect(_on_fov_changed)
-	_add_row(gameplay, "Field of view", fov_row)
+	fov_field = _number("Field of view", Vector3(1.0, 179.0, 1.0), _on_fov_changed)
+	_add_row(gameplay, "Field of view", fov_field)
+	fov_field.suffix = "°"
 
 	_add_button(box, "Graphics and display", _open_graphics)
 
@@ -323,7 +314,6 @@ func _on_camera_selected(index: int) -> void:
 
 func _on_sensitivity_changed(value: float) -> void:
 	settings.mouse_sensitivity = value
-	sensitivity_value.text = "%.2f" % value
 	_settings_changed()
 
 
@@ -334,7 +324,6 @@ func _on_invert_y_toggled(on: bool) -> void:
 
 func _on_fov_changed(value: float) -> void:
 	settings.fov = value
-	fov_value.text = str(int(value))
 	_settings_changed()
 
 
@@ -417,11 +406,9 @@ func _add_graphics_row(grid: GridContainer, option: Array) -> void:
 		switch.toggled.connect(func(on: bool) -> void: _graphics_changed(setting, on))
 		control = switch
 	elif kind is Vector3:
-		var row := _make_slider(kind.x, kind.y, kind.z)
-		var slider: HSlider = row.get_child(0)
-		slider.accessibility_name = option[1]
-		slider.value_changed.connect(func(value: float) -> void: _graphics_changed(setting, value))
-		control = row
+		var field := _number(option[1], kind, func(value: float) -> void: _graphics_changed(setting, value))
+		field.suffix = option[3]
+		control = field
 	else:
 		var choice := OptionButton.new()
 		var labels: Array = kind.keys() if kind is Dictionary else kind
@@ -485,11 +472,8 @@ func _show_graphics_values() -> void:
 		elif control is OptionButton:
 			var kind = option[2]
 			control.select(maxi(kind.values().find(value), 0) if kind is Dictionary else int(value))
-		else:
-			control.get_child(0).set_value_no_signal(value)
-			var unit: String = option[3] if option.size() > 3 else ""
-			control.get_child(1).text = "%d%%" % roundi(value * 100.0) if unit == "percent" \
-					else "%d m" % roundi(value) if unit == "meters" else str(value)
+		elif control is SpinBox:
+			control.set_value_no_signal(value)
 
 
 # ---------------------------------------------------------------------------
@@ -521,11 +505,9 @@ func _build_credits_screen() -> Control:
 # Put the saved values into the widgets without triggering their "changed" signals.
 func _show_current_values() -> void:
 	camera_choice.select(1 if settings.camera_first_person else 0)
-	sensitivity_slider.set_value_no_signal(settings.mouse_sensitivity)
-	sensitivity_value.text = "%.2f" % settings.mouse_sensitivity
+	sensitivity_field.set_value_no_signal(settings.mouse_sensitivity)
 	invert_y_box.set_pressed_no_signal(settings.invert_y)
-	fov_slider.set_value_no_signal(settings.fov)
-	fov_value.text = str(int(settings.fov))
+	fov_field.set_value_no_signal(settings.fov)
 
 
 # ---------------------------------------------------------------------------
@@ -577,19 +559,14 @@ func _add_row(grid: GridContainer, label_text: String, control: Control) -> void
 	grid.add_child(control)
 
 
-# A slider with a number next to it. Child 0 is the slider, child 1 the number.
-func _make_slider(min_value: float, max_value: float, step: float) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	var slider := HSlider.new()
-	slider.min_value = min_value
-	slider.max_value = max_value
-	slider.step = step
-	slider.custom_minimum_size = Vector2(96, 0)
-	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(slider)
-	var value_label := Label.new()
-	value_label.custom_minimum_size = Vector2(44, 0)
-	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	row.add_child(value_label)
-	return row
+func _number(label: String, bounds: Vector3, changed: Callable) -> SpinBox:
+	var field := SpinBox.new()
+	field.accessibility_name = label
+	field.min_value = bounds.x
+	if is_finite(bounds.y):
+		field.max_value = bounds.y
+	else:
+		field.allow_greater = true
+	field.step = bounds.z
+	field.value_changed.connect(changed)
+	return field
