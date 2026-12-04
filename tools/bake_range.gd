@@ -32,7 +32,7 @@ func _bake() -> void:
 			var x := col - HALF
 			var z := row - HALF
 			var elevation := range_layout._bake_height(x, z)
-			elevation += relief.get_noise_2d(x * 2.0, z * 2.0) * smoothstep(23.0, 100.0, elevation) * 2.4
+			elevation += relief.get_noise_2d(x * 1.5, z * 1.5) * smoothstep(23.0, 100.0, elevation) * 1.5
 			sample[row * SIDE + col] = elevation
 	heights.set_data(SIDE, SIDE, false, Image.FORMAT_RF, sample.to_byte_array())
 	var controls := PackedByteArray()
@@ -50,7 +50,7 @@ func _bake() -> void:
 			var erosion := relief.get_noise_2d(point.x * 4.5 + 193.0, point.y * 4.5)
 			var field := point.length()
 			var rock := smoothstep(16.0, 63.0, h + patch * 10.0) 				+ smoothstep(0.34, 0.95, slope + erosion * 0.23)
-			var snow_line := 83.0 + patch * 16.0 + slope * 10.0
+			var snow_line := 81.0 + patch * 17.0
 			var base := MEADOW
 			var overlay := EARTH
 			var blend := maxf(smoothstep(0.04, 0.42, patch + erosion * 0.23) * 0.42,
@@ -59,10 +59,10 @@ func _bake() -> void:
 			if rock > 0.23:
 				overlay = SLATE
 				blend = smoothstep(0.23, 1.06, rock)
-			if h > snow_line - 5.0:
+			if h > snow_line:
 				base = SLATE
 				overlay = SNOW
-				blend = smoothstep(snow_line - 5.0, snow_line + 13.0, h)
+				blend = smoothstep(snow_line, snow_line + 29.0, h) * (1.0 - smoothstep(0.62, 1.20, slope))
 			if range_layout.is_in_test_area(point.x, point.y) or Yard.YARD.grow(1.25).has_point(point) 					or Yard.ACCESS.grow(1.25).has_point(point):
 				base = EARTH
 				overlay = EARTH
