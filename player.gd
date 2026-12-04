@@ -12,6 +12,7 @@ var vclip_start := Vector3.ZERO
 ## animations. Grabbing: hold left mouse on a physics object (see props.gd).
 
 const MannequinScene := preload("res://assets/mannequin.glb")
+const PlayerLook := preload("res://player_look.gd")
 
 const RUN_SPEED := 5.5
 const SPRINT_SPEED := 8.5 # hold Shift
@@ -44,6 +45,10 @@ var model: Node3D
 var model_meshes: Array[MeshInstance3D] = []
 var anim_player: AnimationPlayer
 var current_anim := -1
+var look_modifier: SkeletonModifier3D
+var walking_backwards := false
+var remote_look := Vector2.ZERO
+var target_look := Vector2.ZERO
 var name_tag: Label3D
 var cam_yaw: Node3D
 var cam_pitch: Node3D
@@ -81,38 +86,48 @@ func _ready() -> void:
 	_play_animation(Anim.IDLE)
 
 
-func _process(_delta: float) -> void:
-	if not is_multiplayer_authority():
-		return
-	# Pick up changes made in the Settings menu
-	camera.fov = settings.fov
-	if settings.camera_first_person != first_person:
-		_set_first_person(settings.camera_first_person)
-	_update_grab_visuals()
+func _process(delta: float) -> void:
+	var look: Vector2
+	if is_multiplayer_authority():
+		camera.fov = settings.fov
+		if settings.camera_first_person != first_person:
+			_set_first_person(settings.camera_first_person)
+		_update_grab_visuals()
+		look = Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
+	else:
+		var weight := 1.0 - exp(-REMOTE_SMOOTHING * delta)
+		remote_look.x = lerp_angle(remote_look.x, target_look.x, weight)
+		remote_look.y = lerpf(remote_look.y, target_look.y, weight)
+		look = remote_look
+
+	if look_modifier:
+		var body_basis := body_pivot.get_global_transform_interpolated().basis.orthonormalized()
+		look_modifier.facing = body_basis
+		look_modifier.yaw = angle_difference(body_basis.get_euler().y, look.x)
+		look_modifier.pitch = look.y
 
 
 func _physics_process(delta: float) -> void:
 	if is_multiplayer_authority():
 		_move_from_keyboard(delta)
 		var anim := _choose_animation(delta)
-		_play_animation(anim)
+		var playback := _locomotion_playback(anim)
+		_play_animation(anim, playback)
 		_update_grab()
-		# Tell everyone else where we are, every physics tick (60 times a second).
-		_receive_state.rpc(position, body_pivot.rotation.y, anim)
+		var look := Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
+		_receive_state.rpc(position, body_pivot.rotation.y, anim, playback, look)
 	else:
 		var t := clampf(delta * REMOTE_SMOOTHING, 0.0, 1.0)
 		position = position.lerp(target_position, t)
 		body_pivot.rotation.y = lerp_angle(body_pivot.rotation.y, target_yaw, t)
 
 
-# Runs on everyone else's computer when the owner calls _receive_state.rpc(...).
-# "authority" = only this player's owner is allowed to send it.
-# "unreliable_ordered" = fast, and old/late updates get thrown away.
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _receive_state(new_position: Vector3, new_yaw: float, anim: int) -> void:
+func _receive_state(new_position: Vector3, new_yaw: float, anim: int, playback: float, look: Vector2) -> void:
 	target_position = new_position
 	target_yaw = new_yaw
-	_play_animation(anim)
+	target_look = look
+	_play_animation(anim, playback)
 
 
 func _move_from_keyboard(delta: float) -> void:
@@ -125,6 +140,7 @@ func _move_from_keyboard(delta: float) -> void:
 			var lift := float(Input.is_physical_key_pressed(KEY_SPACE)) - float(Input.is_key_pressed(KEY_CTRL))
 			var direction := cam_yaw.global_basis * Vector3(horizontal.x, lift, horizontal.y).normalized()
 			global_position += direction * SPRINT_SPEED * delta
+		_update_body_facing(Vector3.ZERO, delta)
 		return
 	if not is_on_floor():
 		velocity.y -= gravity * delta
@@ -162,12 +178,12 @@ func _move_from_keyboard(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, speed)
 		velocity.z = move_toward(velocity.z, 0.0, speed)
 
-	# Which way the body faces (this is what the other player sees)
-	if first_person:
-		body_pivot.rotation.y = cam_yaw.rotation.y # face where you look
-	elif direction != Vector3.ZERO:
-		var facing := atan2(-direction.x, -direction.z) # face where you walk
-		body_pivot.rotation.y = lerp_angle(body_pivot.rotation.y, facing, clampf(delta * 12.0, 0.0, 1.0))
+	# Keep the foot cycle aligned with travel, reversing the stride when backpedaling.
+	if direction == Vector3.ZERO or input_dir.y < 0.0:
+		walking_backwards = false
+	elif input_dir.y > 0.0:
+		walking_backwards = true
+	_update_body_facing(-direction if walking_backwards else direction, delta)
 
 	if jump and is_on_floor():
 		velocity.y = JUMP_VELOCITY
@@ -181,34 +197,67 @@ func _move_from_keyboard(delta: float) -> void:
 		reset_physics_interpolation()
 
 
+func _update_body_facing(stride: Vector3, delta: float) -> void:
+	var facing := body_pivot.rotation.y
+	var turn := angle_difference(facing, cam_yaw.rotation.y)
+	if stride != Vector3.ZERO:
+		facing = atan2(-stride.x, -stride.z)
+	elif absf(turn) > 0.95:
+		facing += turn - signf(turn) * 0.6
+	body_pivot.rotation.y = lerp_angle(body_pivot.rotation.y, facing, 1.0 - exp(-14.0 * delta))
+
+
 # ---------------------------------------------------------------------------
 # Animations
 # ---------------------------------------------------------------------------
 
 func _choose_animation(delta: float) -> int:
+	if vclip:
+		return Anim.IDLE
 	var on_floor := is_on_floor()
 	if on_floor and not was_on_floor:
 		land_timer = 0.35 # just landed: show the landing pose briefly
 	was_on_floor = on_floor
 	land_timer = maxf(land_timer - delta, 0.0)
 
-	var speed := Vector2(velocity.x, velocity.z).length()
+	var speed := _ground_speed()
 	if not on_floor:
 		return Anim.AIR
 	if speed < 0.2:
 		return Anim.LAND if land_timer > 0.0 else Anim.IDLE
 	if speed < 3.5:
 		return Anim.WALK
-	if speed < 7.0:
+	if speed < 7.0 or walking_backwards:
 		return Anim.RUN
 	return Anim.SPRINT
 
 
-func _play_animation(anim: int) -> void:
-	if anim == current_anim or anim_player == null or anim < 0 or anim >= ANIMATIONS.size():
+func _ground_speed() -> float:
+	var movement := get_real_velocity()
+	return Vector2(movement.x, movement.z).length()
+
+
+func _locomotion_playback(anim: int) -> float:
+	var pace: float
+	match anim:
+		Anim.WALK:
+			pace = WALK_SPEED
+		Anim.RUN:
+			pace = RUN_SPEED
+		Anim.SPRINT:
+			pace = SPRINT_SPEED
+		_:
+			return 1.0
+	return clampf(_ground_speed() / pace, 0.5, 1.5) * (-1.0 if walking_backwards else 1.0)
+
+
+func _play_animation(anim: int, playback := 1.0) -> void:
+	if anim_player == null or anim < 0 or anim >= ANIMATIONS.size():
 		return
-	current_anim = anim
-	anim_player.play(ANIMATIONS[anim], 0.2) # 0.2 s blend from the previous animation
+	if anim != current_anim:
+		current_anim = anim
+		anim_player.play(ANIMATIONS[anim], 0.18, 1.0, playback < 0.0)
+	anim_player.speed_scale = playback
 
 
 # ---------------------------------------------------------------------------
@@ -423,6 +472,11 @@ func _build_body() -> void:
 		for anim_name in ANIMATIONS:
 			if anim_player.has_animation(anim_name) and LOOPING_ANIMATIONS.has(anim_name):
 				anim_player.get_animation(anim_name).loop_mode = Animation.LOOP_LINEAR
+
+	var skeleton := model.find_child("Skeleton3D", true, false) as Skeleton3D
+	if skeleton:
+		look_modifier = PlayerLook.new()
+		skeleton.add_child(look_modifier)
 
 	# Name tag floating above the head, always facing the camera
 	name_tag = Label3D.new()
