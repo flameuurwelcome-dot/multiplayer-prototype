@@ -93,6 +93,9 @@ func _check_model_profiles(player: CharacterBody3D) -> void:
 	assert(player.avatar and player.avatar.stride and not player.stride.active)
 	var shorter: float = player.motion._profiles.walk_forward.distance
 	assert(shorter > 0.25 and shorter < normal * 0.85, "Different models used the same forward stride.")
+	player.set_avatar({"rig": rig, "options": {"turn": 1}})
+	assert(absf(player.motion._profiles.walk_forward.distance - normal) < 0.03,
+		"Rotating the model changed its measured stride.")
 	player.set_avatar(asset)
 	assert(is_equal_approx(player.motion._profiles.walk_forward.distance, normal))
 	player.set_avatar({})

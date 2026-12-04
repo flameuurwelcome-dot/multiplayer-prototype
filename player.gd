@@ -1195,8 +1195,10 @@ func set_avatar(asset: Dictionary) -> void:
 		motion.set_model_profiles({})
 	if not asset.is_empty() and footstep_skeleton:
 		var appearance := AvatarRig.new()
+		var turn: int = asset.options.turn
+		var angle := turn * PI / 2.0
 		body_pivot.add_child(appearance)
-		if appearance.fit(asset.rig, AvatarModel.DEFAULT_HEIGHT, asset.options.turn * PI / 2.0, footstep_skeleton):
+		if appearance.fit(asset.rig, AvatarModel.DEFAULT_HEIGHT, angle, footstep_skeleton):
 			avatar = appearance
 			var feet := PlayerStride.new()
 			feet.motion = motion
@@ -1207,9 +1209,8 @@ func set_avatar(asset: Dictionary) -> void:
 			if feet.active:
 				avatar.stride = feet
 				var profiles: Dictionary = asset.rig.get_or_add("gait_profiles", {})
-				var turn: int = asset.options.turn
 				if not profiles.has(turn):
-					profiles[turn] = avatar.measure_gaits(PlayerMotion.CLIPS)
+					profiles[turn] = avatar.measure_gaits(PlayerMotion.CLIPS, angle)
 				motion.set_model_profiles(profiles[turn])
 				stride.active = false
 			else:

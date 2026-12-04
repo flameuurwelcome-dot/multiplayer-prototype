@@ -93,7 +93,7 @@ func _apply_pose(driver: Skeleton3D, pairs: Array) -> void:
 		skeleton.set_bone_global_pose(index, pose)
 
 
-func measure_gaits(clips: AnimationLibrary) -> Dictionary:
+func measure_gaits(clips: AnimationLibrary, turn: float) -> Dictionary:
 	var feet := {}
 	for leg in stride._legs:
 		for bone: int in [leg.z, leg.w]:
@@ -117,6 +117,7 @@ func measure_gaits(clips: AnimationLibrary) -> Dictionary:
 
 	var profile: Dictionary = clips.get_meta("profiles").duplicate(true)
 	var frame := stride.body_frame.global_transform.affine_inverse() * skeleton.global_transform
+	frame = Transform3D(Basis(Vector3.UP, -turn), Vector3.ZERO) * frame
 	for name: String in profile:
 		var gait: Dictionary = profile[name]
 		if gait.distance <= 0.0:
