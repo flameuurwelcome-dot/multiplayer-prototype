@@ -20,6 +20,7 @@ var in_game := false # main.gd sets this
 
 var _panel_root: PanelContainer
 var _mouse_was_captured := false
+var _last_cursor := Vector2.INF
 var _opened_at_msec := 0
 var _open_tween: Tween
 
@@ -93,9 +94,14 @@ func open() -> void:
 	settings.spawn_menu_open = true
 	_mouse_was_captured = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if _last_cursor != Vector2.INF:
+		get_viewport().warp_mouse(_last_cursor.clamp(Vector2.ZERO, get_viewport().get_visible_rect().size - Vector2.ONE))
+	elif _mouse_was_captured:
+		get_viewport().warp_mouse(Vector2(36, 106) + _panel_root.get_combined_minimum_size() * 0.5)
 
 
 func close() -> void:
+	_last_cursor = get_viewport().get_mouse_position()
 	visible = false
 	settings.spawn_menu_open = false
 	if _mouse_was_captured and in_game and not settings.menu_open:

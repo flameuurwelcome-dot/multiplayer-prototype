@@ -1,0 +1,17 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[sub_resource type="Shader" id="Outline"]
+code = "shader_type spatial;
+render_mode cull_front, unshaded, shadows_disabled;
+
+void vertex() {
+	VERTEX += NORMAL * 0.018;
+}
+
+void fragment() {
+	ALBEDO = vec3(1.0, 0.54, 0.15);
+}
+"
+
+[resource]
+shader = SubResource("Outline")

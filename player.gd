@@ -53,6 +53,11 @@ var was_on_floor := true
 var land_timer := 0.0
 
 # Grabbing (only used by the player who owns this body)
+const GrabOutline := preload("res://grab_outline.tres")
+
+var grab_line: MeshInstance3D
+var grab_body: Node3D
+var grab_outline_meshes: Array[Node] = []
 var grabbing := false
 var grab_prop := ""
 var grab_part := 0
@@ -69,6 +74,7 @@ func _ready() -> void:
 	target_position = position
 	if is_multiplayer_authority():
 		_build_camera()
+		_build_grab_line()
 		_set_first_person(settings.camera_first_person)
 	_play_animation(Anim.IDLE)
 
@@ -272,17 +278,26 @@ func _try_grab() -> void:
 	var hit := _aim_ray(GRAB_RANGE)
 	if hit.is_empty() or not hit.collider.has_meta("prop_name"):
 		return
-	var body: Node3D = hit.collider
-	grab_prop = body.get_meta("prop_name")
-	grab_part = body.get_meta("part")
-	grab_local_point = body.to_local(hit.position) # the exact spot you clicked on
+	grab_body = hit.collider
+	grab_prop = grab_body.get_meta("prop_name")
+	grab_part = grab_body.get_meta("part")
+	grab_local_point = grab_body.to_local(hit.position) # the exact spot you clicked on
 	grab_distance = clampf(camera.global_position.distance_to(hit.position), GRAB_MIN_DISTANCE, GRAB_MAX_DISTANCE)
 	grabbing = true
+	grab_outline_meshes = grab_body.get_parent().find_children("*", "MeshInstance3D", true, false)
+	for mesh: MeshInstance3D in grab_outline_meshes:
+		mesh.material_overlay = GrabOutline
 
 
 func _release_grab() -> void:
 	if grabbing:
 		grabbing = false
+		grab_line.hide()
+		for mesh: MeshInstance3D in grab_outline_meshes:
+			if is_instance_valid(mesh):
+				mesh.material_overlay = null
+		grab_outline_meshes.clear()
+		grab_body = null
 		props.end_grab()
 
 
@@ -290,11 +305,42 @@ func _release_grab() -> void:
 func _update_grab() -> void:
 	if not grabbing:
 		return
-	if not props.has_prop(grab_prop):
-		grabbing = false # it got removed
+	if settings.menu_open or settings.spawn_menu_open or not is_instance_valid(grab_body) or not props.has_prop(grab_prop):
+		_release_grab()
 		return
 	var target := camera.global_position - camera.global_transform.basis.z * grab_distance
 	props.update_grab(grab_prop, grab_part, grab_local_point, target)
+	var origin := cam_yaw.to_global(Vector3(0.32, -0.37, -0.28))
+	var attachment := grab_body.to_global(grab_local_point)
+	var line := attachment - origin
+	var length := line.length()
+	if length < 0.01:
+		grab_line.hide()
+		return
+	var basis := Basis(Quaternion(Vector3.UP, line / length)).scaled_local(Vector3(1.0, length, 1.0))
+	grab_line.global_transform = Transform3D(basis, origin.lerp(attachment, 0.5))
+	grab_line.show()
+
+
+func _build_grab_line() -> void:
+	var beam := CylinderMesh.new()
+	beam.top_radius = 0.013
+	beam.bottom_radius = 0.013
+	beam.height = 1.0
+	beam.radial_segments = 8
+	beam.rings = 0
+
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color("#ffc16a")
+
+	grab_line = MeshInstance3D.new()
+	grab_line.top_level = true
+	grab_line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	grab_line.mesh = beam
+	grab_line.material_override = material
+	grab_line.hide()
+	add_child(grab_line)
 
 
 # Where to put something from the spawn menu: where you're aiming, facing you.

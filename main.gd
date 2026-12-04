@@ -583,15 +583,12 @@ func _notify(title: String, detail := "") -> void:
 
 	var label := Label.new()
 	label.theme_type_variation = &"AccentLabel"
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.text = title if detail.is_empty() else "%s\n%s" % [title, detail]
 	card.add_child(label)
 
 	card.reset_size()
 	var offscreen := 344.0
 	card.position.x = offscreen
-	# Wrapping can change the card's height after the container lays it out.
-	card.resized.connect(func() -> void: slot.custom_minimum_size.y = card.size.y)
 	slot.custom_minimum_size.y = card.size.y
 
 	var motion := slot.create_tween().set_trans(Tween.TRANS_CUBIC)
