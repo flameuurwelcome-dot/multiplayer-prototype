@@ -4,7 +4,7 @@ extends CanvasLayer
 ## where you're aiming, let go of Q to close it. A quick tap of Q keeps it open
 ## until you tap Q again. You can still walk while it's open.
 
-signal spawn_requested(kind: String)
+signal spawn_requested(kind: String, bomb_settings: Vector2)
 signal import_requested(restore_mouse: int)
 signal clear_requested
 
@@ -23,6 +23,7 @@ const ITEMS := [
 	["Welder", "pickup_welder"],
 ]
 
+const Props := preload("res://props.gd")
 const InterfaceTheme := preload("res://interface_theme.tres")
 
 var settings # shared settings object, handed to us by main.gd
@@ -32,6 +33,7 @@ const BUTTON_HEIGHT := 30
 const FONT_SIZE := 14
 
 var _panel_root: PanelContainer
+var _bomb_options: VBoxContainer
 var _mouse_was_captured := false
 var _last_cursor := Vector2.INF
 var _opened_at_msec := 0
@@ -66,6 +68,21 @@ func _ready() -> void:
 	_add_section(box, "Things", ITEMS.filter(func(item: Array) -> bool: return not item[1].begins_with("pickup_")))
 	_add_section(box, "Tools", ITEMS.filter(func(item: Array) -> bool: return item[1].begins_with("pickup_")))
 
+	var custom_bomb := _small_button("Custom Bomb…")
+	box.add_child(custom_bomb)
+	_bomb_options = VBoxContainer.new()
+	box.add_child(_bomb_options)
+	_bomb_options.hide()
+	custom_bomb.pressed.connect(func() -> void: _bomb_options.visible = not _bomb_options.visible)
+	var fields := GridContainer.new()
+	fields.columns = 2
+	_bomb_options.add_child(fields)
+	var radius := _bomb_field(fields, "Blast radius", Props.MIN_BOMB_SETTINGS.x, Props.MAX_BOMB_SETTINGS.x, 24, "m")
+	var speed := _bomb_field(fields, "Launch speed", Props.MIN_BOMB_SETTINGS.y, Props.MAX_BOMB_SETTINGS.y, 90, "m/s")
+	var confirmed := _small_button("Spawn Custom Bomb")
+	confirmed.pressed.connect(func() -> void: spawn_requested.emit("bomb", Vector2(radius.value, speed.value)))
+	_bomb_options.add_child(confirmed)
+
 	var import_button := _small_button("Import OBJ…")
 	import_button.pressed.connect(func() -> void:
 		var restore := Input.MOUSE_MODE_CAPTURED if _mouse_was_captured else Input.MOUSE_MODE_VISIBLE
@@ -96,7 +113,7 @@ func _add_section(box: VBoxContainer, heading_text: String, items: Array) -> voi
 	for item in items:
 		var button := _small_button(item[0])
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.pressed.connect(spawn_requested.emit.bind(item[1]))
+		button.pressed.connect(spawn_requested.emit.bind(item[1], Vector2.ZERO))
 		grid.add_child(button)
 	var label_heading := func() -> void:
 		heading.text = ("▾  " if grid.visible else "▸  ") + heading_text
@@ -105,6 +122,20 @@ func _add_section(box: VBoxContainer, heading_text: String, items: Array) -> voi
 		label_heading.call()
 	)
 	label_heading.call()
+
+
+func _bomb_field(fields: GridContainer, caption: String, minimum: float, maximum: float, initial: float, unit: String) -> SpinBox:
+	var label := Label.new()
+	label.text = caption
+	fields.add_child(label)
+	var field := SpinBox.new()
+	field.min_value = minimum
+	field.max_value = maximum
+	field.value = initial
+	field.suffix = unit
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fields.add_child(field)
+	return field
 
 
 func _small_button(text: String) -> Button:
@@ -128,7 +159,7 @@ func _input(event: InputEvent) -> void:
 		elif in_game and not settings.menu_open:
 			open()
 			_opened_at_msec = Time.get_ticks_msec()
-	elif visible and Time.get_ticks_msec() - _opened_at_msec > 300:
+	elif visible and not _bomb_options.visible and Time.get_ticks_msec() - _opened_at_msec > 300:
 		close() # Q was held down (Garry's Mod style), so letting go closes it
 
 
@@ -155,6 +186,7 @@ func open() -> void:
 
 
 func close(restore_mouse := true) -> void:
+	_bomb_options.hide()
 	_last_cursor = get_viewport().get_mouse_position()
 	visible = false
 	settings.spawn_menu_open = false

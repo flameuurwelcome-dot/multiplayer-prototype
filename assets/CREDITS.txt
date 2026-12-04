@@ -10,3 +10,7 @@ Trimmed, equalized, faded, and peak-limited.
 Bomb audio bass layer: Blow Up Sound by qubodup (Iwan Gabovitch), CC0
 https://freesound.org/people/qubodup/sounds/855896/
 Excerpt low-passed and mixed into the blast.
+
+Bomb audio tail: Large explosion by SamsterBirdies, CC0
+https://freesound.org/people/SamsterBirdies/sounds/592000/
+Excerpt low-passed and mixed into the blast.

@@ -5,12 +5,10 @@ const PlumeShader := preload("res://blast_plume.gdshader")
 static var _plume_noise: NoiseTexture2D
 static var _hot_plume: QuadMesh
 static var _smoke_plume: QuadMesh
-static var _cinder_mesh: SphereMesh
 static var _soft_quad: QuadMesh
-static var _spark_quad: QuadMesh
 
 
-static func blast(parent: Node, where: Vector3) -> void:
+static func blast(parent: Node, where: Vector3, size: float) -> void:
 	var camera := parent.get_viewport().get_camera_3d()
 	if camera and camera.global_position.distance_squared_to(where) > 160.0 * 160.0:
 		return
@@ -34,23 +32,14 @@ static func blast(parent: Node, where: Vector3) -> void:
 	expansion.curve = growth
 	smoke.process_material.scale_curve = expansion
 
-	var sparks := _emit(effect, 64, 0.85, 105.0, Vector2(9.0, 23.0), Vector3.DOWN * 15.0,
-			Vector2(0.025, 0.105), [Color("#fff0ba"), Color("#e56c29"), Color("#ff542000")], 0.7, 0.22)
-	if not _spark_quad:
-		_spark_quad = _billboard_quad().duplicate() as QuadMesh
-		_spark_quad.size = Vector2(0.19, 3.2)
-	sparks.draw_pass_1 = _spark_quad
-	sparks.process_material.particle_flag_align_y = true
-
-	var fragments := _emit(effect, 24, 1.15, 87.0, Vector2(5.0, 12.0), Vector3.DOWN * 18.0,
-			Vector2(0.065, 0.23), [Color.WHITE, Color.WHITE, Color("#ffffff00")], 0.35, 0.22)
-	fragments.draw_pass_1 = _debris_mesh()
-	fragments.process_material.particle_flag_align_y = true
+	for plume: GPUParticles3D in [flash, fire, smoke]:
+		plume.local_coords = true
+	effect.scale = Vector3.ONE * size
 
 	var light := OmniLight3D.new()
 	light.light_color = Color("#ffb56d")
 	light.light_energy = 9.0
-	light.omni_range = 15.0
+	light.omni_range = 15.0 * size
 	effect.add_child(light)
 	var fade := effect.create_tween()
 	fade.tween_property(light, "light_energy", 0.0, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -86,22 +75,6 @@ static func _plume_quad(hot: bool) -> QuadMesh:
 	else:
 		_smoke_plume = quad
 	return quad
-
-
-static func _debris_mesh() -> SphereMesh:
-	if not _cinder_mesh:
-		_cinder_mesh = SphereMesh.new()
-		_cinder_mesh.radius = 0.5
-		_cinder_mesh.height = 1.3
-		_cinder_mesh.radial_segments = 5
-		_cinder_mesh.rings = 2
-		var stone := StandardMaterial3D.new()
-		stone.albedo_color = Color("#47352b")
-		stone.roughness = 1.0
-		stone.vertex_color_use_as_albedo = true
-		stone.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_cinder_mesh.material = stone
-	return _cinder_mesh
 
 
 static func burst(parent: Node, where: Vector3, count: int, colors: Array[Color], dust := false) -> void:
