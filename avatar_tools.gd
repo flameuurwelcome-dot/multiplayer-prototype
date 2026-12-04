@@ -119,15 +119,18 @@ func _install(url: String, package: String, sha256: String, into: String, entry:
 	status_changed.emit("Unpacking " + ("Blender…" if package.begins_with("blender") else "SteamCMD…"))
 	var staged := ProjectSettings.globalize_path(staging)
 	var packed := ProjectSettings.globalize_path(archive)
+	var tar := "/usr/bin/tar"
+	if OS.get_name() == "Windows":
+		tar = OS.get_environment("SystemRoot").path_join("System32/tar.exe")
 	var extracted := false
-	if package.ends_with(".zip"):
+	if FileAccess.file_exists(tar):
+		extracted = await run(tar, ["-xf", packed, "-C", staged], 100.0) == 0
+	if not extracted and package.ends_with(".zip"):
 		var worker := Thread.new()
 		if worker.start(_extract_zip.bind(packed, staged)) == OK:
 			while worker.is_alive():
-				await get_tree().process_frame
+				await get_tree().create_timer(0.12).timeout
 			extracted = worker.wait_to_finish()
-	else:
-		extracted = await run("/usr/bin/tar", ["-xf", packed, "-C", staged], 100.0) == 0
 	if extracted and FileAccess.file_exists(staging.path_join(entry)):
 		var moved := DirAccess.rename_absolute(staging, into)
 		if moved == OK or FileAccess.file_exists(binary):
