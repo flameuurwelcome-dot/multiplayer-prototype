@@ -1,0 +1,6 @@
+# Godot cache folder - it rebuilds itself
+.godot/
+# half-downloaded files
+*.part
+# exported builds
+builds/
