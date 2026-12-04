@@ -221,7 +221,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update 39 replaces the character animation set with 21 retargeted motion
-  clips, shared directional gait timing, and heel-and-toe terrain contact. Update 38
-  corrected the arm alignment of A-pose imports.
+- Published update 40 separates walking from jogging and blends into the sprint gait
+  as speed builds. Update 39 introduced the directional clips and heel-and-toe terrain contact.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

@@ -52,19 +52,44 @@ func run() -> void:
 
 	_key(KEY_W, true)
 	await _sample(player, 60)
-	assert(player.motion_velocity.y > 3.0 and player.motion.moving > 0.9)
+	assert(absf(player.motion_velocity.y - Motion.WALK_FORWARD_SPEED) < 0.04)
+	assert(player.motion.moving > 0.9 and player.motion._jog < 0.01)
+	_key(KEY_SHIFT, true)
+	var blended := false
+	var previous_phase: float = player.motion.phase
+	for frame in 30:
+		await physics_frame
+		await process_frame
+		var phase: float = player.motion.phase
+		assert(fposmod(phase - previous_phase, 1.0) < 0.14, "Changing pace reset the step cycle.")
+		previous_phase = phase
+		blended = blended or (player.motion._jog > 0.12 and player.motion._jog < 0.88)
+	assert(blended and player.motion._sprint > 0.97)
+	_key(KEY_SHIFT, false)
+	await _sample(player, 55)
+	assert(absf(player.motion_velocity.y - Motion.WALK_FORWARD_SPEED) < 0.04)
+	assert(player.motion._jog < 0.01 and player.motion._sprint < 0.01)
 	_key(KEY_W, false)
 	_key(KEY_S, true)
 	await _sample(player, 55)
-	assert(player.motion_velocity.y < -3.0 and player.motion.moving > 0.9)
+	assert(absf(player.motion_velocity.y + Motion.WALK_BACK_SPEED) < 0.04)
+	assert(player.motion.moving > 0.9 and player.motion._jog < 0.01)
+	_key(KEY_SHIFT, true)
+	await _sample(player, 36)
+	assert(player.motion_velocity.y < -8.0 and player.motion._jog > 0.99)
+	assert(player.motion._sprint < 0.01)
+	_key(KEY_SHIFT, false)
+	await _sample(player, 55)
+	assert(absf(player.motion_velocity.y + Motion.WALK_BACK_SPEED) < 0.04)
+	assert(player.motion._jog < 0.01)
 	_key(KEY_S, false)
 	_key(KEY_A, true)
 	await _sample(player, 55)
-	assert(player.motion_velocity.x < -1.5)
+	assert(player.motion_velocity.x < -1.2 and player.motion._jog < 0.01)
 	_key(KEY_A, false)
 	_key(KEY_D, true)
 	await _sample(player, 55)
-	assert(player.motion_velocity.x > 1.5)
+	assert(player.motion_velocity.x > 1.2 and player.motion._jog < 0.01)
 	_key(KEY_D, false)
 
 	_key(KEY_CTRL, true)
