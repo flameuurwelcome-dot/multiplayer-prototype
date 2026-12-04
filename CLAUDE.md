@@ -41,8 +41,9 @@ and grab them. Keep this file current: when something here stops being true, fix
 |------|------------|
 | `boot.tscn` / `boot.gd` | Main scene. The auto-updater; changes to `main.tscn` when done |
 | `main.gd` | Main menu (one centered card; the Join box takes a room code or an IP), host/join, spawning players, notifications (top right), test modes |
-| `world.gd`, `industrial_yard.gd` | The map: chunked terrain and trees, industrial buildings and lights, test grid and driving bowl, mountains, sky and sun |
-| `valley_ground.gdshader`, `meadow.gd`, `meadow.gdshader` | Range terrain materials and camera-streamed, wind-animated grass with mesh and instance-count LODs |
+| `world.gd`, `industrial_yard.gd` | The map: Terrain3D terrain, chunked trees, industrial buildings and lights, test grid and driving bowl, mountains, sky and sun |
+| `assets/range/terrain.tscn`, `range_terrain.gd` | Editable Terrain3D Range terrain and native loading for older exports. Open the terrain scene in the editor to sculpt or paint it. |
+| `meadow.gd`, `meadow_particles.gdshader`, `meadow.gdshader` | GPU-planted, curved blade meshes with wind and distance LODs. The Terrain3D paint layers and slopes control placement. |
 | `market_world.gd`, `map_geometry.gd` | Wide Awake Market, with shared structure batching for the market and warehouses |
 | `host_setup.gd`, `session_rules.gd`, `sandbox_console.gd` | Map and server setup, validated join rules, and the backtick console |
 | `atmosphere.gd`, `atmosphere.gdshader`, `clouds.gdshader` | Sun and moon clock, analytic atmospheric scattering, stars, and an animated, depth-tested cloud layer |
@@ -106,9 +107,9 @@ Almost everything is built in code. The `.tscn` files are tiny.
   host deletes the pickup and sends the tool to that player (`tool_received`). The host
   spawns a car and two of each tool near the spawn box when a game starts (not with
   `--test-props`, so that test's prop names stay prop_1..3).
-- The map is generated from a fixed seed (`world.gd`), so every computer builds the same
-  terrain and trees without sending anything. Change the seed or the shape and everyone
-  needs the same version.
+- The Range ships the same editable Terrain3D regions to every peer. Trees are seeded
+  and use that terrain for placement. Commit terrain edits with the update ZIP so peer
+  collisions match.
 - Tested only with two copies on the same PC. Joining over the real internet is untested.
 
 ## How updates reach players (read before publishing)
@@ -125,6 +126,10 @@ To publish an update:
    The update zip needs that cache, and `.godot/` itself is gitignored.
 3. Run `python tools/make_update.py` from the project folder. Keep older update ZIPs available while GitHub caches their manifests.
 4. Commit `version.txt` and `dist/`, then follow the push rule above.
+
+Starting with v51 the update ships the pinned Terrain3D Windows and Linux x86-64 binaries.
+Existing builds load the matching binary from the verified update. Full exports bundle it
+via the addon.
 
 The updater cannot change `boot.gd`, `project.godot`, export settings or the Godot
 version. Changing any of those means exporting a new full build and sending it to
@@ -212,8 +217,10 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 - The mannequin faces +Z, so the model is rotated by PI. Mesh surface 0 is the body
   (player color), surface 1 is the joints.
 - Movement reads physical keys. Q, V and F5 accept keycodes too. Tool number keys are physical.
-- Ground collision must be the trimesh (`create_trimesh_shape`). A HeightMapShape3D was
-  tried and ragdoll shins got stuck inside it, which broke grabbing ragdolls.
+- Terrain3D uses full-map collision so props still have ground when the host camera is
+  far away. Run `tools/test_range.gd` after terrain changes to check region seams, the
+  bowl, and ragdoll pickup. `tools/bake_range.gd` regenerates the layout and paint
+  from code, overwriting edits in the generated regions.
 - On-foot movement uses ground acceleration and friction, directional air acceleration,
   and a 0.28 m step height for static geometry.
 - Fullscreen is a borderless window the size of the screen (`settings.apply_display`), not
