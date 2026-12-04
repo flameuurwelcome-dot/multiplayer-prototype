@@ -149,7 +149,8 @@ deletes a prop), 5 Cube Resizer, 6 Welder (click two props to link them; right c
 clear a selection or unlink the aimed prop).
 The Q menu opens Import OBJ. Choose a file, adjust dimensions and physics, then spawn
 it for everyone. Drag to spin the preview and scroll to zoom. The lobby background also
-orbits when dragged. OBJ imports share geometry only and remain in the current session.
+orbits when dragged. OBJ imports share up to 2 MiB of geometry per model and remain
+in the current session.
 Car: E to get in or out. W/S throttle and reverse, A/D steer, Space brake. A car with
 nobody in it keeps its handbrake on.
 
@@ -173,6 +174,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 16 (recorded audio, Source-inspired movement, hand framing,
-  Welder, session-synced OBJ import, and draggable 3D previews).
+- Published update: version 17 (larger OBJ imports, foot-plant sounds, prop impacts,
+  and stronger gravity for players and props).
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

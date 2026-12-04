@@ -1,8 +1,10 @@
 extends RefCounted
 
-const MAX_BYTES := 256 * 1024
-const MAX_VERTICES := 8192
-const MAX_TRIANGLES := 12000
+const MAX_BYTES := 2 * 1024 * 1024
+const MAX_FILE_LABEL := "2 MiB"
+const FILE_SIZE_ERROR := "Choose an OBJ up to " + MAX_FILE_LABEL + "."
+const MAX_VERTICES := 50000
+const MAX_TRIANGLES := 80000
 const MAX_DIMENSION := 12.0
 const MIN_DIMENSION := 0.05
 
@@ -30,7 +32,7 @@ static func geometry_bytes(data: PackedByteArray) -> PackedByteArray:
 
 static func parse(data: PackedByteArray) -> Dictionary:
 	if data.is_empty() or data.size() > MAX_BYTES:
-		return {"error": "Choose an OBJ up to 256 KB."}
+		return {"error": FILE_SIZE_ERROR}
 	var points := PackedVector3Array()
 	var source_normals := PackedVector3Array()
 	var corners := PackedInt32Array()
@@ -54,7 +56,7 @@ static func parse(data: PackedByteArray) -> Dictionary:
 				else:
 					source_normals.append(value.normalized())
 				if points.size() > MAX_VERTICES or source_normals.size() > MAX_VERTICES:
-					return {"error": "The OBJ exceeds 8,192 vertices or normals."}
+					return {"error": "The OBJ exceeds 50,000 vertices or normals."}
 			"f":
 				if fields.size() < 4 or fields.size() > 65:
 					return {"error": "Faces need 3–64 corners (line %d)." % line_number}
@@ -72,7 +74,7 @@ static func parse(data: PackedByteArray) -> Dictionary:
 				if triangles.is_empty():
 					return {"error": "Couldn’t triangulate the face on line %d." % line_number}
 				if corners.size() + triangles.size() > MAX_TRIANGLES * 3:
-					return {"error": "The OBJ exceeds 12,000 triangles."}
+					return {"error": "The OBJ exceeds 80,000 triangles."}
 				for index in triangles:
 					corners.append(indices[index])
 					corner_normals.append(normals[index])

@@ -164,7 +164,7 @@ func open(restore_mouse: int) -> void:
 	_preview_model.mesh = null
 	_file_name.text = "No file selected"
 	_preview_hint.text = "Model preview"
-	_message.text = "Geometry only · up to 256 KB · shared with this session."
+	_message.text = "Geometry only · up to %s · shared with this session." % Obj.MAX_FILE_LABEL
 	_import_button.disabled = true
 	_choose_button.disabled = false
 	settings.menu_open = true
@@ -215,7 +215,7 @@ func _load_file(path: String) -> void:
 		_message.text = "Couldn’t open the file."
 		return
 	if file.get_length() > Obj.MAX_BYTES:
-		_message.text = "Choose an OBJ up to 256 KB."
+		_message.text = Obj.FILE_SIZE_ERROR
 		return
 	_data = Obj.geometry_bytes(file.get_buffer(file.get_length()))
 	_model = Obj.parse(_data)
