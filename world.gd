@@ -222,12 +222,15 @@ func _build_terrain() -> void:
 	# Visuals: a smooth mesh through the grid of points.
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
+	var turf := PackedColorArray()
 	vertices.resize(points * points)
 	normals.resize(points * points)
+	turf.resize(points * points)
 	for row in points:
 		for col in points:
 			var i := row * points + col
 			vertices[i] = Vector3(-TERRAIN_HALF_SIZE + col * CELL, heights[i], -TERRAIN_HALF_SIZE + row * CELL)
+			turf[i] = Color(_meadow_density(Vector2(vertices[i].x, vertices[i].z)), 0.0, 0.0)
 			var left := heights[row * points + maxi(col - 1, 0)]
 			var right := heights[row * points + mini(col + 1, points - 1)]
 			var up := heights[maxi(row - 1, 0) * points + col]
@@ -256,12 +259,14 @@ func _build_terrain() -> void:
 			var chunk_height := mini(TERRAIN_CHUNK_CELLS, points - 1 - row) + 1
 			var chunk_vertices := PackedVector3Array()
 			var chunk_normals := PackedVector3Array()
+			var chunk_turf := PackedColorArray()
 			for offset in chunk_height:
 				var start := (row + offset) * points + col
 				chunk_vertices.append_array(vertices.slice(start, start + chunk_width))
 				chunk_normals.append_array(normals.slice(start, start + chunk_width))
+				chunk_turf.append_array(turf.slice(start, start + chunk_width))
 			var visual := MeshInstance3D.new()
-			visual.mesh = _terrain_mesh(chunk_vertices, chunk_normals, _terrain_indices(chunk_width, chunk_height))
+			visual.mesh = _terrain_mesh(chunk_vertices, chunk_normals, _terrain_indices(chunk_width, chunk_height), chunk_turf)
 			visual.material_override = material
 			var area := Rect2(Vector2(chunk_vertices[0].x, chunk_vertices[0].z),
 				Vector2(chunk_width - 1, chunk_height - 1) * CELL)
@@ -297,12 +302,15 @@ func _ground_at(point: Vector2) -> Vector3:
 	return Vector3(d + (1.0 - v) * (b - d) + (1.0 - u) * (c - d), (d - c) / CELL, (d - b) / CELL)
 
 
-func _terrain_mesh(vertices: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array) -> ArrayMesh:
+func _terrain_mesh(vertices: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array,
+		turf := PackedColorArray()) -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_INDEX] = indices
+	if not turf.is_empty():
+		arrays[Mesh.ARRAY_COLOR] = turf
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
@@ -509,8 +517,7 @@ func _grass_placement(point: Vector2) -> Vector2:
 	var slope := Vector2(ground.y, ground.z).length()
 	if ground.x > 42.0 or slope > 0.72:
 		return Vector2.ZERO
-	var patches := _noise.get_noise_2d(point.x * 4.5 + 87.0, point.y * 4.5)
-	var coverage := lerpf(0.11, 1.0, smoothstep(-0.26, 0.15, patches))
+	var coverage := _meadow_density(point)
 	if Rect2(-27.0, -22.0, 109.0, 46.0).has_point(point):
 		for track: Vector4 in TRACKS:
 			var start := Vector2(track.x, track.y)
@@ -523,6 +530,11 @@ func _grass_placement(point: Vector2) -> Vector2:
 	coverage *= smoothstep(7.0, 15.0, point.length())
 	coverage *= (1.0 - smoothstep(29.0, 42.0, ground.x)) * (1.0 - smoothstep(0.38, 0.72, slope))
 	return Vector2(ground.x, coverage)
+
+
+func _meadow_density(point: Vector2) -> float:
+	var patches := _noise.get_noise_2d(point.x * 3.1 + 87.0, point.y * 3.1)
+	return lerpf(0.40, 1.0, smoothstep(-0.29, 0.15, patches))
 
 
 func _is_plantable(point: Vector2) -> bool:

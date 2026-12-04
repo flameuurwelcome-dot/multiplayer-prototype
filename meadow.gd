@@ -2,10 +2,12 @@ extends Node3D
 
 const GRASS := preload("res://meadow.gdshader")
 const CELL_SIZE := 12.0
-const GRID := 29
+const TUFTS := preload("res://assets/textures/meadow_clumps.png")
+const GRID := 25
+const STRIDE := 16
 const REACH := [Vector2(0, 31), Vector2(13, 37), Vector2(17, 46), Vector2(19, 52)]
-const TINT_DRY := Color("#929069")
-const TINT_FRESH := Color("#647943")
+const TINT_DRY := Color(1.22, 1.10, 0.87)
+const TINT_FRESH := Color(0.91, 1.08, 0.97)
 
 var placement: Callable
 var _cells: Dictionary[Vector2i, MultiMeshInstance3D] = {}
@@ -22,9 +24,10 @@ func _ready() -> void:
 	for band in 2:
 		var material := ShaderMaterial.new()
 		material.shader = GRASS
-		material.set_shader_parameter("clump", band == 1)
+		material.set_shader_parameter("billboard", band == 1)
+		material.set_shader_parameter("clumps", TUFTS)
 		_materials.append(material)
-		_meshes.append(_blade_mesh(band == 0))
+		_meshes.append(_clump_mesh(band == 0))
 
 
 func set_detail(detail: int) -> void:
@@ -102,7 +105,7 @@ func _build_cell(key: Vector2i, camera: Vector3) -> void:
 		order[i] = order[other]
 		order[other] = saved
 	var data := PackedFloat32Array()
-	data.resize(order.size() * 16)
+	data.resize(order.size() * STRIDE)
 	data.fill(0.0)
 	var written := 0
 	var lowest := INF
@@ -113,12 +116,12 @@ func _build_cell(key: Vector2i, camera: Vector3) -> void:
 		if rng.randf() >= sample.y:
 			continue
 		var yaw := rng.randf() * TAU
-		var width := rng.randf_range(0.75, 1.34)
-		var height := rng.randf_range(0.61, 1.38) * lerpf(0.74, 1.15, sample.y)
+		var width := rng.randf_range(0.83, 1.33)
+		var height := rng.randf_range(0.67, 1.38) * lerpf(0.77, 1.23, sample.y)
 		var u := cos(yaw) * width
 		var v := sin(yaw) * width
 		var dry := clampf(0.47 * rng.randf() + 0.58 * (1.0 - sample.y), 0.0, 1.0)
-		var tint := TINT_FRESH.lerp(TINT_DRY, dry).srgb_to_linear()
+		var tint := TINT_FRESH.lerp(TINT_DRY, dry)
 		lowest = minf(lowest, sample.x)
 		highest = maxf(highest, sample.x)
 		data[written] = u
@@ -132,8 +135,8 @@ func _build_cell(key: Vector2i, camera: Vector3) -> void:
 		data[written + 12] = tint.r
 		data[written + 13] = tint.g
 		data[written + 14] = tint.b
-		data[written + 15] = 1.0
-		written += 16
+		data[written + 15] = (rng.randi_range(0, 3) + 0.5) * 0.25
+		written += STRIDE
 	_cells[key] = null
 	if written == 0:
 		return
@@ -142,10 +145,10 @@ func _build_cell(key: Vector2i, camera: Vector3) -> void:
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_colors = true
 	multimesh.mesh = _meshes[0]
-	multimesh.instance_count = written / 16
+	multimesh.instance_count = written / STRIDE
 	multimesh.buffer = data
-	multimesh.custom_aabb = AABB(Vector3(-0.65, lowest - 0.1, -0.65),
-		Vector3(CELL_SIZE + 1.3, highest - lowest + 0.9, CELL_SIZE + 1.3))
+	multimesh.custom_aabb = AABB(Vector3(-0.84, lowest - 0.1, -0.84),
+		Vector3(CELL_SIZE + 1.68, highest - lowest + 0.9, CELL_SIZE + 1.68))
 	var visual := MultiMeshInstance3D.new()
 	visual.multimesh = multimesh
 	visual.material_override = _materials[0]
@@ -157,24 +160,24 @@ func _build_cell(key: Vector2i, camera: Vector3) -> void:
 	_cells[key] = visual
 
 
-func _blade_mesh(close_up: bool) -> Mesh:
+func _clump_mesh(close: bool) -> Mesh:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var count := 5 if close_up else 3
-	for i in count:
-		var radial := Vector3.RIGHT.rotated(Vector3.UP, i * 2.399963)
-		var side := radial.cross(Vector3.UP) * ((0.035 - i * 0.003) if close_up else 0.066)
-		var root := radial * (0.01 + i * 0.026)
-		var height := 0.22 + 0.054 * posmod(i * 7 + count, 5)
-		var bend := 0.12 + i * 0.033
-		var mid := root + Vector3.UP * height * 0.66 + radial * bend * 0.43
-		var tip := root + Vector3.UP * height + radial * bend
-		var vertices := [root - side, root + side, mid - side * 0.64, mid + side * 0.64, tip]
-		var heights := [0.0, 0.0, 0.62, 0.62, 1.0]
-		var indices := [0, 1, 2, 2, 1, 3, 2, 3, 4] if close_up and i < 2 else [0, 1, 4]
-		for index: int in indices:
-			surface.set_uv(Vector2(0.0, heights[index]))
-			surface.set_normal((Vector3.UP + radial * 0.42).normalized())
+	for card in (2 if close else 1):
+		var side := Vector3.RIGHT.rotated(Vector3.UP, card * 1.26)
+		var bend := side.cross(Vector3.UP) * (0.10 if close else 0.0)
+		var width := (0.83 - card * 0.10) if close else 1.08
+		var height := (0.39 - card * 0.052) if close else 0.35
+		var vertices := [
+			-side * width * 0.5, side * width * 0.5,
+			-side * width * 0.5 + Vector3.UP * height + bend,
+			side * width * 0.5 + Vector3.UP * height + bend,
+		]
+		var uvs := [Vector2(0, 1), Vector2(1, 1), Vector2(0, 0), Vector2(1, 0)]
+		for index in [0, 2, 1, 1, 2, 3]:
+			surface.set_uv(uvs[index])
+			surface.set_uv2(Vector2(card, 0))
+			surface.set_normal(Vector3.UP)
 			surface.add_vertex(vertices[index])
 	surface.index()
 	return surface.commit()

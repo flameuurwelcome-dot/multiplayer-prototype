@@ -60,14 +60,16 @@ void fragment() {
 	float roughness = 0.9;
 	vec3 bump = vec3(0.0);
 	if (stone < 0.995) {
-		vec2 uv = world_pos.xz / 3.6;
-		vec4 grass = textureGrad(meadow_map, uv, dx.xz / 3.6, dy.xz / 3.6);
-		vec3 meadow_tint = mix(vec3(0.27, 0.46, 0.28), vec3(0.56, 0.67, 0.42), terrain_variation.x);
-		albedo = grass.rgb * meadow_tint * mix(0.69, 1.12, terrain_variation.y);
+		float meadow_tile = 2.05;
+		vec2 uv = world_pos.xz / meadow_tile;
+		vec4 grass = textureGrad(meadow_map, uv, dx.xz / meadow_tile, dy.xz / meadow_tile);
+		float dense = smoothstep(0.4, 0.9, COLOR.r);
+		vec3 meadow_tint = mix(vec3(0.95, 0.91, 0.61), vec3(0.78, 0.91, 0.69), dense);
+		albedo = grass.rgb * meadow_tint * mix(0.82, 1.16, terrain_variation.y);
 		roughness = grass.a;
 		float detail = 1.0 - smoothstep(85.0, 240.0, view_distance);
 		if (detail > 0.001) {
-			vec2 meadow_bump = normal_gradient(meadow_normal, uv, dx.xz / 3.6, dy.xz / 3.6);
+			vec2 meadow_bump = normal_gradient(meadow_normal, uv, dx.xz / meadow_tile, dy.xz / meadow_tile);
 			bump = vec3(meadow_bump.x, 0.0, meadow_bump.y) * detail * 0.73;
 		}
 
@@ -78,7 +80,7 @@ void fragment() {
 		}
 		float clearing = 1.0 - smoothstep(25.0, 121.0, dot(world_pos.xz, world_pos.xz));
 		float dirt = max(worn * 0.86, clearing * 0.94);
-		dirt = max(dirt, smoothstep(0.72, 0.9, terrain_variation.x) * 0.57);
+		dirt = max(dirt, (1.0 - dense) * smoothstep(0.49, 0.84, terrain_variation.x) * 0.41);
 		if (dirt > 0.01) {
 			vec2 gravel_uv = world_pos.xz / 3.0;
 			vec4 gravel = textureGrad(trail_map, gravel_uv, dx.xz / 3.0, dy.xz / 3.0);
