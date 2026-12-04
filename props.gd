@@ -248,6 +248,14 @@ func request_push(prop_name: String, velocity_change: Vector3) -> void:
 		_ask_host_to_push.rpc_id(1, prop_name, velocity_change)
 
 
+func get_prop_body(prop_name: String, part: int) -> RigidBody3D:
+	var prop := get_node_or_null(prop_name)
+	if not prop or prop.get_parent() != self:
+		return null
+	var bodies := _bodies_of(prop)
+	return bodies[part] if part >= 0 and part < bodies.size() else null
+
+
 @rpc("any_peer", "call_remote", "reliable")
 func _ask_host_to_remove(prop_name: String) -> void:
 	if multiplayer.is_server():
