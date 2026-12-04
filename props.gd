@@ -41,9 +41,16 @@ func _ready() -> void:
 
 func request_spawn(kind: String, where: Transform3D) -> void:
 	if multiplayer.is_server():
-		_spawn_as_host(kind, where)
+		_spawn_as_host(kind, where, 1)
 	else:
 		_ask_host_to_spawn.rpc_id(1, kind, where)
+
+
+func request_undo() -> void:
+	if multiplayer.is_server():
+		_undo_as_host(1)
+	else:
+		_ask_host_to_undo.rpc_id(1)
 
 
 func request_clear() -> void:
@@ -128,7 +135,13 @@ func _set_frozen_as_host(prop_name: String, frozen: bool) -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _ask_host_to_spawn(kind: String, where: Transform3D) -> void:
 	if multiplayer.is_server():
-		_spawn_as_host(kind, where)
+		_spawn_as_host(kind, where, multiplayer.get_remote_sender_id())
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ask_host_to_undo() -> void:
+	if multiplayer.is_server():
+		_undo_as_host(multiplayer.get_remote_sender_id())
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -137,13 +150,23 @@ func _ask_host_to_clear() -> void:
 		_clear_as_host()
 
 
-func _spawn_as_host(kind: String, where: Transform3D) -> void:
-	if not KINDS.has(kind) or get_child_count() >= MAX_PROPS:
+func _spawn_as_host(kind: String, where: Transform3D, creator: int) -> void:
+	if not KINDS.has(kind) or not where.is_finite() or get_child_count() >= MAX_PROPS:
 		return
 	var prop_name := "prop_%d" % _next_id
 	_next_id += 1
 	_create(prop_name, kind, where, true)
-	_create_copy.rpc(prop_name, kind, where)
+	var prop := get_node(prop_name)
+	prop.set_meta("creator", creator)
+	_create_copy.rpc(prop_name, kind, where, _capture_prop_pose(prop))
+
+
+func _undo_as_host(creator: int) -> void:
+	for i in range(get_child_count() - 1, -1, -1):
+		var prop := get_child(i)
+		if prop.get_meta("creator", 0) == creator:
+			_remove_as_host(prop.name)
+			return
 
 
 func _clear_as_host() -> void:
@@ -155,13 +178,14 @@ func _clear_as_host() -> void:
 # A new player joined: send them everything that already exists.
 func send_everything_to(peer_id: int) -> void:
 	for prop in get_children():
-		_create_copy.rpc_id(peer_id, prop.name, prop.get_meta("kind"), prop.global_transform)
+		_create_copy.rpc_id(peer_id, prop.name, prop.get_meta("kind"), prop.global_transform, _capture_prop_pose(prop))
 
 
 @rpc("authority", "call_remote", "reliable")
-func _create_copy(prop_name: String, kind: String, where: Transform3D) -> void:
+func _create_copy(prop_name: String, kind: String, where: Transform3D, pose: Array) -> void:
 	if not has_node(prop_name):
 		_create(prop_name, kind, where, false)
+		_update_prop_pose(get_node(prop_name), pose)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -269,13 +293,47 @@ func _end_grab(peer_id: int, serial: int, freeze_prop: bool) -> void:
 	_grabs.erase(peer_id)
 	if not freeze_prop:
 		return
+	var prop := get_node_or_null(grab["prop"])
+	if not prop:
+		return
+	var bodies := _bodies_of(prop)
+	var part: int = grab["part"]
+	if part < 0 or part >= bodies.size():
+		return
+	var point: Vector3 = bodies[part].to_global(grab["local_point"])
 	_set_frozen_as_host(grab["prop"], true)
-	_notify_prop_frozen.rpc(grab["prop"], peer_id)
+	_notify_prop_frozen.rpc(grab["prop"], peer_id, point)
 
 
 @rpc("authority", "call_local", "reliable")
-func _notify_prop_frozen(prop_name: String, holder: int) -> void:
+func _notify_prop_frozen(prop_name: String, holder: int, point: Vector3) -> void:
 	prop_frozen.emit(prop_name, holder)
+	var prop := get_node_or_null(prop_name)
+	if not prop:
+		return
+
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array([0.0, 0.43, 0.64, 0.82, 1.0])
+	gradient.colors = PackedColorArray([Color.TRANSPARENT, Color.TRANSPARENT, Color("#93dcff"), Color(0.2, 0.62, 1.0, 0.35), Color.TRANSPARENT])
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.width = 64
+	texture.height = 64
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.0, 0.5)
+
+	var ripple := Sprite3D.new()
+	ripple.texture = texture
+	ripple.pixel_size = 0.006
+	ripple.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	prop.add_child(ripple)
+	ripple.global_position = point
+	ripple.scale = Vector3.ONE * 0.45
+	var fade := ripple.create_tween().set_parallel()
+	fade.tween_property(ripple, "scale", Vector3.ONE * 1.5, 0.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	fade.tween_property(ripple, "modulate:a", 0.0, 0.36)
+	fade.chain().tween_callback(ripple.queue_free)
 
 
 # Host only: pull every held object toward where its holder is aiming.
@@ -342,14 +400,18 @@ func _physics_process(delta: float) -> void:
 			body.quaternion = body.quaternion.slerp(goal[1], t)
 
 
+func _capture_prop_pose(prop: Node) -> Array:
+	var pose := []
+	for body: RigidBody3D in _bodies_of(prop):
+		pose.append(body.global_position)
+		pose.append(body.global_basis.get_rotation_quaternion())
+	return pose
+
+
 func _send_positions() -> void:
 	var states := []
 	for prop in get_children():
-		var parts := []
-		for body in _bodies_of(prop):
-			parts.append(body.global_position)
-			parts.append(body.global_transform.basis.get_rotation_quaternion())
-		states.append([prop.name, parts])
+		states.append([prop.name, _capture_prop_pose(prop)])
 	_receive_positions.rpc(states)
 
 
@@ -357,18 +419,20 @@ func _send_positions() -> void:
 func _receive_positions(states: Array) -> void:
 	for state in states:
 		var prop := get_node_or_null(str(state[0]))
-		if prop == null:
-			continue
-		var bodies := _bodies_of(prop)
-		var parts: Array = state[1]
-		for i in mini(bodies.size(), parts.size() >> 1): # 2 entries per body
-			var body: RigidBody3D = bodies[i]
-			var goal := [parts[i * 2], parts[i * 2 + 1]]
-			if not _targets.has(body):
-				# First update for this body: jump straight there instead of gliding.
-				body.global_position = goal[0]
-				body.quaternion = goal[1]
-			_targets[body] = goal
+		if prop:
+			_update_prop_pose(prop, state[1])
+
+
+func _update_prop_pose(prop: Node, pose: Array) -> void:
+	var bodies := _bodies_of(prop)
+	for i in mini(bodies.size(), pose.size() >> 1):
+		var body: RigidBody3D = bodies[i]
+		var goal := [pose[i * 2], pose[i * 2 + 1]]
+		if not _targets.has(body):
+			body.global_position = goal[0]
+			body.quaternion = goal[1]
+			body.reset_physics_interpolation()
+		_targets[body] = goal
 
 
 func _remove_fallen() -> void:

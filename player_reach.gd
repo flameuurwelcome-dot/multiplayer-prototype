@@ -2,7 +2,6 @@ extends TwoBoneIK3D
 
 var hand: BoneAttachment3D
 var _aim_targets: Array[Node3D] = []
-var _view_arms: Array[MeshInstance3D] = []
 
 
 func _ready() -> void:
@@ -33,10 +32,8 @@ func _connect_targets(index: int, target: Node3D, pole: Node3D) -> void:
 	set_pole_node(index, get_path_to(pole))
 
 
-func update_pose(aim: Basis, holding: bool, first_person: bool, delta: float) -> void:
+func update_pose(aim: Basis, holding: bool, delta: float) -> void:
 	influence = move_toward(influence, 1.0 if holding else 0.0, delta * 9.0)
-	for mesh in _view_arms:
-		mesh.visible = holding and first_person
 	if influence <= 0.0:
 		return
 
@@ -50,10 +47,22 @@ func update_pose(aim: Basis, holding: bool, first_person: bool, delta: float) ->
 
 
 # Reuse the mannequin's skinned arm triangles so first-person hands match the world model.
-func build_view_arms(sources: Array[MeshInstance3D]) -> void:
+func build_view_arms(sources: Array[MeshInstance3D], camera: Camera3D, body: Node3D) -> Skeleton3D:
 	var skeleton := get_skeleton()
-	var upper_right := skeleton.find_bone("DEF-upper_arm.R")
-	var upper_left := skeleton.find_bone("DEF-upper_arm.L")
+	var view_skeleton := Skeleton3D.new()
+	camera.add_child(view_skeleton)
+	view_skeleton.transform = body.global_transform.affine_inverse() * skeleton.global_transform
+	view_skeleton.position += Vector3(0.0, -1.61, -0.08)
+	for bone in skeleton.get_bone_count():
+		view_skeleton.add_bone(skeleton.get_bone_name(bone))
+	for bone in skeleton.get_bone_count():
+		view_skeleton.set_bone_parent(bone, skeleton.get_bone_parent(bone))
+		view_skeleton.set_bone_rest(bone, skeleton.get_bone_rest(bone))
+	view_skeleton.reset_bone_poses()
+	view_skeleton.hide()
+
+	var elbow_right := skeleton.find_bone("DEF-forearm.R")
+	var elbow_left := skeleton.find_bone("DEF-forearm.L")
 	for source in sources:
 		if not source.mesh or not source.skin:
 			continue
@@ -64,7 +73,7 @@ func build_view_arms(sources: Array[MeshInstance3D]) -> void:
 			if bone < 0:
 				bone = skeleton.find_bone(source.skin.get_bind_name(bind_index))
 			while bone >= 0:
-				if bone == upper_right or bone == upper_left:
+				if bone == elbow_right or bone == elbow_left:
 					arm_binds[bind_index] = 1
 					break
 				bone = skeleton.get_bone_parent(bone)
@@ -90,7 +99,7 @@ func build_view_arms(sources: Array[MeshInstance3D]) -> void:
 				arm_vertices[vertex] = int(weight > 0.5)
 			var triangles := PackedInt32Array()
 			for i in range(0, indices.size(), 3):
-				if arm_vertices[indices[i]] + arm_vertices[indices[i + 1]] + arm_vertices[indices[i + 2]] >= 2:
+				if arm_vertices[indices[i]] + arm_vertices[indices[i + 1]] + arm_vertices[indices[i + 2]] == 3:
 					triangles.append(indices[i])
 					triangles.append(indices[i + 1])
 					triangles.append(indices[i + 2])
@@ -106,11 +115,10 @@ func build_view_arms(sources: Array[MeshInstance3D]) -> void:
 			var view := MeshInstance3D.new()
 			view.mesh = arms
 			view.skin = source.skin
-			view.transform = source.transform
+			view.transform = skeleton.global_transform.affine_inverse() * source.global_transform
 			view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			view.hide()
-			source.get_parent().add_child(view)
-			view.skeleton = view.get_path_to(skeleton)
+			view_skeleton.add_child(view)
+			view.skeleton = view.get_path_to(view_skeleton)
 			for surface in materials.size():
 				view.set_surface_override_material(surface, materials[surface])
-			_view_arms.append(view)
+	return view_skeleton

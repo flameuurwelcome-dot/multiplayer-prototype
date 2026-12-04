@@ -33,6 +33,7 @@ enum Role { NONE, HOST, GUEST }
 var role := Role.NONE
 var room_code := ""
 var last_error := ""
+var compatibility_error := ""
 var is_joining := false # true while trying to connect (main.gd ignores failures then)
 
 var _mqtt
@@ -163,11 +164,21 @@ func join_room(code: String) -> String:
 			await get_tree().create_timer(0.1).timeout
 			t += 0.1
 		if peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
-			is_joining = false
-			_mqtt.disconnect_from_broker() # matchmaking done, no longer needed
-			return ""
+			var auth_deadline := Time.get_ticks_msec() + 4000
+			while not multiplayer.get_peers().has(1) and compatibility_error.is_empty():
+				if role != Role.GUEST or peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED or Time.get_ticks_msec() >= auth_deadline:
+					break
+				await get_tree().process_frame
+			if role != Role.GUEST:
+				return "Cancelled."
+			if multiplayer.get_peers().has(1):
+				is_joining = false
+				_mqtt.disconnect_from_broker()
+				return ""
 		peer.close()
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+		if not compatibility_error.is_empty():
+			return _join_failed(compatibility_error)
 	return _join_failed("Found the room but couldn't connect directly. One of your networks probably blocks peer-to-peer (common on phone hotspots, school or work Wi-Fi). Backup plan: the host forwards port 7777 UDP and you join by IP.")
 
 
@@ -178,6 +189,7 @@ func _join_failed(message: String) -> String:
 
 # Stops everything (leaving a game, or giving up on a join).
 func close() -> void:
+	compatibility_error = ""
 	role = Role.NONE
 	is_joining = false
 	room_code = ""

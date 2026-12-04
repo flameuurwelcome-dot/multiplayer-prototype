@@ -29,6 +29,7 @@ const InterfaceTheme := preload("res://interface_theme.tres")
 const LobbyMannequin := preload("res://assets/mannequin.glb")
 
 var players_root: Node3D
+var game_version: String
 var settings # shared by the players and the pause menu (see settings.gd)
 var online # room codes + NAT traversal (see online.gd)
 var props # physics props: crates, balls, ragdolls (see props.gd)
@@ -95,6 +96,14 @@ func _ready() -> void:
 	spawn_menu.spawn_requested.connect(_on_spawn_requested)
 	spawn_menu.clear_requested.connect(_on_clear_requested)
 	add_child(spawn_menu)
+
+	game_version = FileAccess.get_file_as_string("res://version.txt").strip_edges()
+	var scene_multiplayer := multiplayer as SceneMultiplayer
+	scene_multiplayer.auth_callback = _check_peer_version
+	scene_multiplayer.peer_authenticating.connect(func(id: int) -> void:
+		scene_multiplayer.send_auth(id, game_version.to_utf8_buffer())
+	)
+	scene_multiplayer.peer_authentication_failed.connect(_on_peer_version_failed)
 
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
@@ -186,6 +195,7 @@ func _join_with_code() -> void:
 
 
 func _join() -> void:
+	online.compatibility_error = ""
 	var address := ip_input.text.strip_edges()
 	if address.is_empty():
 		address = "127.0.0.1"
@@ -224,6 +234,28 @@ func _leave_game(message: String) -> void:
 # Network events
 # ---------------------------------------------------------------------------
 
+func _check_peer_version(id: int, data: PackedByteArray) -> void:
+	var scene_multiplayer := multiplayer as SceneMultiplayer
+	if data == game_version.to_utf8_buffer():
+		scene_multiplayer.complete_auth(id)
+		return
+
+	var other_version := data.get_string_from_utf8() if data.size() <= 12 else ""
+	if not multiplayer.is_server() and other_version.is_valid_int():
+		online.compatibility_error = "Host is on version %s. You’re on version %s. Restart both games to update." % [other_version, game_version]
+	scene_multiplayer.disconnect_peer(id)
+
+
+func _on_peer_version_failed(_id: int) -> void:
+	if multiplayer.is_server():
+		_notify("A player couldn’t join", "Restart both games to use the same version.")
+		return
+	if online.compatibility_error.is_empty():
+		online.compatibility_error = "Couldn’t verify the host’s version. Restart both games to update."
+	if not online.is_joining:
+		_on_connection_failed.call_deferred()
+
+
 # Runs on everyone whenever someone new is connected to us
 # (on the joining player it also runs once for the host, ID 1).
 func _on_peer_connected(id: int) -> void:
@@ -256,7 +288,8 @@ func _on_connection_failed() -> void:
 		return # online.gd is trying several addresses and handles its own failures
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	_set_buttons_disabled(false)
-	_set_status("Couldn't connect. Check the IP address and that the host has clicked Host.")
+	var error: String = online.compatibility_error
+	_set_status(error if not error.is_empty() else "Couldn't connect. Check the IP address and that the host has clicked Host.")
 
 
 # Joining player only: the host closed the game or left.

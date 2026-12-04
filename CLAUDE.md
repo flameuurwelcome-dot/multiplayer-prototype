@@ -141,7 +141,7 @@ edge and invisible walls stop walkers 330 m out.
 
 ## Status (keep this short and current)
 
-- Published update: version 5 (outdoor map, tool inventory, FlimLick's graphite UI,
-  VClip flight, lobby around the live arena, grab beam/outlines/rotation, crouch, head
-  look and grab poses). Tested end to end: a version-4 export downloaded and loaded it.
+- Published update: version 6 (multiplayer version checks, prop snapshots, stable
+  first-person hands, prop undo, and simpler Match Info). Publish a new update pack when pushing
+  player-facing game changes so existing builds receive the same code.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
