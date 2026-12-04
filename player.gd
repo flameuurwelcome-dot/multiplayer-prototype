@@ -13,11 +13,12 @@ var vclip_start := Vector3.ZERO
 
 const MannequinScene := preload("res://assets/mannequin.glb")
 const PlayerLook := preload("res://player_look.gd")
+const PlayerStride := preload("res://player_stride.gd")
 const PlayerReach := preload("res://player_reach.gd")
 const PlayerGrip := preload("res://player_grip.gd")
 const GrabBeam := preload("res://grab_beam.gdshader")
 
-const WALK_SPEED := 2.2
+const WALK_SPEED := 3.35
 const JOG_CLIP_SPEED := 5.5
 const SPRINT_SPEED := 8.5 # hold Shift
 const CROUCH_SPEED := 1.4
@@ -70,6 +71,7 @@ var model_meshes: Array[MeshInstance3D] = []
 var anim_player: AnimationPlayer
 var current_anim := -1
 var animation_blend_left := 0.0
+var stride: PlayerStride
 var look_modifier: SkeletonModifier3D
 var reach: PlayerReach
 var grab_pose: PlayerGrip
@@ -169,6 +171,8 @@ func _process(delta: float) -> void:
 	if anim_player and animation_blend_left > 0.0:
 		animation_blend_left = maxf(animation_blend_left - delta * absf(anim_player.speed_scale), 0.0)
 	_update_footsteps()
+	if stride:
+		stride.walking = current_anim == Anim.WALK and (not is_multiplayer_authority() or is_on_floor())
 	var look: Vector2
 	if is_multiplayer_authority():
 		camera.fov = settings.fov
@@ -277,6 +281,8 @@ func _receive_state(new_position: Vector3, new_yaw: float, anim: int, playback: 
 	target_jump_tuck = clampf(jump_tuck, 0.0, 1.0) if is_finite(jump_tuck) else 0.0
 	if spawn_revision != revision:
 		spawn_revision = revision
+		if stride:
+			stride.reset()
 		position = new_position
 		body_pivot.rotation.y = new_yaw
 		reset_physics_interpolation()
@@ -309,6 +315,8 @@ func respawn() -> void:
 	step_camera_offset = 0.0
 	footstep_anim = -1
 	fall_speed = 0.0
+	if stride:
+		stride.reset()
 	position = spawn_position
 	spawn_revision += 1
 	reset_physics_interpolation()
@@ -1146,6 +1154,10 @@ func _build_body() -> void:
 	if skeleton:
 		footstep_skeleton = skeleton
 		footstep_bones = Vector2i(skeleton.find_bone("DEF-toe.L"), skeleton.find_bone("DEF-toe.R"))
+		stride = PlayerStride.new()
+		stride.animation = anim_player
+		stride.body = self
+		skeleton.add_child(stride)
 		look_modifier = PlayerLook.new()
 		skeleton.add_child(look_modifier)
 		reach = PlayerReach.new()
