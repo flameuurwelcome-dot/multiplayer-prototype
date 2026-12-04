@@ -85,6 +85,11 @@ static func apply(s, viewport: Viewport) -> void:
 	viewport.anisotropic_filtering_level = s.texture_filtering
 	viewport.mesh_lod_threshold = LOD_THRESHOLDS[s.model_detail]
 
+	for meadow in viewport.get_tree().get_nodes_in_group("meadow"):
+		meadow.set_detail(s.model_detail)
+	for sky in viewport.get_tree().get_nodes_in_group("clouds"):
+		sky.set_detail(s.model_detail)
+
 	RenderingServer.directional_shadow_atlas_set_size(SHADOW_SIZES[s.shadows], true)
 	RenderingServer.directional_soft_shadow_filter_set_quality(SHADOW_FILTERS[s.shadows])
 	for sun in viewport.get_tree().get_nodes_in_group("sun"):

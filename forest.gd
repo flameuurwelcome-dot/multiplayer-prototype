@@ -6,6 +6,7 @@ const PINES := [
 	preload("res://assets/trees/douglas_fir_3.glb"),
 ]
 const BARK := preload("res://assets/trees/pine_bark.jpg")
+const BARK_NORMAL := preload("res://assets/trees/pine_bark_normal.png")
 const NEEDLES := preload("res://assets/trees/pine_needles.png")
 const CHUNK_SIZE := 96.0
 
@@ -57,15 +58,19 @@ static func _prepare_meshes() -> void:
 	bark.uv1_triplanar = true
 	bark.uv1_scale = Vector3.ONE * 1.9
 	bark.roughness = 0.94
+	bark.normal_enabled = true
+	bark.normal_texture = BARK_NORMAL
+	bark.normal_scale = 0.55
 	bark.vertex_color_use_as_albedo = true
 	bark.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	var needles := StandardMaterial3D.new()
 	needles.albedo_texture = NEEDLES
-	needles.albedo_color = Color("#c2d8ac")
+	needles.albedo_color = Color("#e6ebd7")
 	needles.roughness = 0.96
+	needles.metallic_specular = 0.0
 	needles.vertex_color_use_as_albedo = true
 	needles.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	needles.alpha_scissor_threshold = 0.33
+	needles.alpha_scissor_threshold = 0.31
 	needles.cull_mode = BaseMaterial3D.CULL_DISABLED
 	needles.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	for scene: PackedScene in PINES:
@@ -106,7 +111,7 @@ static func _add_batch(parent: Node3D, mesh: Mesh, spots: Array[Transform3D], fa
 	batch.use_colors = true
 	batch.instance_count = spots.size()
 	for i in spots.size():
-		var color := Color("#b1c5a8").lerp(Color.WHITE, fposmod(spots[i].origin.x * 0.631 + spots[i].origin.z * 0.273, 1.0))
+		var color := Color("#c1c5b7").lerp(Color.WHITE, fposmod(spots[i].origin.x * 0.631 + spots[i].origin.z * 0.273, 1.0))
 		batch.set_instance_transform(i, spots[i])
 		batch.set_instance_color(i, color)
 	var visual := MultiMeshInstance3D.new()
