@@ -56,6 +56,10 @@ var look_modifier: SkeletonModifier3D
 var reach: PlayerReach
 var view_reach: PlayerReach
 var view_arms: Skeleton3D
+var view_arms_rest: Transform3D
+var stride_phase := 0.0
+var stride_weight := 0.0
+var arm_lean := 0.0
 var remote_holding := false
 var walking_backwards := false
 var remote_look := Vector2.ZERO
@@ -107,6 +111,7 @@ func _ready() -> void:
 		_build_camera()
 		if reach:
 			view_arms = reach.build_view_arms(model_meshes, camera, body_pivot)
+			view_arms_rest = view_arms.transform
 			view_reach = PlayerReach.new()
 			view_arms.add_child(view_reach)
 		_build_grab_line()
@@ -141,6 +146,7 @@ func _process(delta: float) -> void:
 		reach.update_pose(aim, grabbing if is_multiplayer_authority() else remote_holding, delta)
 	if view_reach:
 		view_arms.visible = grabbing and first_person
+		_update_view_arm_motion(delta)
 		view_reach.update_pose(camera.global_basis, view_arms.visible, delta)
 	if is_multiplayer_authority():
 		_update_grab_visuals()
@@ -151,6 +157,26 @@ func _process(delta: float) -> void:
 		look_modifier.facing = body_basis
 		look_modifier.yaw = angle_difference(body_basis.get_euler().y, look.x)
 		look_modifier.pitch = look.y
+
+
+func _update_view_arm_motion(delta: float) -> void:
+	var world_velocity := get_real_velocity()
+	var movement := camera.global_basis.inverse() * world_velocity
+	var grounded := is_on_floor() and not vclip
+	var speed := Vector2(world_velocity.x, world_velocity.z).length() if grounded else 0.0
+	var blend := 1.0 - exp(-12.0 * delta)
+	stride_weight = lerpf(stride_weight, minf(speed / RUN_SPEED, 1.0), blend)
+	arm_lean = lerpf(arm_lean, clampf(movement.x / RUN_SPEED, -1.0, 1.0) if grounded else 0.0, blend)
+	stride_phase = fposmod(stride_phase + speed * 2.2 * delta, TAU)
+
+	var lateral := sin(stride_phase) * stride_weight
+	var step := cos(stride_phase * 2.0) * stride_weight
+	view_arms.position = view_arms_rest.origin + Vector3(
+		lateral * 0.026 - arm_lean * 0.028,
+		step * 0.023,
+		step * 0.014
+	)
+	view_arms.basis = Basis(Vector3.BACK, lateral * 0.022 - arm_lean * 0.035) * view_arms_rest.basis
 
 
 func _physics_process(delta: float) -> void:
