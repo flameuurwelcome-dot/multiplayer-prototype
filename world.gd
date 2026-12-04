@@ -83,7 +83,7 @@ void fragment() {
 """
 
 var _noise := FastNoiseLite.new()
-var _ridges := FastNoiseLite.new()
+var _peaks := FastNoiseLite.new()
 var _ravines := FastNoiseLite.new()
 var _terrain: Node3D
 var _ground_data: Object
@@ -94,15 +94,15 @@ func _init() -> void:
 	_noise.seed = SEED
 	_noise.frequency = 0.012
 	_noise.fractal_octaves = 3
-	_ridges.seed = SEED + 1
-	_ridges.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_ridges.frequency = 0.006
-	_ridges.fractal_type = FastNoiseLite.FRACTAL_RIDGED
-	_ridges.fractal_octaves = 4
+	_peaks.seed = SEED + 1
+	_peaks.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_peaks.frequency = 0.004
+	_peaks.fractal_octaves = 3
+	_peaks.fractal_gain = 0.32
 	_ravines.seed = SEED + 27
 	_ravines.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_ravines.frequency = 0.027
-	_ravines.fractal_octaves = 3
+	_ravines.frequency = 0.015
+	_ravines.fractal_octaves = 2
 
 
 func _ready() -> void:
@@ -154,20 +154,19 @@ func _bake_height(x: float, z: float) -> float:
 		flat = maxf(flat, 1.0 - smoothstep(3.0, 15.0, distance))
 	var height := hills * (1.0 - flat)
 
-	# Mountains: a rounded square ring around the map, rough and ridged.
+	# Broad peaks set the skyline, with shallower cuts above the shoulders.
 	var edge := pow(pow(absf(x), 4.0) + pow(absf(z), 4.0), 0.25)
 	var mountain := smoothstep(MOUNTAIN_START, MOUNTAIN_FULL, edge)
 	var foothill := smoothstep(145.0, 320.0, edge)
 	height += foothill * (7.0 + _noise.get_noise_2d(x * 0.43 - 89.0, z * 0.43) * 18.0) * (1.0 - flat)
 	if mountain > 0.0:
-		var warp_x := _noise.get_noise_2d(x * 0.67 + 193.0, z * 0.67) * 46.0
-		var warp_z := _noise.get_noise_2d(x * 0.67, z * 0.67 - 161.0) * 46.0
-		var crest := _ridges.get_noise_2d(x + warp_x, z + warp_z) * 0.5 + 0.5
-		var mass := _noise.get_noise_2d(x * 0.29 + 61.0, z * 0.29 + 393.0) * 24.0
-		var peaks := 37.0 + pow(crest, 1.45) * 110.0 + mass
-		var ravine := absf(_ravines.get_noise_2d(x + warp_x * 0.7, z + warp_z * 0.7))
-		var channels := 1.0 - smoothstep(0.035, 0.27, ravine)
-		height += mountain * mountain * (peaks - channels * 10.0)
+		var warped := point + 34.0 * Vector2(_noise.get_noise_2d(x * 0.29 + 193.0, z * 0.29),
+			_noise.get_noise_2d(x * 0.29, z * 0.29 - 161.0))
+		var crest := smoothstep(-0.76, 0.76, _peaks.get_noise_2dv(warped))
+		var rear_slope := 1.0 - 0.47 * smoothstep(413.0, 578.0, edge)
+		var ravine := absf(_ravines.get_noise_2dv(warped))
+		var channels := (1.0 - smoothstep(0.05, 0.34, ravine)) * lerpf(21.0, 5.0, mountain)
+		height += mountain * mountain * ((63.0 + crest * 100.0) * rear_slope - channels)
 
 	# Sink the ground a little under the grid slab, so the slab sits flush.
 	if grid_distance <= 0.0:
