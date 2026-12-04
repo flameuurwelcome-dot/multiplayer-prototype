@@ -17,9 +17,10 @@ const PlayerReach := preload("res://player_reach.gd")
 const PlayerGrip := preload("res://player_grip.gd")
 const GrabBeam := preload("res://grab_beam.gdshader")
 
-const RUN_SPEED := 5.5
+const WALK_SPEED := 2.2
+const JOG_CLIP_SPEED := 5.5
 const SPRINT_SPEED := 8.5 # hold Shift
-const CROUCH_SPEED := 2.2
+const CROUCH_SPEED := 1.4
 const JUMP_VELOCITY := 5.15
 const PLAYER_GRAVITY_SCALE := 1.40
 const GROUND_ACCELERATION := 14.0
@@ -68,6 +69,7 @@ var model: Node3D
 var model_meshes: Array[MeshInstance3D] = []
 var anim_player: AnimationPlayer
 var current_anim := -1
+var animation_blend_left := 0.0
 var look_modifier: SkeletonModifier3D
 var reach: PlayerReach
 var grab_pose: PlayerGrip
@@ -164,6 +166,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if anim_player and animation_blend_left > 0.0:
+		animation_blend_left = maxf(animation_blend_left - delta * absf(anim_player.speed_scale), 0.0)
 	_update_footsteps()
 	var look: Vector2
 	if is_multiplayer_authority():
@@ -256,7 +260,8 @@ func _physics_process(delta: float) -> void:
 			resizer.clear()
 		var look := Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
 		var held_prop := grab_prop if grabbing else ""
-		_receive_state.rpc(position, body_pivot.rotation.y, anim, playback, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, target_jump_tuck)
+		var active_playback := anim_player.speed_scale if anim_player else playback
+		_receive_state.rpc(position, body_pivot.rotation.y, current_anim, active_playback, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, target_jump_tuck)
 	else:
 		var t := clampf(delta * REMOTE_SMOOTHING, 0.0, 1.0)
 		position = position.lerp(target_position, t)
@@ -320,9 +325,9 @@ func _move_from_keyboard(delta: float) -> void:
 				float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
 			)
 			var lift := float(Input.is_physical_key_pressed(KEY_SPACE)) - float(Input.is_key_pressed(KEY_CTRL) and not _wants_grab_rotation())
-			var direction := cam_yaw.global_basis * Vector3(horizontal.x, lift, horizontal.y).normalized()
+			var direction := cam_yaw.global_basis.x * horizontal.x + cam_pitch.global_basis.z * horizontal.y + Vector3.UP * lift
 			var fly_speed := SPRINT_SPEED * (2.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0)
-			global_position += direction * fly_speed * delta
+			global_position += direction.normalized() * fly_speed * delta
 		_update_body_facing(Vector3.ZERO, delta)
 		return
 	if not is_on_floor():
@@ -332,7 +337,7 @@ func _move_from_keyboard(delta: float) -> void:
 	# While the pause menu is open we ignore the keyboard (but still fall, etc.).
 	var input_dir := Vector2.ZERO
 	var jump := false
-	var speed := RUN_SPEED
+	var speed := WALK_SPEED
 	var wants_crouch: bool = not settings.menu_open and not settings.spawn_menu_open and Input.is_key_pressed(KEY_CTRL) and not _wants_grab_rotation()
 	if wants_crouch:
 		_set_crouched(true)
@@ -522,25 +527,56 @@ func _locomotion_playback(anim: int) -> float:
 			return 2.8
 		Anim.FLY:
 			return 0.5
-		Anim.WALK, Anim.CROUCH_MOVE:
-			pace = CROUCH_SPEED
+		Anim.WALK:
+			pace = 1.1
+		Anim.CROUCH_MOVE:
+			pace = 0.78
 		Anim.RUN:
-			pace = RUN_SPEED
+			pace = JOG_CLIP_SPEED
 		Anim.SPRINT:
 			pace = SPRINT_SPEED
 		_:
 			return 1.0
-	return clampf(_ground_speed() / pace, 0.5, 1.5) * (-1.0 if walking_backwards else 1.0)
+	var fastest := 2.15 if anim in [Anim.WALK, Anim.CROUCH_MOVE] else 1.5
+	return clampf(_ground_speed() / pace, 0.5, fastest) * (-1.0 if walking_backwards else 1.0)
 
 
 func _play_animation(anim: int, playback := 1.0) -> void:
 	if anim_player == null or anim < 0 or anim >= ANIMATIONS.size():
 		return
 	if anim != current_anim:
+		var next_stride := FOOT_PLANTS.has(anim)
+		var current_grounded := FOOT_PLANTS.has(current_anim) or current_anim in [Anim.IDLE, Anim.CROUCH_IDLE]
+		var next_grounded := next_stride or anim in [Anim.IDLE, Anim.CROUCH_IDLE]
+		# Let the current crossfade finish before another quick ground input changes the pose.
+		if current_grounded and next_grounded and animation_blend_left > 0.0:
+			return
+		var stride_phase := -1.0
+		if FOOT_PLANTS.has(current_anim) and next_stride and anim_player.is_playing():
+			stride_phase = _matching_stride_phase(anim, playback)
 		current_anim = anim
-		var blend_time := 0.075 if anim in [Anim.TAKEOFF, Anim.AIR, Anim.LAND] else 0.16
+		var blend_time := 0.075 if anim in [Anim.TAKEOFF, Anim.AIR, Anim.LAND] else 0.11
+		animation_blend_left = blend_time if anim_player.is_playing() else 0.0
 		anim_player.play(ANIMATIONS[anim], blend_time, 1.0, playback < 0.0)
+		if stride_phase >= 0.0:
+			anim_player.seek(stride_phase * anim_player.current_animation_length)
+			footstep_anim = anim
+			footstep_phase = stride_phase
 	anim_player.speed_scale = playback
+
+
+func _matching_stride_phase(next_anim: int, next_playback: float) -> float:
+	var backwards := anim_player.get_playing_speed() < 0.0 and next_playback < 0.0
+	var previous: Vector2 = FOOT_PLANTS[current_anim][int(backwards)]
+	var next: Vector2 = FOOT_PLANTS[next_anim][int(backwards)]
+	var phase := anim_player.current_animation_position / anim_player.current_animation_length
+	var since_left := fposmod(phase - previous.x, 1.0)
+	var previous_right := fposmod(previous.y - previous.x, 1.0)
+	var next_right := fposmod(next.y - next.x, 1.0)
+	# Match progress between foot plants so the crossfade keeps the same leg leading.
+	var offset := remap(since_left, 0.0, previous_right, 0.0, next_right) if since_left <= previous_right \
+			else remap(since_left, previous_right, 1.0, next_right, 1.0)
+	return fposmod(next.x + offset, 1.0)
 
 
 # ---------------------------------------------------------------------------
