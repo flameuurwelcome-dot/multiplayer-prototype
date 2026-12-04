@@ -42,52 +42,13 @@ const GROVES := [Vector2(-208, -73), Vector2(-177, 106), Vector2(-104, -177),
 
 const TRACKS := [Vector4(-5.0, -2.0, -21.0, -14.0), Vector4(7.0, 8.0, 76.0, 17.0)]
 
-# Grey dev-style grid: thin lines every meter, thick lines every 4 m, plus a slight
-# checker every 4 m, so distances and speeds are easy to judge.
-const GRID_SHADER := """
-shader_type spatial;
-
-uniform vec3 base_a : source_color = vec3(0.34, 0.35, 0.37);
-uniform vec3 base_b : source_color = vec3(0.30, 0.31, 0.33);
-uniform vec3 line_color : source_color = vec3(0.62, 0.64, 0.66);
-uniform vec3 major_color : source_color = vec3(1.0, 0.70, 0.36);
-
-varying vec3 world_pos;
-varying vec3 local_normal;
-
-float grid_line(vec2 p, float spacing, float width) {
-	vec2 coord = p / spacing;
-	vec2 derivative = fwidth(coord);
-	vec2 g = abs(fract(coord - 0.5) - 0.5) / derivative;
-	float line = min(g.x, g.y);
-	return 1.0 - clamp(line - width, 0.0, 1.0);
-}
-
-void vertex() {
-	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	local_normal = abs(NORMAL);
-}
-
-void fragment() {
-	// Pick the two world axes that lie flat on this face, so walls get a grid too.
-	vec2 p = world_pos.xz;
-	if (local_normal.x > local_normal.y && local_normal.x > local_normal.z) { p = world_pos.zy; }
-	else if (local_normal.z > local_normal.y) { p = world_pos.xy; }
-	vec2 cell = floor(p / 4.0);
-	vec3 color = mix(base_a, base_b, mod(cell.x + cell.y, 2.0));
-	color = mix(color, line_color, grid_line(p, 1.0, 0.3) * 0.35);
-	color = mix(color, major_color, grid_line(p, 16.0, 0.9) * 0.8);
-	ALBEDO = color;
-	ROUGHNESS = 0.8;
-}
-"""
+const GRID_MATERIAL := preload("res://assets/range/grid/test_pad.tres")
 
 var _noise := FastNoiseLite.new()
 var _peaks := FastNoiseLite.new()
 var _ravines := FastNoiseLite.new()
 var _terrain: Node3D
 var _ground_data: Object
-var _grid_material: ShaderMaterial
 
 
 func _init() -> void:
@@ -258,11 +219,6 @@ func _build_boundary() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_test_grid() -> void:
-	var shader := Shader.new()
-	shader.code = GRID_SHADER
-	_grid_material = ShaderMaterial.new()
-	_grid_material.shader = shader
-
 	var center := Vector3(GRID_CENTER.x, 0.0, GRID_CENTER.y)
 	var size := GRID_HALF_SIZE * 2.0
 	_add_block("TestGrid", Vector3(size, 2.0, size), Transform3D(Basis(), center + Vector3(0.0, GRID_SLAB_TOP - 1.0, 0.0)))
@@ -339,7 +295,7 @@ func _build_test_bowl() -> void:
 	body.add_child(collision)
 	var visual := MeshInstance3D.new()
 	visual.mesh = bowl_mesh
-	visual.material_override = _grid_material
+	visual.material_override = GRID_MATERIAL
 	body.add_child(visual)
 	_add_sign("TEST BOWL", Vector3(223.0, 2.85, -19.0), 170)
 
@@ -358,7 +314,7 @@ func _add_block(block_name: String, size: Vector3, where: Transform3D) -> void:
 	mesh.size = size
 	var visual := MeshInstance3D.new()
 	visual.mesh = mesh
-	visual.material_override = _grid_material
+	visual.material_override = GRID_MATERIAL
 	body.add_child(visual)
 
 

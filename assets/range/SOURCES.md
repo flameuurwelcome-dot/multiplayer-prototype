@@ -12,3 +12,5 @@ The terrain surfaces use CC0 scans from Poly Haven and ambientCG. The normal map
 Toni Macaroni’s [Godot forest demo](https://www.reddit.com/r/godot/comments/1mgobda/a_midsized_forest_made_in_godot/) describes using terrain masks to place grass on the GPU. The Range uses that approach with original blade geometry. The Terrain3D particle example provided the terrain-array lookup and grid placement reference.
 
 The blade material uses a straightened section of Poly Haven's CC0 [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) scan for its surface grain.
+
+The test pad combines Poly Haven CC0 [Damaged Concrete Floor](https://polyhaven.com/a/damaged_concrete_floor) and [Concrete Floor Worn 02](https://polyhaven.com/a/concrete_floor_worn_02) scans. The worn metre grid, wider 16 m markings, and expansion joints are baked into the 16 m material tile. The surface texture packs roughness in the normal map alpha channel.
