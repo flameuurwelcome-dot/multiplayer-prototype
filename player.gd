@@ -54,12 +54,7 @@ var anim_player: AnimationPlayer
 var current_anim := -1
 var look_modifier: SkeletonModifier3D
 var reach: PlayerReach
-var view_reach: PlayerReach
 var view_arms: Skeleton3D
-var view_arms_rest: Transform3D
-var stride_phase := 0.0
-var stride_weight := 0.0
-var arm_lean := 0.0
 var remote_holding := false
 var walking_backwards := false
 var remote_look := Vector2.ZERO
@@ -110,10 +105,8 @@ func _ready() -> void:
 	if is_multiplayer_authority():
 		_build_camera()
 		if reach:
-			view_arms = reach.build_view_arms(model_meshes, camera, body_pivot)
-			view_arms_rest = view_arms.transform
-			view_reach = PlayerReach.new()
-			view_arms.add_child(view_reach)
+			view_arms = reach.build_view_arms(model_meshes, camera)
+			reach.modification_processed.connect(_on_reach_pose)
 		_build_grab_line()
 		props.prop_frozen.connect(_on_prop_frozen)
 		grab_outline = GrabOutline.new()
@@ -144,12 +137,8 @@ func _process(delta: float) -> void:
 	if reach:
 		var aim := Basis.from_euler(Vector3(look.y, look.x, 0.0))
 		reach.update_pose(aim, grabbing if is_multiplayer_authority() else remote_holding, delta)
-	if view_reach:
+	if view_arms:
 		view_arms.visible = grabbing and first_person
-		_update_view_arm_motion(delta)
-		view_reach.update_pose(camera.global_basis, view_arms.visible, delta)
-	if is_multiplayer_authority():
-		_update_grab_visuals()
 
 	name_tag.position.y = move_toward(name_tag.position.y, 1.5 if crouched else 2.2, 5.0 * delta)
 	if look_modifier:
@@ -159,24 +148,21 @@ func _process(delta: float) -> void:
 		look_modifier.pitch = look.y
 
 
-func _update_view_arm_motion(delta: float) -> void:
-	var world_velocity := get_real_velocity()
-	var movement := camera.global_basis.inverse() * world_velocity
-	var grounded := is_on_floor() and not vclip
-	var speed := Vector2(world_velocity.x, world_velocity.z).length() if grounded else 0.0
-	var blend := 1.0 - exp(-12.0 * delta)
-	stride_weight = lerpf(stride_weight, minf(speed / RUN_SPEED, 1.0), blend)
-	arm_lean = lerpf(arm_lean, clampf(movement.x / RUN_SPEED, -1.0, 1.0) if grounded else 0.0, blend)
-	stride_phase = fposmod(stride_phase + speed * 2.2 * delta, TAU)
-
-	var lateral := sin(stride_phase) * stride_weight
-	var step := cos(stride_phase * 2.0) * stride_weight
-	view_arms.position = view_arms_rest.origin + Vector3(
-		lateral * 0.026 - arm_lean * 0.028,
-		step * 0.023,
-		step * 0.014
-	)
-	view_arms.basis = Basis(Vector3.BACK, lateral * 0.022 - arm_lean * 0.035) * view_arms_rest.basis
+func _on_reach_pose() -> void:
+	if not grabbing:
+		return
+	var skeleton := reach.get_skeleton()
+	var hand_pose := skeleton.get_bone_global_pose(reach.get_end_bone(0))
+	var grip := skeleton.global_transform * (hand_pose * Vector3(0.0, 0.08, 0.0))
+	if first_person:
+		var tuck := smoothstep(0.35, 1.3, absf(cam_pitch.rotation.x))
+		var framing := Vector3(0.0, lerpf(0.38, -0.05, tuck), lerpf(-0.17, 0.10, tuck))
+		view_arms.transform = camera.global_transform.affine_inverse() * skeleton.global_transform
+		view_arms.position += framing
+		for bone in skeleton.get_bone_count():
+			view_arms.set_bone_pose(bone, skeleton.get_bone_pose(bone))
+		grip += camera.global_basis * framing
+	_update_grab_visuals(grip)
 
 
 func _physics_process(delta: float) -> void:
@@ -552,6 +538,8 @@ func _release_grab(freeze_prop := false) -> void:
 		grabbing = false
 		grab_rotating = false
 		grab_line.hide()
+		if view_arms:
+			view_arms.hide()
 		grab_outline.clear()
 		grab_body = null
 		props.end_grab(freeze_prop)
@@ -602,14 +590,13 @@ func _grab_rotation_target(snap: bool) -> Quaternion:
 	return orientation.get_rotation_quaternion()
 
 
-func _update_grab_visuals() -> void:
+func _update_grab_visuals(grip: Vector3) -> void:
 	if not grabbing or not is_instance_valid(grab_body):
 		return
 
 	var render_offset := get_global_transform_interpolated().origin - global_position
 	grab_outline.sync_camera(camera, camera.global_position + render_offset)
-	var grip := view_reach.hand if first_person else reach.hand
-	var origin := grip.to_global(Vector3(0.0, 0.08, 0.0)) + render_offset
+	var origin := grip + render_offset
 	var attachment := grab_body.get_global_transform_interpolated() * grab_local_point
 	var end := attachment - origin
 	if end.length_squared() < 0.0001:
