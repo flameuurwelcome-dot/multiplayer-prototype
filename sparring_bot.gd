@@ -5,9 +5,8 @@ signal defeated(where: Transform3D, kick: Vector3)
 const MAX_HEALTH := 70
 const SHELL := Color("#dc9e51")
 const MANNEQUIN := preload("res://assets/mannequin.glb")
-const REACH := preload("res://player_reach.gd")
-const WALK := &"Walk"
-const IDLE := &"Idle"
+const Motion := preload("res://player_motion.gd")
+const FootPlacement := preload("res://player_stride.gd")
 const ATTACK_RANGE := 1.55
 const SWING_TIME := 0.46
 
@@ -20,14 +19,13 @@ var _swing := 0.0
 var _recovery := 0.0
 var _stagger := 0.0
 var _kick := Vector3.ZERO
-var _walk_speed := 0.0
+var _travel := Vector2.ZERO
 var _goal := Transform3D.IDENTITY
 var _has_pose := false
 var _side := 1.0
 var _model: Node3D
 var _shell: StandardMaterial3D
-var _animation: AnimationPlayer
-var _reach: SkeletonModifier3D
+var _motion: Motion
 var _tag: Label3D
 
 
@@ -55,13 +53,15 @@ func _ready() -> void:
 		mesh.set_surface_override_material(0, _shell)
 		if mesh.get_surface_override_material_count() > 1:
 			mesh.set_surface_override_material(1, joints)
-	_animation = _model.find_child("AnimationPlayer", true, false)
-	for clip: StringName in [WALK, IDLE]:
-		_animation.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-	_animation.play(IDLE)
-	var skeleton := _model.find_child("Skeleton3D", true, false)
-	_reach = REACH.new()
-	skeleton.add_child(_reach)
+	var animator := _model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	_motion = Motion.new()
+	add_child(_motion)
+	_motion.setup(animator)
+	var skeleton := _model.find_child("Skeleton3D", true, false) as Skeleton3D
+	var placement := FootPlacement.new()
+	placement.motion = _motion
+	placement.body = self
+	skeleton.add_child(placement)
 
 	_tag = Label3D.new()
 	_tag.position.y = 2.04
@@ -120,17 +120,13 @@ func _physics_process(delta: float) -> void:
 	velocity.y = maxf(velocity.y - 14.0 * delta, -36.0)
 	_kick = _kick.move_toward(Vector3.ZERO, 12.0 * delta)
 	move_and_slide()
-	_walk_speed = Vector2(get_real_velocity().x, get_real_velocity().z).length()
+	var local := global_basis.inverse() * get_real_velocity()
+	_travel = Vector2(local.x, -local.z)
 
 
 func _process(delta: float) -> void:
-	var clip := WALK if _walk_speed > 0.32 else IDLE
-	if _animation.current_animation != clip:
-		_animation.play(clip, 0.16)
-	_animation.speed_scale = clampf(_walk_speed / 2.45, 0.65, 1.32) if clip == WALK else 1.0
-	var strike := sin(clampf(_swing / SWING_TIME, 0.0, 1.0) * PI)
-	_model.rotation.x = lerpf(_model.rotation.x, -0.23 * strike, 1.0 - exp(-20.0 * delta))
-	_reach.update_pose(global_basis, strike > 0.18, delta)
+	var state := Motion.State.STRIKE if _swing > 0.0 else Motion.State.GROUND
+	_motion.update(state, _travel, false, delta)
 	_shell.albedo_color = _shell.albedo_color.lerp(SHELL, 1.0 - exp(-10.0 * delta))
 
 
@@ -192,7 +188,7 @@ func _set_health(value: int) -> void:
 
 
 func capture_pose() -> Array:
-	return [global_transform, _walk_speed, _swing, health]
+	return [global_transform, _travel, _swing, health]
 
 
 func receive_pose(pose: Array) -> void:
@@ -201,7 +197,7 @@ func receive_pose(pose: Array) -> void:
 		global_transform = _goal
 		reset_physics_interpolation()
 		_has_pose = true
-	_walk_speed = pose[1]
+	_travel = pose[1]
 	_swing = pose[2]
 	if health != pose[3]:
 		_set_health(pose[3])

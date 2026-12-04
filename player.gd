@@ -14,6 +14,7 @@ var vclip_start := Vector3.ZERO
 const MannequinScene := preload("res://assets/mannequin.glb")
 const PlayerLook := preload("res://player_look.gd")
 const PlayerStride := preload("res://player_stride.gd")
+const PlayerMotion := preload("res://player_motion.gd")
 const PlayerReach := preload("res://player_reach.gd")
 const PlayerGrip := preload("res://player_grip.gd")
 const AvatarRig := preload("res://avatar_rig.gd")
@@ -21,7 +22,6 @@ const AvatarModel := preload("res://avatar_model.gd")
 const GrabBeam := preload("res://grab_beam.gdshader")
 
 const WALK_SPEED := 3.35
-const JOG_CLIP_SPEED := 5.5
 const SPRINT_SPEED := 8.5 # hold Shift
 const CROUCH_SPEED := 1.4
 const JUMP_VELOCITY := 5.15
@@ -48,20 +48,6 @@ const GRAB_MIN_DISTANCE := 1.0
 const GRAB_ROTATE_SENSITIVITY := 0.008
 const GRAB_SNAP := PI / 4.0
 
-# Animation names inside mannequin.glb (Godot drops the "_Loop" ending when importing).
-# Index numbers are what gets sent over the network.
-const ANIMATIONS := ["Idle", "Walk", "Jog_Fwd", "Sprint", "Jump", "Jump_Land", "Crouch_Idle", "Crouch_Fwd", "Fly", "Jump_Start"]
-const LOOPING_ANIMATIONS := ["Idle", "Walk", "Jog_Fwd", "Sprint", "Jump", "Crouch_Idle", "Crouch_Fwd", "Fly"]
-enum Anim { IDLE, WALK, RUN, SPRINT, AIR, LAND, CROUCH_IDLE, CROUCH_MOVE, FLY, TAKEOFF }
-
-# Left/right foot-plant phases measured on the mannequin clips, for forward and reverse playback.
-const FOOT_PLANTS := {
-	Anim.WALK: [Vector2(0.985, 0.485), Vector2(0.54, 0.03)],
-	Anim.RUN: [Vector2(0.029, 0.528), Vector2(0.178, 0.678)],
-	Anim.SPRINT: [Vector2(0.05, 0.60), Vector2(0.202, 0.732)],
-	Anim.CROUCH_MOVE: [Vector2(0.99, 0.555), Vector2(0.65, 0.125)],
-}
-
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity") * PLAYER_GRAVITY_SCALE
 var settings # shared settings object, set by main.gd before the player is added
 var props # the props manager (props.gd), set by main.gd before the player is added
@@ -73,12 +59,10 @@ var body_material: StandardMaterial3D
 var joint_material: StandardMaterial3D
 var protogen := false # the secret look (settings.protogen), shown to everyone
 var protogen_parts := {} # what Protogen.build added: {"nodes": [...], "meshes": [...]}
-var anim_player: AnimationPlayer
-var current_anim := -1
-var animation_blend_left := 0.0
-var animation_target_speed := 1.0
+var motion: PlayerMotion
+var current_anim := PlayerMotion.State.GROUND
+var motion_velocity := Vector2.ZERO
 var blast_kick := Vector3.ZERO
-var move_input_active := false
 var stride: PlayerStride
 var look_modifier: SkeletonModifier3D
 var reach: PlayerReach
@@ -87,7 +71,6 @@ var view_arms: Skeleton3D
 var avatar: AvatarRig
 var avatar_arms: Skeleton3D
 var remote_holding := false
-var walking_backwards := false
 var remote_look := Vector2.ZERO
 var target_look := Vector2.ZERO
 var name_tag: Label3D
@@ -98,7 +81,6 @@ var first_person := false
 var was_on_floor := true
 var land_timer := 0.0
 var takeoff_timer := 0.0
-var target_jump_tuck := 0.0
 var capsule_node: CollisionShape3D
 var standing_capsule: CapsuleShape3D
 var crouching_capsule: CapsuleShape3D
@@ -126,8 +108,6 @@ var jump_held := false
 var step_camera_offset := 0.0
 var footstep_skeleton: Skeleton3D
 var footstep_bones := Vector2i(-1, -1)
-var footstep_anim := -1
-var footstep_phase := 0.0
 var fall_speed := 0.0
 var inventory # tool slots and HUD (inventory.gd), only on your own player
 var driving_car := "" # the car prop we're sitting in ("" = on foot)
@@ -183,22 +163,12 @@ func _ready() -> void:
 		resizer = ResizeTool.new()
 		add_child(resizer)
 		_set_first_person(settings.camera_first_person)
-	_play_animation(Anim.IDLE)
 
 
 func _process(delta: float) -> void:
 	if health == 0:
 		return
 	_recoil = move_toward(_recoil, 0.0, delta * 9.0)
-	if anim_player:
-		if animation_blend_left > 0.0:
-			animation_blend_left = maxf(animation_blend_left - delta * absf(anim_player.speed_scale), 0.0)
-		anim_player.speed_scale = move_toward(anim_player.speed_scale, animation_target_speed, 17.0 * delta)
-	_update_footsteps()
-	if stride:
-		var grounded_pose := not is_multiplayer_authority() or is_on_floor()
-		stride.walking = current_anim == Anim.WALK and grounded_pose
-		stride.standing = current_anim in [Anim.IDLE, Anim.CROUCH_IDLE] and grounded_pose and driving_car.is_empty() and props.car_of_driver(get_multiplayer_authority()).is_empty()
 	var look: Vector2
 	if is_multiplayer_authority():
 		camera.fov = settings.fov
@@ -224,7 +194,7 @@ func _process(delta: float) -> void:
 		var holding := grabbing if is_multiplayer_authority() else remote_holding
 		var armed := not _blaster.is_empty()
 		reach.update_pose(aim, health > 0 and (holding or armed), delta, armed)
-		grab_pose.aim = aim
+		grab_pose.aim = reach.active_aim
 		grab_pose.holding_tool = armed
 		grab_pose.target = grab_body.to_global(grab_local_point) if is_instance_valid(grab_body) else Vector3.INF
 		grab_pose.influence = reach.influence
@@ -245,7 +215,9 @@ func _process(delta: float) -> void:
 		look_modifier.facing = body_basis
 		look_modifier.yaw = angle_difference(body_basis.get_euler().y, look.x)
 		look_modifier.pitch = look.y
-		look_modifier.jump_tuck = lerpf(look_modifier.jump_tuck, target_jump_tuck, 1.0 - exp(-16.0 * delta))
+	if motion:
+		motion.update(current_anim, motion_velocity, crouched, delta)
+		_update_footsteps()
 
 
 func _on_reach_pose() -> void:
@@ -291,12 +263,9 @@ func _physics_process(delta: float) -> void:
 			_drive()
 		else:
 			_move_from_keyboard(delta)
-		var anim := _choose_animation(delta)
-		target_jump_tuck = 0.0
-		if anim == Anim.TAKEOFF or anim == Anim.AIR:
-			target_jump_tuck = 0.35 + 0.65 * (1.0 - smoothstep(0.15, 4.6, absf(velocity.y)))
-		var playback := _locomotion_playback(anim)
-		_play_animation(anim, playback)
+		current_anim = _choose_animation(delta)
+		var actual := body_pivot.global_basis.inverse() * get_real_velocity()
+		motion_velocity = Vector2(actual.x, -actual.z) if current_anim == PlayerMotion.State.GROUND else Vector2.ZERO
 		_update_grab()
 		if _fire_held and _blaster == "repeater":
 			if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -310,7 +279,7 @@ func _physics_process(delta: float) -> void:
 			resizer.clear()
 		var look := Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
 		var held_prop := grab_prop if grabbing else ""
-		_receive_state.rpc(position, body_pivot.rotation.y, current_anim, animation_target_speed, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, target_jump_tuck, protogen, vclip)
+		_receive_state.rpc(position, body_pivot.rotation.y, current_anim, motion_velocity, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, motion.phase if motion else 0.0, protogen, vclip)
 	else:
 		var t := clampf(delta * REMOTE_SMOOTHING, 0.0, 1.0)
 		position = position.lerp(target_position, t)
@@ -318,8 +287,8 @@ func _physics_process(delta: float) -> void:
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _receive_state(new_position: Vector3, new_yaw: float, anim: int, playback: float, look: Vector2,
-		new_crouched: bool, held_prop: String, held_part: int, held_point: Vector3, revision: int, jump_tuck: float,
+func _receive_state(new_position: Vector3, new_yaw: float, anim: int, travel: Vector2, look: Vector2,
+		new_crouched: bool, held_prop: String, held_part: int, held_point: Vector3, revision: int, gait_phase: float,
 		new_protogen: bool, flying: bool) -> void:
 	if health == 0:
 		return
@@ -328,11 +297,9 @@ func _receive_state(new_position: Vector3, new_yaw: float, anim: int, playback: 
 	target_position = new_position
 	target_yaw = new_yaw
 	target_look = look
-	target_jump_tuck = clampf(jump_tuck, 0.0, 1.0) if is_finite(jump_tuck) else 0.0
 	if spawn_revision != revision:
 		spawn_revision = revision
-		if stride:
-			stride.reset()
+		_reset_motion()
 		position = new_position
 		body_pivot.rotation.y = new_yaw
 		reset_physics_interpolation()
@@ -345,7 +312,10 @@ func _receive_state(new_position: Vector3, new_yaw: float, anim: int, playback: 
 	grab_part = held_part
 	grab_local_point = held_point
 	_set_crouched(new_crouched)
-	_play_animation(anim, playback)
+	current_anim = clampi(anim, PlayerMotion.State.GROUND, PlayerMotion.State.SEATED)
+	motion_velocity = travel if travel.is_finite() else Vector2.ZERO
+	if motion:
+		motion.sync_phase(gait_phase)
 
 
 func respawn() -> void:
@@ -358,8 +328,7 @@ func set_player_health(next_health: int, respawned: bool) -> void:
 	body_pivot.visible = health > 0
 	name_tag.visible = health > 0 and (not is_multiplayer_authority() or not first_person)
 	if respawned:
-		if anim_player and not anim_player.is_playing():
-			anim_player.play()
+		_reset_motion()
 		if is_multiplayer_authority():
 			_respawn_at_spawn()
 		else:
@@ -374,8 +343,6 @@ func set_player_health(next_health: int, respawned: bool) -> void:
 			view_arms.hide()
 		if avatar_arms:
 			avatar_arms.hide()
-		if anim_player:
-			anim_player.pause()
 		if is_multiplayer_authority():
 			_release_grab()
 			_clear_weld_selection()
@@ -398,10 +365,8 @@ func _respawn_at_spawn() -> void:
 	land_timer = 0.0
 	takeoff_timer = 0.0
 	step_camera_offset = 0.0
-	footstep_anim = -1
 	fall_speed = 0.0
-	if stride:
-		stride.reset()
+	_reset_motion()
 	position = spawn_position
 	spawn_revision += 1
 	reset_physics_interpolation()
@@ -464,7 +429,6 @@ func _move_from_keyboard(delta: float) -> void:
 			speed = CROUCH_SPEED
 		elif Input.is_key_pressed(KEY_SHIFT):
 			speed = SPRINT_SPEED
-	move_input_active = input_dir != Vector2.ZERO
 	input_dir = input_dir.normalized()
 
 	# Make "forward" mean the way the camera is looking.
@@ -486,19 +450,8 @@ func _move_from_keyboard(delta: float) -> void:
 	velocity.x = horizontal_velocity.x
 	velocity.z = horizontal_velocity.z
 
-	# Follow momentum through reversals. For lateral travel, reversing the stride keeps
-	# the torso from whipping through 180 degrees on every A/D change.
-	if horizontal_velocity.length_squared() > 0.16:
-		var travel := horizontal_velocity.normalized()
-		var camera_alignment := travel.dot(-cam_yaw.global_basis.z)
-		var facing_alignment := travel.dot(-body_pivot.global_basis.z)
-		if absf(camera_alignment) > 0.38:
-			walking_backwards = camera_alignment < 0.0
-		elif absf(facing_alignment) > 0.35:
-			walking_backwards = facing_alignment < 0.0
-		_update_body_facing(-travel if walking_backwards else travel, delta)
-	elif not move_input_active:
-		_update_body_facing(Vector3.ZERO, delta)
+	var travel := horizontal_velocity.normalized() if horizontal_velocity.length_squared() > 0.10 else Vector3.ZERO
+	_update_body_facing(travel, delta)
 
 	if jumping:
 		velocity.y = JUMP_VELOCITY
@@ -558,146 +511,58 @@ func _has_headroom() -> bool:
 	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 
-func _update_body_facing(stride: Vector3, delta: float) -> void:
+func _update_body_facing(travel: Vector3, delta: float) -> void:
 	var facing := body_pivot.rotation.y
-	var turn := angle_difference(facing, cam_yaw.rotation.y)
-	if stride != Vector3.ZERO:
-		facing = atan2(-stride.x, -stride.z)
-	elif absf(turn) > 0.95:
-		facing += turn - signf(turn) * 0.6
-	body_pivot.rotation.y = lerp_angle(body_pivot.rotation.y, facing, 1.0 - exp(-14.0 * delta))
+	var camera_yaw := cam_yaw.rotation.y
+	if travel != Vector3.ZERO:
+		# Keep reverse and lateral movement oriented toward the camera's heading.
+		var travel_yaw := atan2(-travel.x, -travel.z)
+		var offset := angle_difference(camera_yaw, travel_yaw)
+		facing = camera_yaw + clampf(offset, -0.68, 0.68) * (1.0 - smoothstep(1.15, PI, absf(offset)))
+	else:
+		var turn := angle_difference(facing, camera_yaw)
+		if absf(turn) > 0.72:
+			facing += turn - signf(turn) * 0.48
+	body_pivot.rotation.y = lerp_angle(body_pivot.rotation.y, facing, 1.0 - exp(-11.0 * delta))
 
-
-# ---------------------------------------------------------------------------
-# Animations
-# ---------------------------------------------------------------------------
 
 func _choose_animation(delta: float) -> int:
 	if driving_car != "":
-		return Anim.CROUCH_IDLE # close enough to sitting
+		return PlayerMotion.State.SEATED
 	if vclip:
-		return Anim.FLY
+		return PlayerMotion.State.FLY
 	var on_floor := is_on_floor()
 	if on_floor and not was_on_floor:
-		land_timer = 0.19
+		land_timer = 0.20 if fall_speed > 3.2 else 0.09
 		if fall_speed > 2.0:
 			Sfx.play(self, "step", global_position, clampf(fall_speed / 13.0, 0.3, 0.6))
 	was_on_floor = on_floor
 	land_timer = maxf(land_timer - delta, 0.0)
 	takeoff_timer = maxf(takeoff_timer - delta, 0.0)
-
-	var speed := _ground_speed()
 	if not on_floor:
-		return Anim.TAKEOFF if takeoff_timer > 0.0 else Anim.AIR
+		return PlayerMotion.State.TAKEOFF if takeoff_timer > 0.0 else PlayerMotion.State.AIR
 	if land_timer > 0.0 and not crouched:
-		return Anim.LAND
-	if crouched:
-		return Anim.CROUCH_MOVE if speed >= 0.2 else Anim.CROUCH_IDLE
-	if speed < 0.2 and not (move_input_active and FOOT_PLANTS.has(current_anim)):
-		return Anim.IDLE
-	if speed < 3.5:
-		return Anim.WALK
-	if speed < 7.0 or walking_backwards:
-		return Anim.RUN
-	return Anim.SPRINT
+		return PlayerMotion.State.LAND
+	return PlayerMotion.State.GROUND
 
 
 func _update_footsteps() -> void:
-	if not footstep_skeleton or not FOOT_PLANTS.has(current_anim) or not anim_player.is_playing():
-		footstep_anim = -1
+	if not footstep_skeleton or motion.steps == 0:
 		return
-	if is_multiplayer_authority() and not is_on_floor():
-		footstep_anim = -1
-		return
-	var phase := anim_player.current_animation_position / anim_player.current_animation_length
-	var previous := footstep_phase
-	footstep_phase = phase
-	if footstep_anim != current_anim:
-		footstep_anim = current_anim
-		return
-	var backwards := anim_player.get_playing_speed() < 0.0
-	var direction := -1.0 if backwards else 1.0
-	var travelled := fposmod((phase - previous) * direction, 1.0)
-	if travelled <= 0.0 or travelled > 0.5:
-		return
-	var plants: Vector2 = FOOT_PLANTS[current_anim][int(backwards)]
 	for foot in 2:
-		var distance := fposmod((plants[foot] - previous) * direction, 1.0)
-		if distance > travelled or distance == 0.0 or footstep_bones[foot] < 0:
+		if (motion.steps & (1 << foot)) == 0 or footstep_bones[foot] < 0:
 			continue
 		var pose := footstep_skeleton.get_bone_global_pose(footstep_bones[foot])
-		var point := footstep_skeleton.to_global(pose.origin)
-		Sfx.play(self, "step", point, 0.23 if current_anim == Anim.CROUCH_MOVE else 0.40)
+		Sfx.play(self, "step", footstep_skeleton.to_global(pose.origin), 0.23 if crouched else 0.40)
 
 
-func _ground_speed() -> float:
-	var movement := get_real_velocity()
-	return Vector2(movement.x, movement.z).length()
-
-
-func _locomotion_playback(anim: int) -> float:
-	var pace: float
-	match anim:
-		Anim.TAKEOFF, Anim.LAND:
-			return 2.8
-		Anim.FLY:
-			return 0.5
-		Anim.WALK:
-			pace = 1.1
-		Anim.CROUCH_MOVE:
-			pace = 0.78
-		Anim.RUN:
-			pace = JOG_CLIP_SPEED
-		Anim.SPRINT:
-			pace = SPRINT_SPEED
-		_:
-			return 1.0
-	var fastest := 2.15 if anim in [Anim.WALK, Anim.CROUCH_MOVE] else 1.5
-	return clampf(_ground_speed() / pace, 0.12, fastest) * (-1.0 if walking_backwards else 1.0)
-
-
-func _play_animation(anim: int, playback := 1.0) -> void:
-	if anim_player == null or anim < 0 or anim >= ANIMATIONS.size():
-		return
-	if anim != current_anim:
-		var next_stride := FOOT_PLANTS.has(anim)
-		var current_grounded := FOOT_PLANTS.has(current_anim) or current_anim in [Anim.IDLE, Anim.CROUCH_IDLE]
-		var next_grounded := next_stride or anim in [Anim.IDLE, Anim.CROUCH_IDLE]
-		# Let the current crossfade finish before another quick ground input changes the pose.
-		if current_grounded and next_grounded and animation_blend_left > 0.0:
-			animation_target_speed = _locomotion_playback(current_anim) if is_multiplayer_authority() else animation_target_speed
-			return
-		var stride_phase := -1.0
-		if FOOT_PLANTS.has(current_anim) and next_stride and anim_player.is_playing():
-			stride_phase = _matching_stride_phase(anim, playback)
-		current_anim = anim
-		var blend_time := 0.075 if anim in [Anim.TAKEOFF, Anim.AIR, Anim.LAND] else 0.14
-		if stride_phase >= 0.0:
-			# AnimationPlayer advances its fade in clip time, so fast walks need a longer fade.
-			blend_time *= maxf(0.8, absf(anim_player.speed_scale))
-		animation_blend_left = blend_time if anim_player.is_playing() else 0.0
-		anim_player.play(ANIMATIONS[anim], blend_time, 1.0, playback < 0.0)
-		if stride_phase >= 0.0:
-			anim_player.seek(stride_phase * anim_player.current_animation_length)
-			footstep_anim = anim
-			footstep_phase = stride_phase
-	if not FOOT_PLANTS.has(anim):
-		anim_player.speed_scale = playback
-	animation_target_speed = playback
-
-
-func _matching_stride_phase(next_anim: int, next_playback: float) -> float:
-	var backwards := anim_player.get_playing_speed() < 0.0 and next_playback < 0.0
-	var previous: Vector2 = FOOT_PLANTS[current_anim][int(backwards)]
-	var next: Vector2 = FOOT_PLANTS[next_anim][int(backwards)]
-	var phase := anim_player.current_animation_position / anim_player.current_animation_length
-	var since_left := fposmod(phase - previous.x, 1.0)
-	var previous_right := fposmod(previous.y - previous.x, 1.0)
-	var next_right := fposmod(next.y - next.x, 1.0)
-	# Match progress between foot plants so the crossfade keeps the same leg leading.
-	var offset := remap(since_left, 0.0, previous_right, 0.0, next_right) if since_left <= previous_right \
-			else remap(since_left, previous_right, 1.0, next_right, 1.0)
-	return fposmod(next.x + offset, 1.0)
+func _reset_motion() -> void:
+	current_anim = PlayerMotion.State.GROUND
+	motion_velocity = Vector2.ZERO
+	if motion:
+		motion.reset()
+	if stride:
+		stride.reset()
 
 
 # ---------------------------------------------------------------------------
@@ -1390,18 +1255,18 @@ func _build_body() -> void:
 		if mesh.get_surface_override_material_count() > 1:
 			mesh.set_surface_override_material(1, joint_material) # joints
 
-	anim_player = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
-	if anim_player:
-		for anim_name in ANIMATIONS:
-			if anim_player.has_animation(anim_name) and LOOPING_ANIMATIONS.has(anim_name):
-				anim_player.get_animation(anim_name).loop_mode = Animation.LOOP_LINEAR
-
+	var animator := model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	var skeleton := model.find_child("Skeleton3D", true, false) as Skeleton3D
+	if animator:
+		motion = PlayerMotion.new()
+		add_child(motion)
+		motion.setup(animator)
+
 	if skeleton:
 		footstep_skeleton = skeleton
 		footstep_bones = Vector2i(skeleton.find_bone("DEF-toe.L"), skeleton.find_bone("DEF-toe.R"))
 		stride = PlayerStride.new()
-		stride.animation = anim_player
+		stride.motion = motion
 		stride.body = self
 		skeleton.add_child(stride)
 		look_modifier = PlayerLook.new()

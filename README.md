@@ -56,6 +56,13 @@ converted to glTF materials.
 the previewed model. The selected model persists across matches and other players
 receive its GLB automatically.
 
+## Character animation
+
+Walking, jogging, and crouch movement blend between directional motion-capture
+clips on a shared step cycle. The movement controller drives that cycle by
+distance traveled. Foot placement adapts planted feet to steps and slopes.
+Animation sources and licenses are recorded in [the motion credits](assets/player_motion_credits.txt).
+
 ## Settings
 In the pause menu (or Settings on the main menu): camera mode, mouse sensitivity, invert Y, field of view,
 fullscreen, VSync, max FPS and an FPS counter. They're saved automatically and remembered next time.

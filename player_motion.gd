@@ -1,0 +1,169 @@
+extends Node
+
+const CLIPS := preload("res://assets/player_motion.res")
+enum State { GROUND, TAKEOFF, AIR, LAND, FLY, SEATED, STRIKE }
+const STATES := [&"ground", &"takeoff", &"air", &"land", &"fly", &"seated", &"strike"]
+const DIRECTIONS := ["forward", "right", "back", "left"]
+const POINTS := [Vector2.DOWN, Vector2.RIGHT, Vector2.UP, Vector2.LEFT]
+
+var phase := 0.0
+var moving := 0.0
+var contacts := Vector2.ZERO
+var planted := Vector2i.ZERO
+var stride_offset := Vector2.ZERO
+var direction := Vector2.DOWN
+var grounded := false
+var steps := 0
+
+var _tree: AnimationTree
+var _graph: AnimationNodeBlendTree
+var _profiles := {}
+var _state := -1
+var _velocity := Vector2.ZERO
+var _crouch := 0.0
+var _remote_phase := -1.0
+
+
+func setup(player: AnimationPlayer) -> void:
+	_profiles = CLIPS.get_meta("profiles")
+	player.stop()
+	player.add_animation_library(&"motion", CLIPS)
+	_graph = AnimationNodeBlendTree.new()
+	_directional("walk")
+	_directional("jog")
+	_directional("crouch")
+	_clip("sprint")
+	_blend("speed", "walk", "jog")
+	_blend("max_speed", "speed", "sprint")
+	_graph.add_node(&"stride", AnimationNodeTimeSeek.new())
+	_graph.connect_node(&"stride", 0, &"max_speed")
+	_graph.add_node(&"crouch_stride", AnimationNodeTimeSeek.new())
+	_graph.connect_node(&"crouch_stride", 0, &"crouch")
+
+	_clip("idle")
+	_clip("crouch_idle")
+	_blend("standing", "idle", "stride")
+	_blend("crouched", "crouch_idle", "crouch_stride")
+	_blend("ground", "standing", "crouched")
+
+	var transition := AnimationNodeTransition.new()
+	transition.input_count = STATES.size()
+	transition.xfade_time = 0.13
+	for i in STATES.size():
+		transition.set("input_%d/name" % i, STATES[i])
+		transition.set_input_reset(i, i != State.GROUND)
+		if i != State.GROUND:
+			_clip(STATES[i])
+	_graph.add_node(&"state", transition)
+	for i in STATES.size():
+		_graph.connect_node(&"state", i, STATES[i])
+	_graph.connect_node(&"output", 0, &"state")
+
+	_tree = AnimationTree.new()
+	_tree.tree_root = _graph
+	_tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	add_child(_tree)
+	_tree.anim_player = _tree.get_path_to(player)
+	_tree.active = true
+	update(State.GROUND, Vector2.ZERO, false, 0.0)
+
+
+func _directional(gait: StringName) -> void:
+	var space := AnimationNodeBlendSpace2D.new()
+	space.set_use_sync(true)
+	for i in DIRECTIONS.size():
+		var animation := AnimationNodeAnimation.new()
+		animation.animation = "motion/%s_%s" % [gait, DIRECTIONS[i]]
+		space.add_blend_point(animation, POINTS[i], -1, DIRECTIONS[i])
+	_graph.add_node(gait, space)
+
+
+func _clip(name: StringName) -> void:
+	var animation := AnimationNodeAnimation.new()
+	animation.animation = "motion/" + String(name)
+	_graph.add_node(name, animation)
+
+
+func _blend(name: StringName, a: StringName, b: StringName) -> void:
+	var blend := AnimationNodeBlend2.new()
+	blend.set_use_sync(true)
+	_graph.add_node(name, blend)
+	_graph.connect_node(name, 0, a)
+	_graph.connect_node(name, 1, b)
+
+
+func sync_phase(value: float) -> void:
+	if is_finite(value):
+		_remote_phase = fposmod(value, 1.0)
+
+
+func reset() -> void:
+	phase = 0.0
+	moving = 0.0
+	_velocity = Vector2.ZERO
+	stride_offset = Vector2.ZERO
+	_remote_phase = -1.0
+	_state = -1
+	steps = 0
+
+
+func update(state: int, travel: Vector2, low: bool, delta: float) -> void:
+	if not _tree:
+		return
+	var previous := phase
+	_velocity = _velocity.lerp(travel, 1.0 - exp(-18.0 * delta))
+	var speed := _velocity.length()
+	_crouch = move_toward(_crouch, float(low), delta * 6.5)
+	if speed > 0.1:
+		direction = _velocity / (absf(_velocity.x) + absf(_velocity.y))
+	grounded = state == State.GROUND
+	moving = move_toward(moving, smoothstep(0.12, 0.95, speed), delta * 9.0) if grounded else 0.0
+	var jog := smoothstep(1.15, 3.2, speed)
+	var sprint := smoothstep(4.3, 7.7, speed) * smoothstep(0.26, 0.79, direction.y)
+	var gait := _profile("walk").lerp(_profile("jog"), jog)
+	var fast: Dictionary = _profiles["sprint"]
+	gait = gait.lerp(Vector3(fast.distance, fast.stance[0], fast.stance[1]), sprint)
+	gait = gait.lerp(_profile("crouch"), _crouch)
+	var cadence := minf(speed / gait.x, lerpf(2.6, 2.1, _crouch))
+	if grounded and moving > 0.02:
+		phase = fposmod(phase + delta * cadence, 1.0)
+	var advance := fposmod(phase - previous, 1.0)
+	if _remote_phase >= 0.0:
+		phase = fposmod(phase + wrapf(_remote_phase - phase, -0.5, 0.5) * (1.0 - exp(-9.0 * delta)), 1.0)
+		_remote_phase = -1.0
+	steps = 0
+	var extra_stride := maxf(0.0, speed / maxf(cadence, 0.01) - gait.x)
+	for foot in 2:
+		var since := fposmod(phase - float(foot) * 0.5, 1.0)
+		var stance: float = gait[foot + 1]
+		planted[foot] = int(grounded and since < stance)
+		var support := smoothstep(0.0, 0.055, since) * (1.0 - smoothstep(stance - 0.11, stance, since))
+		contacts[foot] = lerpf(1.0, support, moving) if grounded else 0.0
+		var reach := 0.5 - since / stance if since < stance else smoothstep(stance, 1.0, since) - 0.5
+		stride_offset[foot] = clampf(reach * extra_stride * stance, -0.17, 0.17) * moving
+		var hit := fposmod(float(foot) * 0.5 - previous, 1.0)
+		if grounded and moving > 0.6 and hit > 0.0 and hit <= advance:
+			steps |= 1 << foot
+
+	_tree.set("parameters/walk/blend_position", direction)
+	_tree.set("parameters/jog/blend_position", direction)
+	_tree.set("parameters/crouch/blend_position", direction)
+	_tree.set("parameters/speed/blend_amount", jog)
+	_tree.set("parameters/max_speed/blend_amount", sprint)
+	_tree.set("parameters/stride/seek_request", phase)
+	_tree.set("parameters/crouch_stride/seek_request", phase)
+	_tree.set("parameters/standing/blend_amount", moving)
+	_tree.set("parameters/crouched/blend_amount", moving)
+	_tree.set("parameters/ground/blend_amount", _crouch)
+	if state != _state:
+		_state = state
+		_tree.set("parameters/state/transition_request", STATES[state])
+	_tree.advance(delta)
+
+
+func _profile(gait: String) -> Vector3:
+	var x: Dictionary = _profiles[gait + ("_right" if direction.x > 0.0 else "_left")]
+	var y: Dictionary = _profiles[gait + ("_forward" if direction.y > 0.0 else "_back")]
+	var horizontal := Vector3(x.distance, x.stance[0], x.stance[1])
+	var vertical := Vector3(y.distance, y.stance[0], y.stance[1])
+	return vertical.lerp(horizontal, absf(direction.x))

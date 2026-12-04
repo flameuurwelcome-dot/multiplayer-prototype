@@ -18,7 +18,7 @@ GAME_EXTENSIONS = (".gd", ".uid", ".tscn", ".tres", ".gdshader", ".import", ".tx
 SKIP_DIRS = {"dist", "tools", ".git", "addons_disabled"}
 SKIP_FILES = {"project.godot", "export_presets.cfg", "README.md"}
 SKIP_EXTENSIONS = (".md5",)
-EXTRA_FILES = {"assets/importer/convert_source.py"}
+EXTRA_FILES = {"assets/importer/convert_source.py", "assets/player_motion.res"}
 
 
 def game_files():

@@ -615,8 +615,9 @@ func _build_lobby_preview() -> void:
 		mannequin.position = Vector3(side * 3.7, SPAWN_BOX_SIZE.y, 0.1) # either side of the menu card
 		mannequin.rotation.y = -side * 0.35
 		var animation := mannequin.find_child("AnimationPlayer", true, false) as AnimationPlayer
-		if animation and animation.has_animation(PlayerScript.ANIMATIONS[0]):
-			animation.play(PlayerScript.ANIMATIONS[0])
+		if animation:
+			animation.add_animation_library(&"motion", preload("res://assets/player_motion.res"))
+			animation.play(&"motion/idle")
 
 	lobby_camera = Camera3D.new()
 	lobby_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -1088,9 +1089,7 @@ func _run_props_test() -> void:
 		print("PROPS TEST final ", prop.name, " ", prop.get_meta("kind"), " first part at (%.2f, %.2f, %.2f)" % [b.global_position.x, b.global_position.y, b.global_position.z])
 	var me = players_root.get_node_or_null("1")
 	if me:
-		print("PROPS TEST player animation: ", me.anim_player.current_animation if me.anim_player else "NO ANIMATION PLAYER")
-		if me.anim_player:
-			print("PROPS TEST animations available: ", me.anim_player.get_animation_list(), " libraries: ", me.anim_player.get_animation_library_list())
+		print("PROPS TEST player animation state: ", me.current_anim)
 	get_tree().quit()
 
 
@@ -1505,7 +1504,7 @@ func _run_client_test() -> void:
 		print("CLIENT TEST copy of ", prop.name, " first part at (%.2f, %.2f, %.2f)" % [b.global_position.x, b.global_position.y, b.global_position.z])
 	var host_player = players_root.get_node_or_null("1")
 	if host_player:
-		print("CLIENT TEST host player animation as seen here: ", host_player.anim_player.current_animation)
+		print("CLIENT TEST host player animation state: ", host_player.current_anim)
 		print("CLIENT TEST host is a protogen here: %s (%d parts)" % [host_player.protogen, host_player.protogen_parts.get("meshes", []).size()])
 
 	# Tools from the guest's side: launching, freezing (Gravity Gun right click) and removing.
