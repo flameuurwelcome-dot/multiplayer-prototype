@@ -26,6 +26,8 @@ On Linux, run `./tools/open-godot.sh` from the repository to open it in the edit
 ## Controls
 WASD moves, Space jumps, and clicking captures the mouse. Q opens the spawn menu. Z undoes your most recent prop. V toggles VClip flight, with Space to ascend, Ctrl to descend, and Shift to fly twice as fast. Hold Ctrl to crouch. While grabbing a prop, hold R and move the mouse to rotate it. Add Ctrl to snap to 45° steps. Right-click to freeze a held prop in place, and grab it again to unfreeze it. F5 switches camera view. Open **Esc > Match Info** for all controls, or choose **Respawn** from the pause menu to return to spawn.
 
+Pick up a **Cube Resizer** with E, equip it with **5**, and drag a highlighted face edge on a **Resize Cube** with the left mouse button. Drag up or down when facing a side head-on. The opposite face stays in place. Cube and tool pickups are available in Q.
+
 ## Settings
 In the pause menu (or Settings on the main menu): camera mode, mouse sensitivity, invert Y, field of view,
 fullscreen, VSync, max FPS and an FPS counter. They're saved automatically and remembered next time.

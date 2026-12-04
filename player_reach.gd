@@ -38,10 +38,11 @@ func update_pose(aim: Basis, holding: bool, delta: float) -> void:
 		return
 
 	var skeleton := get_skeleton()
+	var level_aim := 1.0 - smoothstep(0.35, 0.92, absf(aim.z.y))
 	for i in setting_count:
 		var side := 1.0 if i == 0 else -1.0
 		var shoulder := skeleton.to_global(skeleton.get_bone_global_pose(get_root_bone(i)).origin)
-		var hand_offset := Vector3(side * 0.03, -0.10 if i == 0 else -0.16, -0.49 if i == 0 else -0.40)
+		var hand_offset := Vector3(side * (0.03 + 0.07 * level_aim), -0.10 if i == 0 else -0.16 - 0.05 * level_aim, -0.49 if i == 0 else -0.40)
 		_aim_targets[i * 2].global_position = shoulder + aim * hand_offset
 		_aim_targets[i * 2 + 1].global_position = shoulder + aim * Vector3(side * 0.40, -0.55, -0.12)
 
