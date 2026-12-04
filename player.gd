@@ -20,9 +20,10 @@ const GrabBeam := preload("res://grab_beam.gdshader")
 const RUN_SPEED := 5.5
 const SPRINT_SPEED := 8.5 # hold Shift
 const CROUCH_SPEED := 2.2
-const JUMP_VELOCITY := 5.0
-const GROUND_ACCELERATION := 13.0
-const GROUND_FRICTION := 7.0
+const JUMP_VELOCITY := 5.15
+const PLAYER_GRAVITY_SCALE := 1.40
+const GROUND_ACCELERATION := 14.0
+const GROUND_FRICTION := 8.2
 const STOP_SPEED := 2.0
 const AIR_ACCELERATION := 5.0
 const AIR_SPEED_CAP := 1.15
@@ -50,7 +51,15 @@ const ANIMATIONS := ["Idle", "Walk", "Jog_Fwd", "Sprint", "Jump", "Jump_Land", "
 const LOOPING_ANIMATIONS := ["Idle", "Walk", "Jog_Fwd", "Sprint", "Jump", "Crouch_Idle", "Crouch_Fwd", "Fly"]
 enum Anim { IDLE, WALK, RUN, SPRINT, AIR, LAND, CROUCH_IDLE, CROUCH_MOVE, FLY, TAKEOFF }
 
-var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+# Left/right foot-plant phases measured on the mannequin clips, for forward and reverse playback.
+const FOOT_PLANTS := {
+	Anim.WALK: [Vector2(0.985, 0.485), Vector2(0.54, 0.03)],
+	Anim.RUN: [Vector2(0.029, 0.528), Vector2(0.178, 0.678)],
+	Anim.SPRINT: [Vector2(0.05, 0.60), Vector2(0.202, 0.732)],
+	Anim.CROUCH_MOVE: [Vector2(0.99, 0.555), Vector2(0.65, 0.125)],
+}
+
+var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity") * PLAYER_GRAVITY_SCALE
 var settings # shared settings object, set by main.gd before the player is added
 var props # the props manager (props.gd), set by main.gd before the player is added
 
@@ -99,7 +108,11 @@ const INTERACT_RANGE := 3.5 # how close you must be to press E on something
 var weld_selection := ""
 var jump_held := false
 var step_camera_offset := 0.0
-var footstep_distance := 0.0
+var footstep_skeleton: Skeleton3D
+var footstep_bones := Vector2i(-1, -1)
+var footstep_anim := -1
+var footstep_phase := 0.0
+var fall_speed := 0.0
 var inventory # tool slots and HUD (inventory.gd), only on your own player
 var driving_car := "" # the car prop we're sitting in ("" = on foot)
 var leaving_car := "" # respawned out of this car; waiting for the host to agree
@@ -151,6 +164,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	_update_footsteps()
 	var look: Vector2
 	if is_multiplayer_authority():
 		camera.fov = settings.fov
@@ -288,7 +302,8 @@ func respawn() -> void:
 	land_timer = 0.0
 	takeoff_timer = 0.0
 	step_camera_offset = 0.0
-	footstep_distance = 0.0
+	footstep_anim = -1
+	fall_speed = 0.0
 	position = spawn_position
 	spawn_revision += 1
 	reset_physics_interpolation()
@@ -371,14 +386,8 @@ func _move_from_keyboard(delta: float) -> void:
 
 	if grounded and not jumping:
 		_step_up(horizontal_velocity * delta)
+	fall_speed = maxf(-velocity.y, 0.0)
 	move_and_slide()
-	if grounded and is_on_floor() and not jumping:
-		footstep_distance += _ground_speed() * delta
-		if footstep_distance >= (1.45 if crouched else 1.85):
-			Sfx.play(self, "step", global_position, 0.23 if crouched else 0.40)
-			footstep_distance = 0.0
-	else:
-		footstep_distance = 0.0
 
 	# Walked off the edge of the world? Put them back in the middle.
 	if position.y < -30.0:
@@ -451,8 +460,8 @@ func _choose_animation(delta: float) -> int:
 	var on_floor := is_on_floor()
 	if on_floor and not was_on_floor:
 		land_timer = 0.19
-		if is_multiplayer_authority():
-			Sfx.play(self, "step", global_position, 0.55)
+		if fall_speed > 2.0:
+			Sfx.play(self, "step", global_position, clampf(fall_speed / 13.0, 0.3, 0.6))
 	was_on_floor = on_floor
 	land_timer = maxf(land_timer - delta, 0.0)
 	takeoff_timer = maxf(takeoff_timer - delta, 0.0)
@@ -471,6 +480,34 @@ func _choose_animation(delta: float) -> int:
 	if speed < 7.0 or walking_backwards:
 		return Anim.RUN
 	return Anim.SPRINT
+
+
+func _update_footsteps() -> void:
+	if not footstep_skeleton or not FOOT_PLANTS.has(current_anim) or not anim_player.is_playing():
+		footstep_anim = -1
+		return
+	if is_multiplayer_authority() and not is_on_floor():
+		footstep_anim = -1
+		return
+	var phase := anim_player.current_animation_position / anim_player.current_animation_length
+	var previous := footstep_phase
+	footstep_phase = phase
+	if footstep_anim != current_anim:
+		footstep_anim = current_anim
+		return
+	var backwards := anim_player.get_playing_speed() < 0.0
+	var direction := -1.0 if backwards else 1.0
+	var travelled := fposmod((phase - previous) * direction, 1.0)
+	if travelled <= 0.0 or travelled > 0.5:
+		return
+	var plants: Vector2 = FOOT_PLANTS[current_anim][int(backwards)]
+	for foot in 2:
+		var distance := fposmod((plants[foot] - previous) * direction, 1.0)
+		if distance > travelled or distance == 0.0 or footstep_bones[foot] < 0:
+			continue
+		var pose := footstep_skeleton.get_bone_global_pose(footstep_bones[foot])
+		var point := footstep_skeleton.to_global(pose.origin)
+		Sfx.play(self, "step", point, 0.23 if current_anim == Anim.CROUCH_MOVE else 0.40)
 
 
 func _ground_speed() -> float:
@@ -1071,6 +1108,8 @@ func _build_body() -> void:
 
 	var skeleton := model.find_child("Skeleton3D", true, false) as Skeleton3D
 	if skeleton:
+		footstep_skeleton = skeleton
+		footstep_bones = Vector2i(skeleton.find_bone("DEF-toe.L"), skeleton.find_bone("DEF-toe.R"))
 		look_modifier = PlayerLook.new()
 		skeleton.add_child(look_modifier)
 		reach = PlayerReach.new()

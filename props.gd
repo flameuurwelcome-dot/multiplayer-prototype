@@ -12,6 +12,8 @@ const Sfx := preload("res://sfx.gd")
 const Obj := preload("res://obj_model.gd")
 const MAX_MODELS := 8
 const MODEL_CHUNK := 12 * 1024
+const MODEL_CHUNKS_PER_TICK := 4
+const MODEL_IDLE_TIMEOUT := 30000
 
 ## Physics objects you can spawn (Q menu) and grab (left mouse): crates, balls
 ## and a ragdoll dummy.
@@ -22,6 +24,7 @@ const MODEL_CHUNK := 12 * 1024
 ## the host to do it. That way both screens always agree.
 
 const KINDS := ["ragdoll", "crate", "ball", "resize_cube", "donut"]
+const PROP_GRAVITY_SCALE := 1.28
 const IMPACT_SPEED := 3.0 # sudden speed loss (m/s in one physics frame) that makes a thud
 const MAX_PROPS := 40
 const WELD_RANGE := 20.0
@@ -29,7 +32,7 @@ const SYNC_INTERVAL := 1.0 / 20.0
 const FOLLOW_SMOOTHING := 22.0 # how quickly copies glide to the host's positions
 
 # Grab feel
-const GRAB_STRENGTH := 15.0 # how hard the held point is pulled toward the crosshair
+const GRAB_STRENGTH := 17.0 # how hard the held point is pulled toward the crosshair
 const GRAB_MAX_SPEED := 32.0
 const GRAB_ROTATION_SPEED := 12.0
 const GRAB_TIMEOUT := 0.5 # stop pulling while updates are missing
@@ -37,6 +40,9 @@ const MAX_PUSH_SPEED := 40.0 # fastest the Launcher can throw something (m/s)
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
+var _outgoing_upload := PackedByteArray()
+var _outgoing_offset := 0
+var _outgoing_models := {}
 var _model_uploads := {}
 var _model_upload_times := {}
 var _model_downloads := {}
@@ -58,6 +64,7 @@ func _ready() -> void:
 			model_download.emit("upload_%d" % peer_id, upload.label, -1, upload.total)
 		_model_uploads.erase(peer_id)
 		_model_upload_times.erase(peer_id)
+		_outgoing_models.erase(peer_id)
 		if multiplayer.is_server():
 			for car in _drivers.keys():
 				if _drivers[car] == peer_id:
@@ -236,11 +243,14 @@ func request_import(data: PackedByteArray, options: Dictionary, where: Transform
 		model_import_result.emit(_import_as_host(data, options, where, 1))
 		return
 	if data.is_empty() or data.size() > Obj.MAX_BYTES:
-		model_import_result.emit("Choose an OBJ up to 256 KB.")
+		model_import_result.emit(Obj.FILE_SIZE_ERROR)
 		return
+	if not _outgoing_upload.is_empty():
+		model_import_result.emit("Another model is still uploading.")
+		return
+	_outgoing_upload = data.duplicate()
+	_outgoing_offset = 0
 	_begin_model_upload.rpc_id(1, data.size(), options, where)
-	for offset in range(0, data.size(), MODEL_CHUNK):
-		_upload_model_chunk.rpc_id(1, data.slice(offset, offset + MODEL_CHUNK))
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -258,7 +268,7 @@ func _begin_model_upload(total: int, options: Dictionary, where: Transform3D) ->
 		_model_import_reply.rpc_id(peer_id, error)
 		return
 	var label := Obj.file_label(options.label)
-	_model_uploads[peer_id] = {"total": total, "options": options, "where": where, "data": PackedByteArray(), "label": label, "expires": now + 10000}
+	_model_uploads[peer_id] = {"total": total, "options": options, "where": where, "data": PackedByteArray(), "label": label, "expires": now + MODEL_IDLE_TIMEOUT}
 	model_download.emit("upload_%d" % peer_id, label, 0, total)
 
 
@@ -278,6 +288,7 @@ func _upload_model_chunk(chunk: PackedByteArray) -> void:
 		_model_import_reply.rpc_id(peer_id, "Invalid model transfer.")
 		return
 	upload.data = data
+	upload.expires = Time.get_ticks_msec() + MODEL_IDLE_TIMEOUT
 	if data.size() < upload.total:
 		model_download.emit(id, upload.label, data.size(), upload.total)
 		return
@@ -289,6 +300,7 @@ func _upload_model_chunk(chunk: PackedByteArray) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _model_import_reply(error: String) -> void:
+	_outgoing_upload = PackedByteArray()
 	model_import_result.emit(error)
 
 
@@ -301,7 +313,7 @@ func _append_model_chunk(data: PackedByteArray, chunk: PackedByteArray, total: i
 
 func _import_error(total: int, options: Dictionary, where: Transform3D, peer_id: int) -> String:
 	if total <= 0 or total > Obj.MAX_BYTES:
-		return "Choose an OBJ up to 256 KB."
+		return Obj.FILE_SIZE_ERROR
 	if get_child_count() >= MAX_PROPS:
 		return "The session’s prop limit is full."
 	var models := 0
@@ -354,10 +366,38 @@ func _import_as_host(data: PackedByteArray, options: Dictionary, where: Transfor
 
 
 func _send_model(peer_id: int, prop: Node3D) -> void:
-	var data: PackedByteArray = prop.get_meta("obj_data")
-	_begin_model_download.rpc_id(peer_id, prop.name, data.size(), prop.get_meta("obj_options"), _capture_prop_pose(prop))
-	for offset in range(0, data.size(), MODEL_CHUNK):
-		_download_model_chunk.rpc_id(peer_id, prop.name, data.slice(offset, offset + MODEL_CHUNK))
+	if not _outgoing_models.has(peer_id):
+		_outgoing_models[peer_id] = []
+	_outgoing_models[peer_id].append({"name": String(prop.name), "offset": 0})
+
+
+func _send_model_chunks() -> void:
+	if not multiplayer.is_server():
+		for i in MODEL_CHUNKS_PER_TICK:
+			if _outgoing_offset >= _outgoing_upload.size():
+				break
+			_upload_model_chunk.rpc_id(1, _outgoing_upload.slice(_outgoing_offset, _outgoing_offset + MODEL_CHUNK))
+			_outgoing_offset += MODEL_CHUNK
+		return
+	for peer_id in _outgoing_models.keys():
+		var queue: Array = _outgoing_models[peer_id]
+		for i in MODEL_CHUNKS_PER_TICK:
+			if queue.is_empty():
+				break
+			var job: Dictionary = queue.front()
+			var prop := get_node_or_null(job.name)
+			if not prop:
+				queue.pop_front()
+				continue
+			var data: PackedByteArray = prop.get_meta("obj_data")
+			if job.offset == 0:
+				_begin_model_download.rpc_id(peer_id, job.name, data.size(), prop.get_meta("obj_options"), _capture_prop_pose(prop))
+			_download_model_chunk.rpc_id(peer_id, job.name, data.slice(job.offset, job.offset + MODEL_CHUNK))
+			job.offset += MODEL_CHUNK
+			if job.offset >= data.size():
+				queue.pop_front()
+		if queue.is_empty():
+			_outgoing_models.erase(peer_id)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -692,18 +732,31 @@ func _create_copy(prop_name: String, kind: String, where: Transform3D, pose: Arr
 
 @rpc("authority", "call_remote", "reliable")
 func _remove_all_copies() -> void:
+	for prop_name in _model_downloads.keys():
+		_cancel_model_download(prop_name)
 	_remove_all()
 
 
 @rpc("authority", "call_remote", "reliable")
 func _remove_copy(prop_name: String) -> void:
+	_cancel_model_download(prop_name)
+	_remove_welds_for(prop_name)
 	var prop := get_node_or_null(prop_name)
 	if prop:
 		_remove(prop)
 
 
+func _cancel_model_download(prop_name: String) -> void:
+	if _model_downloads.has(prop_name):
+		var download: Dictionary = _model_downloads[prop_name]
+		_model_downloads.erase(prop_name)
+		model_download.emit(prop_name, download.options.label, -1, download.total)
+
+
 # Used when leaving a game.
 func clear_local() -> void:
+	_outgoing_upload = PackedByteArray()
+	_outgoing_models.clear()
 	_model_uploads.clear()
 	_model_upload_times.clear()
 	_model_downloads.clear()
@@ -715,6 +768,7 @@ func _remove_all() -> void:
 	for prop in get_children():
 		_remove(prop)
 	_targets.clear()
+	_welds.clear()
 
 
 func _remove(prop: Node) -> void:
@@ -862,7 +916,7 @@ func _apply_grabs(delta: float) -> void:
 		# Hold up the weight of the whole thing (a ragdoll's other parts hang off this one),
 		# so it stays at the crosshair instead of sagging.
 		var ragdoll: bool = prop.get_meta("kind") == "ragdoll"
-		var lift_per_kg := Vector3.UP * _gravity * delta
+		var lift_per_kg := Vector3.UP * _gravity * body.gravity_scale * delta
 		if ragdoll:
 			# Support the limbs directly so the head joint isn't carrying the whole weight.
 			var remaining_mass := 0.0
@@ -929,6 +983,7 @@ func _physics_process(delta: float) -> void:
 			var goal: Array = _targets[body]
 			body.global_position = body.global_position.lerp(goal[0], t)
 			body.quaternion = body.quaternion.slerp(goal[1], t)
+	_send_model_chunks()
 
 
 func _capture_prop_pose(prop: Node) -> Array:
@@ -980,9 +1035,13 @@ func _detect_impacts() -> void:
 			var before: Vector3 = body.get_meta("last_velocity", velocity)
 			body.set_meta("last_velocity", velocity)
 			var hit := (before - velocity).length()
-			if hit > IMPACT_SPEED and velocity.length() < before.length() - 0.5 and now >= int(prop.get_meta("next_sound", 0)):
-				prop.set_meta("next_sound", now + 120) # a ragdoll landing is one thud, not eleven
-				_play_sound.rpc("impact", body.global_position, clampf(hit / 12.0, 0.15, 1.0))
+			if now < int(prop.get_meta("next_sound", 0)) or hit <= IMPACT_SPEED:
+				continue
+			if velocity.length() >= before.length() - 0.5 or body.get_contact_count() == 0:
+				continue
+			var is_ball: bool = prop.get_meta("kind") == "ball"
+			prop.set_meta("next_sound", now + (120 if is_ball else 200))
+			_play_sound.rpc("ball_impact" if is_ball else "impact", body.global_position, clampf(hit / 12.0, 0.15, 1.0))
 
 
 func _sound_as_host(sound: String, prop: Node, strength: float) -> void:
@@ -1081,7 +1140,11 @@ func _make_body(prop: Node3D, part_name: String, where: Transform3D, shape: Shap
 	# The outdoor ground is a thin height map: without this, thin parts (ragdoll shins)
 	# can slip through it and get stuck underneath.
 	body.continuous_cd = true
-	if not simulate:
+	if simulate:
+		body.gravity_scale = PROP_GRAVITY_SCALE
+		body.max_contacts_reported = 1
+		body.contact_monitor = true
+	else:
 		# Guests' copies don't run physics; they just follow the host.
 		body.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 		body.freeze = true
