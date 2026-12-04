@@ -15,6 +15,9 @@ extends Node3D
 const PORT := 7777
 const MAX_CLIENTS := 1 # people who can join the host. Raise this for more players.
 const GROUND_SIZE := 200.0
+# White box in the middle of the world that players spawn on top of.
+const SPAWN_BOX_SIZE := Vector3(10.0, 2.0, 4.0)
+const SPAWN_HEIGHT := 2.5 # just above the box's top (box is 2 tall)
 
 const PlayerScript := preload("res://player.gd")
 const SettingsScript := preload("res://settings.gd")
@@ -241,7 +244,7 @@ func _spawn_player(id: int) -> void:
 	player.name = str(id) # same name on every computer, so network messages find it
 	player.set_multiplayer_authority(id) # only this person controls it
 	player.settings = settings
-	player.position = Vector3(-3.0 if id == 1 else 3.0, 1.0, 0.0)
+	player.position = Vector3(-3.0 if id == 1 else 3.0, SPAWN_HEIGHT, 0.0) # on top of the white box
 	players_root.add_child(player)
 	_update_hud()
 
@@ -295,6 +298,31 @@ func _build_world() -> void:
 	floor_material.shader = shader
 	floor_mesh.material_override = floor_material
 	ground.add_child(floor_mesh)
+
+	_build_spawn_box()
+
+
+# A white box sitting on the floor in the middle of the world. Players start on top of it.
+func _build_spawn_box() -> void:
+	var box_body := StaticBody3D.new()
+	box_body.name = "SpawnBox"
+	box_body.position = Vector3(0.0, SPAWN_BOX_SIZE.y / 2.0, 0.0) # bottom rests on the floor
+	add_child(box_body)
+
+	var shape := CollisionShape3D.new()
+	var box_shape := BoxShape3D.new()
+	box_shape.size = SPAWN_BOX_SIZE
+	shape.shape = box_shape
+	box_body.add_child(shape)
+
+	var mesh := MeshInstance3D.new()
+	var box_mesh := BoxMesh.new()
+	box_mesh.size = SPAWN_BOX_SIZE
+	mesh.mesh = box_mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.95, 0.95, 0.95) # white
+	mesh.material_override = material
+	box_body.add_child(mesh)
 
 
 # ---------------------------------------------------------------------------
