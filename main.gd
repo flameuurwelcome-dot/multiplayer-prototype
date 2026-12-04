@@ -17,6 +17,7 @@ const ENET_CLIENT_CAPACITY := 4095
 # White box in the middle of the world that players spawn on top of.
 const SPAWN_BOX_SIZE := Vector3(10.0, 2.0, 4.0)
 const SPAWN_HEIGHT := 2.5 # just above the box's top (box is 2 tall)
+const FPS_REPORT_PATH := "user://focus-performance.txt"
 
 const PlayerScript := preload("res://player.gd")
 const SettingsScript := preload("res://settings.gd")
@@ -77,6 +78,8 @@ var notifications: VBoxContainer
 var fps_label: Label
 var crosshair: Label
 var pause_menu # the Esc menu (see pause_menu.gd)
+var _fps_test_running := false
+var _fps_mouse_motion_events := 0
 
 
 func _ready() -> void:
@@ -180,6 +183,8 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if _fps_test_running and event is InputEventMouseMotion:
+		_fps_mouse_motion_events += 1
 	if not is_instance_valid(lobby_card) or not menu.visible or not lobby_content.visible:
 		lobby_dragging = false
 		return
@@ -898,7 +903,7 @@ func _run_sandbox_command(text: String) -> void:
 	var can_cheat: bool = multiplayer.is_server() and session_rules.cheats
 	match command:
 		"help":
-			sandbox_console.write("help, info, respawn")
+			sandbox_console.write("help, info, respawn, perf, perf copy")
 			if can_cheat:
 				sandbox_console.write("time <0–24>, cycle <on|off>, clear, give, spawn <prop>")
 			return
@@ -910,6 +915,23 @@ func _run_sandbox_command(text: String) -> void:
 			if player:
 				player.respawn()
 				sandbox_console.close()
+			return
+		"perf":
+			if argument == "copy":
+				var report := FileAccess.get_file_as_string(FPS_REPORT_PATH) if FileAccess.file_exists(FPS_REPORT_PATH) else ""
+				if report.is_empty():
+					sandbox_console.write("Run perf and wait for the capture to finish first.")
+				else:
+					DisplayServer.clipboard_set(report)
+					sandbox_console.write("Performance report copied.")
+			elif not argument.is_empty():
+				sandbox_console.write("Use perf to record or perf copy to copy the last report.")
+			elif _fps_test_running:
+				sandbox_console.write("A performance capture is already running.")
+			else:
+				sandbox_console.close()
+				_notify("Recording 30 seconds", "Hold still, then move the mouse, then Alt+Tab and back")
+				_capture_fps()
 			return
 	if command in ["time", "cycle", "clear", "give", "spawn"] and not can_cheat:
 		sandbox_console.write("That command requires host cheats.")
@@ -1169,34 +1191,62 @@ func _start_offline_test_game() -> void:
 	_enter_game("Testing")
 
 
-# Developer test (run with  -- --test-fps, not headless): stands in the world and prints
-# the frame rate, the slowest frame and whether the window has focus, once a second.
-# Click in and out of the window while it runs: the numbers should barely change.
 func _run_fps_test() -> void:
 	_start_offline_test_game()
 	while not pause_menu.in_game:
 		await get_tree().process_frame
-	var seconds := 0
-	while seconds < 30:
-		var frames := 0
-		var slowest := 0.0
+	await _capture_fps()
+	get_tree().quit()
+
+
+func _capture_fps() -> void:
+	_fps_test_running = true
+	var window := get_window()
+	var rid := window.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(rid, true)
+	var report := PackedStringArray()
+	report.append("Game %s | Godot %s | %s %s | %s / %s | %s" % [
+			game_version, Engine.get_version_info()["string"], OS.get_name(), OS.get_version(),
+			RenderingServer.get_current_rendering_method(), RenderingServer.get_current_rendering_driver_name(),
+			RenderingServer.get_video_adapter_name()])
+	report.append("Map %s | %s %s at %.1f Hz | VSync %d | max FPS %d | render scale %.2f" % [
+			_world_map, "borderless" if window.borderless else str(window.mode), window.size,
+			DisplayServer.screen_get_refresh_rate(), DisplayServer.window_get_vsync_mode(),
+			Engine.max_fps, window.scaling_3d_scale])
+	for second in range(1, 31):
+		var frame_times := PackedFloat32Array()
+		var focused := window.has_focus()
+		var focus_changed := false
+		var draws_before := Engine.get_frames_drawn()
+		_fps_mouse_motion_events = 0
 		var started := Time.get_ticks_usec()
 		var last := started
-		while Time.get_ticks_usec() - started < 1000000:
+		while last - started < 1000000:
 			await get_tree().process_frame
 			var now := Time.get_ticks_usec()
-			slowest = maxf(slowest, (now - last) / 1000.0)
+			frame_times.append((now - last) / 1000.0)
+			focus_changed = focus_changed or window.has_focus() != focused
 			last = now
-			frames += 1
-		seconds += 1
-		var rid := get_viewport().get_viewport_rid()
-		RenderingServer.viewport_set_measure_render_time(rid, true)
-		print("FPS TEST %2d s: %d fps, slowest frame %.1f ms, focused %s | process %.2f ms, physics %.2f ms, render cpu %.2f gpu %.2f ms, draw calls %d" % [
-				seconds, frames, slowest, DisplayServer.window_is_focused(),
+		var duration := (last - started) / 1000000.0
+		frame_times.sort()
+		var p95 := frame_times[ceili(frame_times.size() * 0.95) - 1]
+		report.append("%2d s | focus %s | mouse %s, %d events | %.0f FPS, %.0f draws/s | %.2f ms p95, %.2f ms worst | process %.2f ms, physics %.2f ms, render CPU %.2f ms, GPU %.2f ms | %d draw calls" % [
+				second, "changed" if focus_changed else str(focused),
+				"captured" if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else "free", _fps_mouse_motion_events,
+				frame_times.size() / duration, (Engine.get_frames_drawn() - draws_before) / duration,
+				p95, frame_times[-1],
 				Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
 				RenderingServer.viewport_get_measured_render_time_cpu(rid), RenderingServer.viewport_get_measured_render_time_gpu(rid),
 				Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
-	get_tree().quit()
+	RenderingServer.viewport_set_measure_render_time(rid, false)
+	_fps_test_running = false
+	var report_text := "\n".join(report) + "\n"
+	print(report_text)
+	var file := FileAccess.open(FPS_REPORT_PATH, FileAccess.WRITE)
+	if file != null and file.store_string(report_text):
+		_notify("Performance report saved", "Open the console and type perf copy")
+	else:
+		_notify("Couldn’t save the performance report", "The capture is in the game log")
 
 
 # Developer test (run with  -- --test-bomb): a bomb lies still, gets thrown
