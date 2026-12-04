@@ -3,31 +3,28 @@ extends Node3D
 const GRASS := preload("res://meadow.gdshader")
 const CELL_SIZE := 12.0
 const TUFTS := preload("res://assets/textures/meadow_clumps.png")
-const GRID := 25
+const GRID := 28
 const STRIDE := 16
-const REACH := [Vector2(0, 31), Vector2(13, 37), Vector2(17, 46), Vector2(19, 52)]
-const TINT_DRY := Color(1.22, 1.10, 0.87)
-const TINT_FRESH := Color(0.91, 1.08, 0.97)
+const REACH := [Vector2(7, 30), Vector2(10, 35), Vector2(13, 43), Vector2(15, 48)]
+const TINT_DRY := Color(1.10, 1.06, 0.91)
+const TINT_FRESH := Color(0.89, 1.04, 0.92)
 
 var placement: Callable
 var _cells: Dictionary[Vector2i, MultiMeshInstance3D] = {}
 var _pending: Array[Vector2i] = []
 var _center := Vector2i(99999, 99999)
 var _last_lod_position := Vector3.INF
-var _materials: Array[ShaderMaterial] = []
-var _meshes: Array[Mesh] = []
+var _material: ShaderMaterial
+var _mesh: Mesh
 var _detail := 2
 
 
 func _ready() -> void:
 	add_to_group("meadow")
-	for band in 2:
-		var material := ShaderMaterial.new()
-		material.shader = GRASS
-		material.set_shader_parameter("billboard", band == 1)
-		material.set_shader_parameter("clumps", TUFTS)
-		_materials.append(material)
-		_meshes.append(_clump_mesh(band == 0))
+	_material = ShaderMaterial.new()
+	_material.shader = GRASS
+	_material.set_shader_parameter("clumps", TUFTS)
+	_mesh = _clump_mesh()
 
 
 func set_detail(detail: int) -> void:
@@ -78,18 +75,10 @@ func _update_lod(visual: MultiMeshInstance3D, camera: Vector3) -> void:
 	var local := camera - visual.position
 	var distance := local.distance_to(bounds.get_center())
 	var reach: Vector2 = REACH[_detail]
-	var already_near := visual.multimesh.mesh == _meshes[0] and visual.visible
-	var near := reach.x > 0.0 and distance < reach.x + (1.3 if already_near else -1.3)
-	if distance >= reach.y:
-		visual.visible = false
-		return
-	var band := 0 if near else 1
-	if visual.multimesh.mesh != _meshes[band]:
-		visual.multimesh.mesh = _meshes[band]
-		visual.material_override = _materials[band]
-	visual.visible = true
-	var density := 1.0 if near else lerpf(0.66, 0.06, smoothstep(reach.x, reach.y, distance))
-	visual.multimesh.visible_instance_count = roundi(visual.multimesh.instance_count * density)
+	var fade := 1.0 - smoothstep(reach.x, reach.y, distance)
+	var count := roundi(visual.multimesh.instance_count * fade * fade)
+	visual.multimesh.visible_instance_count = count
+	visual.visible = count > 0
 
 
 func _build_cell(key: Vector2i, camera: Vector3) -> void:
@@ -116,8 +105,8 @@ func _build_cell(key: Vector2i, camera: Vector3) -> void:
 		if rng.randf() >= sample.y:
 			continue
 		var yaw := rng.randf() * TAU
-		var width := rng.randf_range(0.83, 1.33)
-		var height := rng.randf_range(0.67, 1.38) * lerpf(0.77, 1.23, sample.y)
+		var width := rng.randf_range(0.83, 1.26)
+		var height := rng.randf_range(0.64, 1.29) * lerpf(0.85, 1.15, sample.y)
 		var u := cos(yaw) * width
 		var v := sin(yaw) * width
 		var dry := clampf(0.47 * rng.randf() + 0.58 * (1.0 - sample.y), 0.0, 1.0)
@@ -144,14 +133,14 @@ func _build_cell(key: Vector2i, camera: Vector3) -> void:
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_colors = true
-	multimesh.mesh = _meshes[0]
+	multimesh.mesh = _mesh
 	multimesh.instance_count = written / STRIDE
 	multimesh.buffer = data
 	multimesh.custom_aabb = AABB(Vector3(-0.84, lowest - 0.1, -0.84),
 		Vector3(CELL_SIZE + 1.68, highest - lowest + 0.9, CELL_SIZE + 1.68))
 	var visual := MultiMeshInstance3D.new()
 	visual.multimesh = multimesh
-	visual.material_override = _materials[0]
+	visual.material_override = _material
 	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	visual.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	visual.position = Vector3(origin.x, 0.0, origin.y)
@@ -160,19 +149,15 @@ func _build_cell(key: Vector2i, camera: Vector3) -> void:
 	_cells[key] = visual
 
 
-func _clump_mesh(close: bool) -> Mesh:
+func _clump_mesh() -> Mesh:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for card in (2 if close else 1):
-		var side := Vector3.RIGHT.rotated(Vector3.UP, card * 1.26)
-		var bend := side.cross(Vector3.UP) * (0.10 if close else 0.0)
-		var width := (0.83 - card * 0.10) if close else 1.08
-		var height := (0.39 - card * 0.052) if close else 0.35
-		var vertices := [
-			-side * width * 0.5, side * width * 0.5,
-			-side * width * 0.5 + Vector3.UP * height + bend,
-			side * width * 0.5 + Vector3.UP * height + bend,
-		]
+	for card in 2:
+		var side := Vector3.RIGHT.rotated(Vector3.UP, card * 1.41)
+		var bend := side.cross(Vector3.UP) * (0.037 if card == 0 else -0.031)
+		var half_width := side * (0.26 - card * 0.035)
+		var top := Vector3.UP * (0.37 - card * 0.043) + bend
+		var vertices := [-half_width, half_width, top - half_width * 0.94, top + half_width * 0.94]
 		var uvs := [Vector2(0, 1), Vector2(1, 1), Vector2(0, 0), Vector2(1, 0)]
 		for index in [0, 2, 1, 1, 2, 3]:
 			surface.set_uv(uvs[index])
