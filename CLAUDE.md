@@ -198,8 +198,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 20 (faster walking and planted feet). Version 19 added
-  continuous gait transitions and aim-directed VClip.
-- Not yet published: bomb, no prop limit, VehicleBody3D car, picture-only credits,
-  smooth fullscreen.
+- Published update: version 21 (bomb, no prop limit, VehicleBody3D car, picture-only
+  credits, smooth borderless fullscreen). Version 20 sped up walking and planted feet.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
