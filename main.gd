@@ -45,9 +45,7 @@ var lobby_tween: Tween
 var settings_button: Button
 var host_button: Button
 var join_button: Button
-var ip_input: LineEdit
-var code_input: LineEdit
-var join_code_button: Button
+var join_input: LineEdit # a room code or an IP address
 var status_label: Label
 var notifications: VBoxContainer
 var fps_label: Label
@@ -142,11 +140,11 @@ func _handle_launch_args() -> void:
 		_run_car_test.call_deferred()
 	if "--test-world" in args:
 		_run_world_test.call_deferred()
+	if "--test-ui" in args:
+		_run_ui_test.call_deferred()
 	var join_index := args.find("--join")
 	if join_index != -1:
-		if join_index + 1 < args.size():
-			ip_input.text = args[join_index + 1]
-		_join.call_deferred()
+		_join.call_deferred(args[join_index + 1] if join_index + 1 < args.size() else "127.0.0.1")
 
 
 # ---------------------------------------------------------------------------
@@ -183,15 +181,22 @@ func _host() -> void:
 	if public_address.is_empty():
 		details += "\nPublic address unavailable. Try joining on the same Wi-Fi."
 	pause_menu.match_connection.text = "%s\n%s" % [title, details]
-	_notify(title, "Esc → Match Info")
+	_notify(title, "Press Esc to see it again")
 
 
 
-func _join_with_code() -> void:
-	var code := code_input.text.strip_edges().to_upper()
-	if code.length() != OnlineScript.ROOM_CODE_LENGTH:
-		_set_status("Room codes are %d letters/numbers long." % OnlineScript.ROOM_CODE_LENGTH)
-		return
+# The one Join box takes either a room code (6 letters/numbers) or an IP address.
+func _on_join_pressed() -> void:
+	var text := join_input.text.strip_edges()
+	if text.is_empty():
+		_set_status("Type the room code your friend sees in their Esc menu.")
+	elif text.length() == OnlineScript.ROOM_CODE_LENGTH and not "." in text and not ":" in text:
+		_join_with_code(text.to_upper())
+	else:
+		_join(text)
+
+
+func _join_with_code(code: String) -> void:
 	_set_buttons_disabled(true)
 	_set_status("Looking for room %s... (can take ~10 seconds)" % code)
 	var error: String = await online.join_room(code)
@@ -201,11 +206,8 @@ func _join_with_code() -> void:
 	# On success, _on_connected_to_server() has already put us in the game.
 
 
-func _join() -> void:
+func _join(address: String) -> void:
 	online.compatibility_error = ""
-	var address := ip_input.text.strip_edges()
-	if address.is_empty():
-		address = "127.0.0.1"
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_client(address, PORT)
 	if err != OK:
@@ -399,7 +401,7 @@ func _build_lobby_preview() -> void:
 	for side in [-1, 1]:
 		var mannequin := LobbyMannequin.instantiate() as Node3D
 		lobby_preview.add_child(mannequin)
-		mannequin.position = Vector3(side * 1.85, SPAWN_BOX_SIZE.y, 0.1)
+		mannequin.position = Vector3(side * 3.7, SPAWN_BOX_SIZE.y, 0.1) # either side of the menu card
 		mannequin.rotation.y = -side * 0.35
 		var animation := mannequin.find_child("AnimationPlayer", true, false) as AnimationPlayer
 		if animation and animation.has_animation(PlayerScript.ANIMATIONS[0]):
@@ -408,7 +410,7 @@ func _build_lobby_preview() -> void:
 	lobby_camera = Camera3D.new()
 	lobby_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	lobby_camera.fov = 43
-	lobby_camera.h_offset = -2.5
+	lobby_camera.h_offset = 0.0 # menu card in the middle, a mannequin either side
 	add_child(lobby_camera)
 	_move_lobby_camera()
 	lobby_camera.make_current()
@@ -429,16 +431,16 @@ func _build_ui() -> void:
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(menu)
 
-	lobby_content = PanelContainer.new()
-	lobby_content.theme_type_variation = &"MenuRail"
-	lobby_content.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
-	lobby_content.offset_right = 416
+	# One card in the middle of the screen, between the two mannequins.
+	lobby_content = CenterContainer.new()
+	lobby_content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.add_child(lobby_content)
-
+	var card := PanelContainer.new()
+	lobby_content.add_child(card)
 	var layout := VBoxContainer.new()
-	layout.alignment = BoxContainer.ALIGNMENT_CENTER
-	layout.add_theme_constant_override("separation", 20)
-	lobby_content.add_child(layout)
+	layout.custom_minimum_size.x = 340
+	layout.add_theme_constant_override("separation", 14)
+	card.add_child(layout)
 	_build_lobby_actions(layout)
 	_build_notification(layer)
 	_build_crosshair(layer)
@@ -463,60 +465,42 @@ func _build_lobby_actions(box: VBoxContainer) -> void:
 	title.theme_type_variation = &"TechnicalLabel"
 	title.add_theme_font_size_override("font_size", 39)
 	title.add_theme_constant_override("line_spacing", -10)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
-	box.add_child(HSeparator.new())
-
 	host_button = Button.new()
-	host_button.text = "Host game"
+	host_button.text = "Host a game"
 	host_button.theme_type_variation = &"AccentButton"
 	host_button.custom_minimum_size.y = 50
 	host_button.pressed.connect(_host)
 	box.add_child(host_button)
 
-	box.add_child(HSeparator.new())
+	var or_label := Label.new()
+	or_label.text = "or join a friend"
+	or_label.theme_type_variation = &"MutedLabel"
+	or_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(or_label)
 
-	var join_modes := TabContainer.new()
-	join_modes.clip_tabs = false
-	box.add_child(join_modes)
-
-	var code_row := HBoxContainer.new()
-	code_row.name = "Room code"
-	join_modes.add_child(code_row)
-	code_input = LineEdit.new()
-	code_input.accessibility_name = "Room code"
-	code_input.placeholder_text = "Six-character code"
-	code_input.max_length = OnlineScript.ROOM_CODE_LENGTH
-	code_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	code_input.text_submitted.connect(func(_text: String) -> void: _join_with_code())
-	code_row.add_child(code_input)
-
-	join_code_button = Button.new()
-	join_code_button.text = "Join"
-	join_code_button.custom_minimum_size = Vector2(68, 42)
-	join_code_button.pressed.connect(_join_with_code)
-	code_row.add_child(join_code_button)
-
-	var ip_row := HBoxContainer.new()
-	ip_row.name = "IP address"
-	join_modes.add_child(ip_row)
-	ip_input = LineEdit.new()
-	ip_input.accessibility_name = "IP address"
-	ip_input.text = "127.0.0.1"
-	ip_input.placeholder_text = "Host IP address"
-	ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ip_input.text_submitted.connect(func(_text: String) -> void: _join())
-	ip_row.add_child(ip_input)
-
+	var join_row := HBoxContainer.new()
+	box.add_child(join_row)
+	join_input = LineEdit.new()
+	join_input.accessibility_name = "Room code or IP address"
+	join_input.placeholder_text = "Room code or IP address"
+	join_input.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	join_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	join_input.text_submitted.connect(func(_text: String) -> void: _on_join_pressed())
+	join_row.add_child(join_input)
 	join_button = Button.new()
 	join_button.text = "Join"
-	join_button.custom_minimum_size = Vector2(68, 42)
-	join_button.pressed.connect(_join)
-	ip_row.add_child(join_button)
+	join_button.custom_minimum_size = Vector2(80, 44)
+	join_button.pressed.connect(_on_join_pressed)
+	join_row.add_child(join_button)
 
 	status_label = Label.new()
 	status_label.theme_type_variation = &"AccentLabel"
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_label.custom_minimum_size.x = 340 # wrap instead of widening the card
 	status_label.hide()
 	box.add_child(status_label)
 
@@ -546,10 +530,10 @@ func _build_notification(layer: CanvasLayer) -> void:
 	notifications.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	notifications.add_theme_constant_override("separation", 8)
 	layer.add_child(notifications)
-	notifications.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	notifications.offset_left = -344
-	notifications.offset_right = -24
-	notifications.offset_top = 60
+	notifications.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	notifications.offset_left = -190
+	notifications.offset_right = 190
+	notifications.offset_top = 24
 
 
 # Small "+" in the middle of the screen, so you can see what you'll grab.
@@ -575,23 +559,23 @@ func _notify(title: String, detail := "") -> void:
 	var card := PanelContainer.new()
 	card.theme_type_variation = &"OverlayPanel"
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.custom_minimum_size.x = 320
+	card.custom_minimum_size.x = 380
 	slot.add_child(card)
 
 	var label := Label.new()
 	label.theme_type_variation = &"AccentLabel"
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.text = title if detail.is_empty() else "%s\n%s" % [title, detail]
 	card.add_child(label)
 
 	card.reset_size()
-	var offscreen := 344.0
-	card.position.x = offscreen
 	slot.custom_minimum_size.y = card.size.y
+	card.modulate.a = 0.0
 
-	var motion := slot.create_tween().set_trans(Tween.TRANS_CUBIC)
-	motion.tween_property(card, "position:x", 0.0, 0.24).set_ease(Tween.EASE_OUT)
+	var motion := slot.create_tween()
+	motion.tween_property(card, "modulate:a", 1.0, 0.2)
 	motion.tween_interval(4.0)
-	motion.tween_property(card, "position:x", offscreen, 0.2).set_ease(Tween.EASE_IN)
+	motion.tween_property(card, "modulate:a", 0.0, 0.3)
 	motion.tween_callback(slot.queue_free)
 
 
@@ -610,10 +594,8 @@ func _show_lobby_actions() -> void:
 	lobby_content.show()
 	if lobby_tween:
 		lobby_tween.kill()
-	lobby_content.position.x = -18
 	lobby_content.modulate.a = 0.0
-	lobby_tween = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	lobby_tween.tween_property(lobby_content, "position:x", 0.0, 0.2)
+	lobby_tween = create_tween()
 	lobby_tween.tween_property(lobby_content, "modulate:a", 1.0, 0.15)
 
 
@@ -627,7 +609,7 @@ func _enter_game(title: String, details := "") -> void:
 	get_viewport().gui_release_focus()
 	_set_status("")
 	_update_player_count()
-	_notify(title, "Esc → Match Info")
+	_notify(title, "Esc opens the menu")
 
 
 func _update_player_count() -> void:
@@ -642,9 +624,7 @@ func _set_status(text: String) -> void:
 func _set_buttons_disabled(disabled: bool) -> void:
 	host_button.disabled = disabled
 	join_button.disabled = disabled
-	join_code_button.disabled = disabled
-	code_input.editable = not disabled
-	ip_input.editable = not disabled
+	join_input.editable = not disabled
 
 
 # Finds this computer's address on the local network (what a friend on the
@@ -821,6 +801,38 @@ func _run_car_test() -> void:
 	await drive.call(2.0, -1.0, 0.0, false)
 	report.call("after 2 s reverse")
 	print("CAR TEST driver recorded as ", props._drivers.get(car, 0))
+	get_tree().quit()
+
+
+# Developer test (run with  -- --test-ui, not headless): screenshots of every menu
+# and the in-game HUD, saved as ui_test_*.png in the user:// folder.
+func _run_ui_test() -> void:
+	var snap := func(shot_name: String) -> void:
+		for frame in 15:
+			await RenderingServer.frame_post_draw
+		var path := ProjectSettings.globalize_path("user://ui_test_%s.png" % shot_name)
+		get_viewport().get_texture().get_image().save_png(path)
+		print("UI TEST screenshot ", path)
+	await snap.call("main_menu")
+	_on_main_menu_settings_pressed()
+	await snap.call("settings")
+	pause_menu._close_settings()
+	_set_status("Couldn't connect. Check the IP address and that the host has clicked Host.")
+	await snap.call("main_menu_status")
+	# In game without opening the network port (offline counts as the host, ID 1).
+	_spawn_player(1)
+	_enter_game("Hosting")
+	pause_menu.match_connection.text = "Room code: ABC123\nSame Wi-Fi IP: 192.168.1.20"
+	await get_tree().create_timer(1.0).timeout
+	players_root.get_node("1").inventory.add_tool("gravity")
+	await snap.call("hud")
+	spawn_menu.open()
+	await snap.call("spawn_menu")
+	spawn_menu.close()
+	pause_menu.open_pause()
+	await snap.call("pause")
+	pause_menu._open_controls()
+	await snap.call("controls")
 	get_tree().quit()
 
 

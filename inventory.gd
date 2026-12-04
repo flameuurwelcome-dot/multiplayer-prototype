@@ -1,7 +1,7 @@
 extends CanvasLayer
 
 ## Your hotbar inventory, laid out like a sandbox game's weapon slots: a row of
-## numbered slot columns across the top of the screen. You start with just your
+## numbered slot columns along the bottom of the screen. You start with just your
 ## Hands. Press E on a tool lying in the world to pick it up into its slot; G drops
 ## the tool you're holding. Number keys or the mouse wheel switch between the tools
 ## you have. The row pops up while you switch and fades out again.
@@ -37,9 +37,10 @@ func _ready() -> void:
 	_slot_row = HBoxContainer.new()
 	_slot_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_slot_row.add_theme_constant_override("separation", 6)
-	_slot_row.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_slot_row.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_slot_row.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_slot_row.offset_top = 22
+	_slot_row.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_slot_row.offset_bottom = -22
 	root.add_child(_slot_row)
 	_slot_row.modulate.a = 0.0
 
@@ -130,16 +131,16 @@ func _rebuild() -> void:
 		var column := VBoxContainer.new()
 		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		column.add_theme_constant_override("separation", 4)
+		column.alignment = BoxContainer.ALIGNMENT_END # the numbers line up along the bottom
 		column.custom_minimum_size.x = 150 if slot == selected_slot else 44
 		_slot_row.add_child(column)
+		if slot == selected_slot:
+			for tool_id in tools_here:
+				column.add_child(_make_cell(Items.TOOLS[tool_id]["name"], tool_id == selected, &"AccentLabel" if tool_id == selected else &"MutedLabel"))
 		var header := _make_cell(str(slot + 1), slot == selected_slot, &"KeyLabel")
 		if tools_here.is_empty():
 			header.modulate.a = 0.25 # empty slot
 		column.add_child(header)
-		if slot != selected_slot:
-			continue
-		for tool_id in tools_here:
-			column.add_child(_make_cell(Items.TOOLS[tool_id]["name"], tool_id == selected, &"AccentLabel" if tool_id == selected else &"MutedLabel"))
 
 
 func _make_cell(text: String, highlighted: bool, style: StringName) -> PanelContainer:

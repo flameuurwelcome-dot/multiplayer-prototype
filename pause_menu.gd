@@ -1,6 +1,7 @@
 extends CanvasLayer
 
-## The Esc menu (Resume / Settings / Leave game / Quit) and the Settings screen.
+## The Esc menu (Resume / Respawn / Settings / Controls / Leave / Quit), the Settings
+## screen and the Controls screen. Everything sits in one centered panel.
 ## Multiplayer games can't really pause, so the world keeps running underneath;
 ## your own player just stops listening to your keys while the menu is open.
 
@@ -17,11 +18,10 @@ var in_game := false # main.gd sets this; Esc only opens the menu during a game
 var backdrop: ColorRect
 var pause_root: Control
 var settings_root: Control
-var match_root: Control
-var match_tabs: TabContainer
-var match_connection: Label
+var controls_root: Control
+var controls_back: Button
+var match_connection: Label # room code / how to join, shown at the top of the pause menu
 var match_players: Label
-var match_back: Button
 var settings_opened_from_main_menu := false
 var resume_button: Button
 var screen_tween: Tween
@@ -49,7 +49,7 @@ func _ready() -> void:
 
 	pause_root = _build_pause_screen()
 	settings_root = _build_settings_screen()
-	match_root = _build_match_screen()
+	controls_root = _build_controls_screen()
 	close_all()
 
 
@@ -59,7 +59,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if settings_root.visible:
 		_close_settings()
-	elif match_root.visible:
+	elif controls_root.visible:
 		open_pause()
 	elif pause_root.visible:
 		resume()
@@ -80,7 +80,7 @@ func open_pause() -> void:
 	backdrop.visible = true
 	_reveal(pause_root)
 	settings_root.visible = false
-	match_root.hide()
+	controls_root.hide()
 	resume_button.grab_focus()
 
 
@@ -96,7 +96,7 @@ func close_all() -> void:
 	backdrop.visible = false
 	pause_root.visible = false
 	settings_root.visible = false
-	match_root.hide()
+	controls_root.hide()
 
 
 func open_settings(from_main_menu: bool) -> void:
@@ -133,86 +133,97 @@ func _close_settings() -> void:
 
 func _build_pause_screen() -> Control:
 	var root := CenterContainer.new()
-	var box := _make_panel(root, "Paused", 290)
-	root.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	root.position = Vector2(36, 106)
-	root.reset_size()
+	var box := _make_panel(root, "Paused", 320)
+
+	# How friends can join, right at the top so nobody has to go looking for it.
+	match_connection = Label.new()
+	match_connection.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	match_connection.theme_type_variation = &"AccentLabel"
+	match_connection.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(match_connection)
+	match_players = Label.new()
+	match_players.theme_type_variation = &"MutedLabel"
+	match_players.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(match_players)
 
 	resume_button = _add_button(box, "Resume", resume)
 	resume_button.theme_type_variation = &"AccentButton"
 	_add_button(box, "Respawn", respawn_requested.emit)
-	_add_button(box, "Match Info", _open_match_info)
 	_add_button(box, "Settings", _on_settings_pressed)
+	_add_button(box, "Controls", _open_controls)
 	box.add_child(HSeparator.new())
-	_add_button(box, "Leave game", _on_leave_pressed)
-	_add_button(box, "Quit to desktop", _on_quit_pressed)
+	var bottom := HBoxContainer.new()
+	box.add_child(bottom)
+	_add_button(bottom, "Leave game", _on_leave_pressed).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_add_button(bottom, "Quit", _on_quit_pressed).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return root
 
 
-func _open_match_info() -> void:
+func _open_controls() -> void:
 	pause_root.hide()
-	match_tabs.current_tab = 0
-	_reveal(match_root)
-	match_back.grab_focus()
+	_reveal(controls_root)
+	controls_back.grab_focus()
 
 
-func _build_match_screen() -> Control:
+func _build_controls_screen() -> Control:
 	var root := CenterContainer.new()
-	var box := _make_panel(root, "Match Info", 430)
-	match_tabs = TabContainer.new()
-	match_tabs.use_hidden_tabs_for_min_size = false
-	box.add_child(match_tabs)
-
-	var session := VBoxContainer.new()
-	session.name = "Session"
-	session.add_theme_constant_override("separation", 8)
-	match_tabs.add_child(session)
-
-	match_connection = Label.new()
-	match_connection.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	match_connection.theme_type_variation = &"AccentLabel"
-	session.add_child(match_connection)
-
-	match_players = Label.new()
-	match_players.theme_type_variation = &"MutedLabel"
-	session.add_child(match_players)
-
-	var controls := GridContainer.new()
-	controls.name = "Controls"
-	controls.columns = 2
-	controls.add_theme_constant_override("h_separation", 24)
-	controls.add_theme_constant_override("v_separation", 6)
-	match_tabs.add_child(controls)
-	for binding in [
-		["WASD", "Move"],
-		["Shift / Ctrl", "Sprint / crouch"],
-		["Space", "Jump"],
-		["E", "Pick up tool / get in or out of car"],
-		["G", "Drop the tool in your hand"],
-		["Left click", "Use equipped tool"],
-		["Right click", "Gravity Gun: freeze / Launcher: hold"],
-		["1 - 5 / Scroll", "Switch tool"],
-		["Scroll (holding)", "Adjust grab distance"],
-		["In a car", "W/S drive, A/D steer, Space brake"],
-		["Hold R", "Rotate held prop with mouse"],
-		["Resizer + drag", "Resize an edge of a Resize Cube"],
-		["R + Ctrl", "Snap rotation to 45°"],
-		["Q / Z", "Spawn menu / undo your last prop"],
-		["V", "Toggle VClip flight"],
-		["Space / Ctrl", "Ascend / descend in flight"],
-		["Shift", "Double flight speed"],
-		["F5", "Switch camera"],
+	var box := _make_panel(root, "Controls", 760)
+	var groups := GridContainer.new()
+	groups.columns = 2
+	groups.add_theme_constant_override("h_separation", 40)
+	groups.add_theme_constant_override("v_separation", 18)
+	box.add_child(groups)
+	for group in [
+		["Moving", [
+			["WASD", "Walk"],
+			["Shift / Ctrl", "Sprint / crouch"],
+			["Space", "Jump"],
+			["V", "Fly (Space up, Ctrl down)"],
+			["F5", "First / third person"],
+		]],
+		["Tools", [
+			["1-5 / Scroll", "Switch tool"],
+			["Left click", "Use tool"],
+			["Right click", "Freeze (Gravity Gun) / hold (Launcher)"],
+			["Hold R", "Turn what you're holding (+Ctrl snaps)"],
+			["Scroll", "Move what you're holding closer / farther"],
+		]],
+		["Things", [
+			["E", "Pick up a tool / get in a car"],
+			["G", "Drop your tool"],
+			["Q", "Spawn menu"],
+			["Z", "Undo your last spawn"],
+		]],
+		["In a car", [
+			["W / S", "Drive / reverse"],
+			["A / D", "Steer"],
+			["Space", "Brake"],
+			["E", "Get out"],
+		]],
 	]:
-		var key := Label.new()
-		key.text = binding[0]
-		key.theme_type_variation = &"KeyLabel"
-		controls.add_child(key)
-		var action := Label.new()
-		action.text = binding[1]
-		controls.add_child(action)
+		var column := VBoxContainer.new()
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		column.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		groups.add_child(column)
+		var heading := Label.new()
+		heading.text = group[0]
+		heading.theme_type_variation = &"AccentLabel"
+		column.add_child(heading)
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 16)
+		column.add_child(grid)
+		for binding in group[1]:
+			var key := Label.new()
+			key.text = binding[0]
+			key.theme_type_variation = &"KeyLabel"
+			grid.add_child(key)
+			var action := Label.new()
+			action.text = binding[1]
+			grid.add_child(action)
 
-	match_back = _add_button(box, "Back", open_pause)
-	match_back.theme_type_variation = &"AccentButton"
+	controls_back = _add_button(box, "Back", open_pause)
+	controls_back.theme_type_variation = &"AccentButton"
 	return root
 
 
@@ -234,19 +245,19 @@ func _on_quit_pressed() -> void:
 
 func _build_settings_screen() -> Control:
 	var root := CenterContainer.new()
-	var box := _make_panel(root, "Settings", 760)
+	var box := _make_panel(root, "Settings", 440)
 
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 36)
-	box.add_child(columns)
-	var gameplay := _add_settings_group(columns, "Gameplay")
-	var display := _add_settings_group(columns, "Display")
+	var gameplay := GridContainer.new() # one simple list of rows
+	gameplay.columns = 2
+	gameplay.add_theme_constant_override("h_separation", 18)
+	gameplay.add_theme_constant_override("v_separation", 8)
+	box.add_child(gameplay)
 
 	camera_choice = OptionButton.new()
 	camera_choice.add_item("Third person")
 	camera_choice.add_item("First person")
 	camera_choice.item_selected.connect(_on_camera_selected)
-	_add_row(gameplay, "Camera (F5)", camera_choice)
+	_add_row(gameplay, "Camera", camera_choice)
 
 	var sens_row := _make_slider(0.1, 3.0, 0.05)
 	sensitivity_slider = sens_row.get_child(0)
@@ -268,34 +279,34 @@ func _build_settings_screen() -> Control:
 
 	fullscreen_box = CheckButton.new()
 	fullscreen_box.toggled.connect(_on_fullscreen_toggled)
-	_add_row(display, "Fullscreen", fullscreen_box)
+	_add_row(gameplay, "Fullscreen", fullscreen_box)
 
 	vsync_box = CheckButton.new()
 	vsync_box.toggled.connect(_on_vsync_toggled)
-	_add_row(display, "VSync", vsync_box)
+	_add_row(gameplay, "VSync", vsync_box)
 
 	max_fps_choice = OptionButton.new()
 	for fps in MAX_FPS_CHOICES:
 		max_fps_choice.add_item("Unlimited" if fps == 0 else str(fps))
 	max_fps_choice.item_selected.connect(_on_max_fps_selected)
-	_add_row(display, "Max FPS", max_fps_choice)
+	_add_row(gameplay, "Max FPS", max_fps_choice)
 
 	show_fps_box = CheckButton.new()
 	show_fps_box.toggled.connect(_on_show_fps_toggled)
-	_add_row(display, "Show FPS counter", show_fps_box)
+	_add_row(gameplay, "Show FPS counter", show_fps_box)
 
 	box.add_child(HSeparator.new())
 	var footer := HBoxContainer.new()
 	box.add_child(footer)
-	var save_note := Label.new()
-	save_note.text = "Changes save automatically."
-	save_note.theme_type_variation = &"MutedLabel"
-	save_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	footer.add_child(save_note)
-	_add_button(footer, "Reset to defaults", _on_reset_pressed)
-	var back := _add_button(footer, "Back", _close_settings)
-	back.custom_minimum_size.x = 100
+	_add_button(footer, "Reset", _on_reset_pressed).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var back := _add_button(footer, "Done", _close_settings)
+	back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	back.theme_type_variation = &"AccentButton"
+	var save_note := Label.new()
+	save_note.text = "Changes save by themselves."
+	save_note.theme_type_variation = &"MutedLabel"
+	save_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(save_note)
 	return root
 
 
@@ -390,6 +401,7 @@ func _make_panel(root: CenterContainer, title_text: String, min_width: int) -> V
 	title.text = title_text
 	title.theme_type_variation = &"TechnicalLabel"
 	title.add_theme_font_size_override("font_size", 36)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	return box
 
@@ -401,26 +413,6 @@ func _add_button(parent: Control, text: String, on_pressed: Callable) -> Button:
 	button.pressed.connect(on_pressed)
 	parent.add_child(button)
 	return button
-
-
-func _add_settings_group(parent: HBoxContainer, title_text: String) -> GridContainer:
-	var group := VBoxContainer.new()
-	group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	group.add_theme_constant_override("separation", 12)
-	parent.add_child(group)
-
-	var title := Label.new()
-	title.text = title_text
-	title.theme_type_variation = &"AccentLabel"
-	group.add_child(title)
-	group.add_child(HSeparator.new())
-
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 18)
-	grid.add_theme_constant_override("v_separation", 10)
-	group.add_child(grid)
-	return grid
 
 
 func _add_row(grid: GridContainer, label_text: String, control: Control) -> void:

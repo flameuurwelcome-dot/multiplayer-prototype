@@ -25,7 +25,7 @@ const InterfaceTheme := preload("res://interface_theme.tres")
 var settings # shared settings object, handed to us by main.gd
 var in_game := false # main.gd sets this
 
-var _panel_root: PanelContainer
+var _panel_root: CenterContainer
 var _mouse_was_captured := false
 var _last_cursor := Vector2.INF
 var _opened_at_msec := 0
@@ -34,39 +34,64 @@ var _open_tween: Tween
 
 func _ready() -> void:
 	layer = 5 # above the HUD, below the pause menu
-	_panel_root = PanelContainer.new()
+	_panel_root = CenterContainer.new()
 	_panel_root.theme = InterfaceTheme
-	_panel_root.position = Vector2(36, 106)
+	_panel_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_panel_root)
+	var panel := PanelContainer.new()
+	_panel_root.add_child(panel)
 
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(220, 0)
+	box.custom_minimum_size = Vector2(520, 0)
 	box.add_theme_constant_override("separation", 12)
-	_panel_root.add_child(box)
+	panel.add_child(box)
 
 	var title := Label.new()
-	title.text = "Spawn menu"
+	title.text = "Spawn"
 	title.theme_type_variation = &"TechnicalLabel"
 	title.add_theme_font_size_override("font_size", 30)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
+	var hint := Label.new()
+	hint.text = "Click one to drop it where you're looking"
+	hint.theme_type_variation = &"MutedLabel"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(hint)
 
-	for item in ITEMS:
-		var button := Button.new()
-		button.text = item[0]
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.custom_minimum_size.y = 42
-		button.focus_mode = Control.FOCUS_NONE
-		button.pressed.connect(spawn_requested.emit.bind(item[1]))
-		box.add_child(button)
+	_add_section(box, "Things", ITEMS.filter(func(item: Array) -> bool: return not item[1].begins_with("pickup_")))
+	_add_section(box, "Tools", ITEMS.filter(func(item: Array) -> bool: return item[1].begins_with("pickup_")))
 
 	box.add_child(HSeparator.new())
 	var clear_button := Button.new()
-	clear_button.text = "Clear spawned props"
+	clear_button.text = "Clear everything spawned"
+	clear_button.custom_minimum_size.y = 40
 	clear_button.focus_mode = Control.FOCUS_NONE
 	clear_button.pressed.connect(clear_requested.emit)
 	box.add_child(clear_button)
 
 	visible = false
+
+
+func _add_section(box: VBoxContainer, heading_text: String, items: Array) -> void:
+	var heading := Label.new()
+	heading.text = heading_text
+	heading.theme_type_variation = &"AccentLabel"
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(heading)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	box.add_child(grid)
+	for item in items:
+		var button := Button.new()
+		button.text = item[0]
+		button.custom_minimum_size.y = 46
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.focus_mode = Control.FOCUS_NONE
+		button.pressed.connect(spawn_requested.emit.bind(item[1]))
+		grid.add_child(button)
 
 
 func _input(event: InputEvent) -> void:
@@ -95,16 +120,16 @@ func open() -> void:
 	visible = true
 	if _open_tween:
 		_open_tween.kill()
-	_panel_root.position.x = 20
-	_open_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_open_tween.tween_property(_panel_root, "position:x", 36.0, 0.16)
+	_panel_root.modulate.a = 0.0
+	_open_tween = create_tween()
+	_open_tween.tween_property(_panel_root, "modulate:a", 1.0, 0.12)
 	settings.spawn_menu_open = true
 	_mouse_was_captured = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if _last_cursor != Vector2.INF:
 		get_viewport().warp_mouse(_last_cursor.clamp(Vector2.ZERO, get_viewport().get_visible_rect().size - Vector2.ONE))
 	elif _mouse_was_captured:
-		get_viewport().warp_mouse(Vector2(36, 106) + _panel_root.get_combined_minimum_size() * 0.5)
+		get_viewport().warp_mouse(get_viewport().get_visible_rect().size * 0.5)
 
 
 func close() -> void:
