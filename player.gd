@@ -548,11 +548,12 @@ func _choose_animation(delta: float) -> int:
 func _update_footsteps() -> void:
 	if not footstep_skeleton or motion.steps == 0:
 		return
+	var feet := avatar.stride if avatar and avatar.stride else stride
 	for foot in 2:
 		if (motion.steps & (1 << foot)) == 0 or footstep_bones[foot] < 0:
 			continue
-		var pose := footstep_skeleton.get_bone_global_pose(footstep_bones[foot])
-		Sfx.play(self, "step", footstep_skeleton.to_global(pose.origin), 0.23 if crouched else 0.40)
+		var contact := feet.foot_contact(foot, feet.get_skeleton().global_transform)
+		Sfx.play(self, "step", contact, 0.23 if crouched else 0.40)
 
 
 func _reset_motion() -> void:
@@ -562,6 +563,8 @@ func _reset_motion() -> void:
 		motion.reset()
 	if stride:
 		stride.reset()
+	if avatar and avatar.stride:
+		avatar.stride.reset()
 
 
 # ---------------------------------------------------------------------------
@@ -1186,11 +1189,31 @@ func set_avatar(asset: Dictionary) -> void:
 		body_pivot.remove_child(avatar)
 		avatar.queue_free()
 		avatar = null
+	if stride and motion:
+		stride.active = true
+		stride.reset()
+		motion.set_model_profiles({})
 	if not asset.is_empty() and footstep_skeleton:
 		var appearance := AvatarRig.new()
 		body_pivot.add_child(appearance)
 		if appearance.fit(asset.rig, AvatarModel.DEFAULT_HEIGHT, asset.options.turn * PI / 2.0, footstep_skeleton):
 			avatar = appearance
+			var feet := PlayerStride.new()
+			feet.motion = motion
+			feet.body = self
+			feet.body_frame = body_pivot
+			feet.avatar_bones = asset.rig.bones
+			avatar.skeleton.add_child(feet)
+			if feet.active:
+				avatar.stride = feet
+				var profiles: Dictionary = asset.rig.get_or_add("gait_profiles", {})
+				var turn: int = asset.options.turn
+				if not profiles.has(turn):
+					profiles[turn] = avatar.measure_gaits(PlayerMotion.CLIPS)
+				motion.set_model_profiles(profiles[turn])
+				stride.active = false
+			else:
+				feet.queue_free()
 			if view_arms:
 				var arms := reach.build_view_arms(avatar.meshes, camera, avatar.skeleton, avatar.arm_bones)
 				if arms.get_child_count() > 0:

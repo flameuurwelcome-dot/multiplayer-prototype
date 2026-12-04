@@ -103,6 +103,10 @@ func sync_phase(value: float) -> void:
 		_remote_phase = fposmod(value, 1.0)
 
 
+func set_model_profiles(profile: Dictionary) -> void:
+	_profiles = profile if not profile.is_empty() else CLIPS.get_meta("profiles")
+
+
 func reset() -> void:
 	phase = 0.0
 	moving = 0.0

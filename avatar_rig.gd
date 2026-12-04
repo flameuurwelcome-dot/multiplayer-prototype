@@ -1,10 +1,13 @@
 extends Node3D
 
 const AvatarModel := preload("res://avatar_model.gd")
+const Stride := preload("res://player_stride.gd")
 const ARM_CHAIN := ["DEF-upper_arm", "DEF-forearm", "DEF-hand", "DEF-f_middle.01"]
+const GAIT_SAMPLES := 32
 var skeleton: Skeleton3D
 var meshes: Array[Node]
 var arm_bones: PackedInt32Array
+var stride: Stride
 var _driver: Skeleton3D
 var _pairs: Array
 var _basis := Basis.IDENTITY
@@ -73,9 +76,13 @@ func _arm_alignment(bones: Dictionary) -> Dictionary:
 func copy_pose() -> void:
 	if not _built or not is_visible_in_tree():
 		return
-	for pair in _pairs:
+	_apply_pose(_driver, _pairs)
+
+
+func _apply_pose(driver: Skeleton3D, pairs: Array) -> void:
+	for pair in pairs:
 		var index: int = pair[0]
-		var from := _driver.get_bone_global_pose(pair[1])
+		var from := driver.get_bone_global_pose(pair[1])
 		var rest: Transform3D = pair[2]
 		var undo: Transform3D = pair[3]
 		var rotation := (from.basis * undo.basis).orthonormalized()
@@ -84,6 +91,79 @@ func copy_pose() -> void:
 		if index == _pelvis:
 			pose.origin = rest.origin + _translation * (from.origin - undo.affine_inverse().origin)
 		skeleton.set_bone_global_pose(index, pose)
+
+
+func measure_gaits(clips: AnimationLibrary) -> Dictionary:
+	var feet := {}
+	for leg in stride._legs:
+		for bone: int in [leg.z, leg.w]:
+			while bone >= 0 and not feet.has(bone):
+				feet[bone] = true
+				bone = skeleton.get_bone_parent(bone)
+	var pairs := _pairs.filter(func(pair: Array) -> bool: return feet.has(pair[0]))
+	var sample := Skeleton3D.new()
+	for bone in _driver.get_bone_count():
+		sample.add_bone(_driver.get_bone_name(bone))
+		sample.set_bone_parent(bone, _driver.get_bone_parent(bone))
+		sample.set_bone_rest(bone, _driver.get_bone_rest(bone))
+	add_child(sample)
+	sample.reset_bone_poses()
+	var sources := {}
+	for pair in pairs:
+		var bone: int = pair[1]
+		while bone >= 0 and not sources.has(bone):
+			sources[bone] = true
+			bone = sample.get_bone_parent(bone)
+
+	var profile: Dictionary = clips.get_meta("profiles").duplicate(true)
+	var frame := stride.body_frame.global_transform.affine_inverse() * skeleton.global_transform
+	for name: String in profile:
+		var gait: Dictionary = profile[name]
+		if gait.distance <= 0.0:
+			continue
+		var clip := clips.get_animation(name)
+		var tracks: Array[Vector2i] = []
+		for i in clip.get_track_count():
+			var bone := sample.find_bone(clip.track_get_path(i).get_subname(0))
+			if sources.has(bone):
+				tracks.append(Vector2i(i, bone))
+
+		var movement := Vector3.FORWARD
+		if name.ends_with("_back"):
+			movement = Vector3.BACK
+		elif name.ends_with("_left"):
+			movement = Vector3.LEFT
+		elif name.ends_with("_right"):
+			movement = Vector3.RIGHT
+		var path: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()]
+		for i in GAIT_SAMPLES:
+			var time := clip.length * i / GAIT_SAMPLES
+			for track in tracks:
+				if clip.track_get_type(track.x) == Animation.TYPE_POSITION_3D:
+					sample.set_bone_pose_position(track.y, clip.position_track_interpolate(track.x, time))
+				else:
+					sample.set_bone_pose_rotation(track.y, clip.rotation_track_interpolate(track.x, time))
+			_apply_pose(sample, pairs)
+			for foot in 2:
+				path[foot].append(stride.foot_contact(foot, frame).dot(movement))
+
+		# The model is in place. Its support foot moves opposite the body at the authored pace.
+		var distance := 0.0
+		for foot in 2:
+			var start := roundi(gait.stance[foot] * GAIT_SAMPLES * 0.22)
+			var end := roundi(gait.stance[foot] * GAIT_SAMPLES * 0.78)
+			var offset := foot * (GAIT_SAMPLES >> 1)
+			var first := path[foot][(offset + start) % GAIT_SAMPLES]
+			var last := path[foot][(offset + end) % GAIT_SAMPLES]
+			distance += (first - last) * GAIT_SAMPLES / maxi(end - start, 1)
+		distance *= 0.5
+		if is_finite(distance) and distance > 0.12:
+			gait.distance = distance
+
+	sample.free()
+	skeleton.reset_bone_poses()
+	copy_pose()
+	return profile
 
 
 func world_grip(forward: Vector3) -> Vector3:
