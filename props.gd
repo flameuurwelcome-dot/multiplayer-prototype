@@ -41,6 +41,8 @@ const BOMB_ARM_TIME := 1000 # ms after spawning before a bomb can go off
 const BLAST_RADIUS := 12.0
 const BLAST_SPEED := 40.0 # how fast things right next to a bomb get thrown (m/s); less farther out
 const SYNC_INTERVAL := 1.0 / 20.0
+const POSE_REFRESH_FRAMES := 20
+const POSE_PACKET_BYTES := 1180
 const FOLLOW_SMOOTHING := 22.0 # how quickly copies glide to the host's positions
 
 # Grab feel
@@ -68,6 +70,9 @@ var _avatar_models := {}
 var _welds := {} # ordered prop-name pair -> joint on the host, null on guests
 var _next_id := 1
 var _sync_timer := 0.0
+var _pose_frame := 0
+var _sent_poses := {}
+var _received_pose_frames := {}
 var _grabs := {} # authoritative grabs, by peer ID
 var _grab_serial := 0
 var _targets := {} # (guests only) body -> [position, rotation] received from the host
@@ -994,6 +999,8 @@ func _remove_all() -> void:
 
 func _remove(prop: Node) -> void:
 	_remove_welds_for(prop.name)
+	_sent_poses.erase(prop.name)
+	_received_pose_frames.erase(prop.name)
 	_drivers.erase(prop.name) # a deleted car throws its driver out
 	_drive_inputs.erase(prop.name)
 	for body in _bodies_of(prop):
@@ -1227,17 +1234,39 @@ func _capture_prop_pose(prop: Node) -> Array:
 
 
 func _send_positions() -> void:
+	if multiplayer.get_peers().is_empty():
+		return
+	_pose_frame += 1
 	var states := []
+	var bytes := 0
 	for prop in get_children():
-		states.append([prop.name, _capture_prop_pose(prop)])
-	_receive_positions.rpc(states)
+		var pose := _capture_prop_pose(prop)
+		var previous: Array = _sent_poses.get(prop.name, [])
+		# Stagger refreshes so a dropped final pose is repaired without a burst.
+		var fixed_refresh := _pose_frame % POSE_REFRESH_FRAMES == int(prop.get_meta("pose_slot"))
+		if previous.is_empty() or previous[0] != pose:
+			_sent_poses[prop.name] = [pose, _pose_frame + 2]
+		elif not fixed_refresh and _pose_frame > previous[1]:
+			continue
+		var state := [prop.name, pose]
+		var size := var_to_bytes(state).size()
+		if not states.is_empty() and bytes + size > POSE_PACKET_BYTES:
+			_receive_positions.rpc(_pose_frame, states)
+			states = []
+			bytes = 0
+		states.append(state)
+		bytes += size
+	if not states.is_empty():
+		_receive_positions.rpc(_pose_frame, states)
 
 
-@rpc("authority", "call_remote", "unreliable_ordered")
-func _receive_positions(states: Array) -> void:
+@rpc("authority", "call_remote", "unreliable")
+func _receive_positions(frame: int, states: Array) -> void:
 	for state in states:
 		var prop := get_node_or_null(str(state[0]))
-		if prop:
+		# Packets can contain different props, so order each prop independently.
+		if prop and frame > int(_received_pose_frames.get(prop.name, 0)):
+			_received_pose_frames[prop.name] = frame
 			_update_prop_pose(prop, state[1])
 
 
@@ -1268,19 +1297,32 @@ func _detect_impacts() -> void:
 	for prop in get_children():
 		if prop.get_parent() != self:
 			continue # blown up earlier in this loop
+		var kind: String = prop.get_meta("kind")
 		for body: RigidBody3D in _bodies_of(prop):
+			if kind != "bomb" and body.freeze:
+				if body.has_meta("last_velocity"):
+					body.remove_meta("last_velocity")
+					body.remove_meta("last_spin")
+				continue
+			var sleeping := kind != "bomb" and body.sleeping
+			if sleeping and not body.has_meta("last_velocity"):
+				continue
 			var velocity := Vector3.ZERO if body.freeze else body.linear_velocity # freezing isn't a hit
 			var before: Vector3 = body.get_meta("last_velocity", velocity)
-			body.set_meta("last_velocity", velocity)
 			var spin: Vector3 = body.get_meta("last_spin", Vector3.ZERO)
-			body.set_meta("last_spin", Vector3.ZERO if body.freeze else body.angular_velocity)
+			if sleeping:
+				body.remove_meta("last_velocity")
+				body.remove_meta("last_spin")
+			else:
+				body.set_meta("last_velocity", velocity)
+				body.set_meta("last_spin", Vector3.ZERO if body.freeze else body.angular_velocity)
 			if session_rules.impact_damage and not body.freeze and body.get_contact_count() > 0 and (not before.is_zero_approx() or not spin.is_zero_approx()):
 				_damage_from_contacts(prop, body, before, spin, now)
 			var hit := (before - velocity).length()
 			# Bombs: a hard smack against something sets them off (not just waving one around
 			# on the Gravity Gun, and not the Launcher/Hands push itself). A blast nearby sets
 			# them off a moment later.
-			if prop.get_meta("kind", "") == "bomb" and now >= int(prop.get_meta("armed_at", 0)):
+			if kind == "bomb" and now >= int(prop.get_meta("armed_at", 0)):
 				# Held on the Gravity Gun, only a sudden stop counts (yanking it up doesn't).
 				var stopped := before.length() - velocity.length() > BOMB_TRIGGER * 0.8
 				var smacked := body.get_contact_count() > 0 and now >= int(prop.get_meta("pushed_until", 0)) \
@@ -1292,7 +1334,7 @@ func _detect_impacts() -> void:
 				continue
 			if velocity.length() >= before.length() - 0.5 or body.get_contact_count() == 0:
 				continue
-			var is_ball: bool = prop.get_meta("kind") == "ball"
+			var is_ball := kind == "ball"
 			prop.set_meta("next_sound", now + (120 if is_ball else 200))
 			_play_sound.rpc("ball_impact" if is_ball else "impact", body.global_position, clampf(hit / 12.0, 0.15, 1.0))
 
@@ -1451,6 +1493,7 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 	var prop := Node3D.new()
 	prop.name = prop_name
 	prop.set_meta("kind", kind)
+	prop.set_meta("pose_slot", int(prop_name.trim_prefix("prop_")) % POSE_REFRESH_FRAMES)
 	add_child(prop)
 	var bodies := []
 	match kind:

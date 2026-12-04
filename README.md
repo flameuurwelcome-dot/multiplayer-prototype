@@ -1,6 +1,6 @@
 # Multiplayer Prototype
 
-Two players, one empty world, moving around together. Made with Godot 4.7 (standard version, not .NET).
+A multiplayer physics sandbox with two maps, Test Range and Wide Awake Market. Made with Godot 4.7.
 
 ## Run it
 1. Open Godot, click **Import**, pick this folder's `project.godot`.
