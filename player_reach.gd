@@ -7,6 +7,7 @@ const MAX_ELBOW_FLEXION := deg_to_rad(145.0)
 var hand: BoneAttachment3D
 var active_aim := Basis.IDENTITY
 var facing := Basis.IDENTITY
+var hand_targets: Array[Vector3] = [] # wrists (world space), right then left, while holding a gun
 var _aim_targets: Array[Node3D] = []
 var _reach_ranges: Array[Vector2] = []
 
@@ -67,8 +68,11 @@ func update_pose(aim: Basis, holding: bool, delta: float, brace_tool := false) -
 		if brace_tool and i == 1:
 			hand_offset = Vector3(0.22, -0.20, -0.44)
 		var reach_range := _reach_ranges[i]
-		var length := clampf(hand_offset.length(), reach_range.x, reach_range.y)
-		_aim_targets[i * 2].global_position = shoulder + active_aim * (hand_offset.normalized() * length)
+		if hand_targets.size() == 2:
+			_aim_targets[i * 2].global_position = hand_targets[i]
+		else:
+			var length := clampf(hand_offset.length(), reach_range.x, reach_range.y)
+			_aim_targets[i * 2].global_position = shoulder + active_aim * (hand_offset.normalized() * length)
 		# Keep the elbow bend below and outside the shoulder even at steep look angles.
 		_aim_targets[i * 2 + 1].global_position = shoulder + right * side * 0.38 + forward * 0.12 - Vector3.UP * 0.46
 
@@ -157,6 +161,7 @@ func build_view_arms(sources: Array, camera: Camera3D, rig: Skeleton3D = null,
 			if not material:
 				material = source.mesh.surface_get_material(surface)
 			var view_material := material.duplicate() as StandardMaterial3D if material is StandardMaterial3D else StandardMaterial3D.new()
+			view_material.set_meta(&"from", material)
 			view_material.vertex_color_use_as_albedo = true
 			view_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
 			materials.append(view_material)

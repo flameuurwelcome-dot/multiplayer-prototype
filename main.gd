@@ -194,7 +194,7 @@ func _process(delta: float) -> void:
 		var pointer := (get_viewport().get_mouse_position() / bounds - Vector2(0.5, 0.5)).clamp(-Vector2.ONE, Vector2.ONE)
 		lobby_pointer = lobby_pointer.lerp(pointer, 1.0 - exp(-8.0 * delta))
 		_move_lobby_camera()
-	crosshair.visible = pause_menu.in_game and not combat.is_local_downed() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	crosshair.visible = pause_menu.in_game and not combat.is_local_downed() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not settings.aiming
 	fps_label.visible = settings.show_fps
 	if settings.show_fps:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
@@ -246,6 +246,8 @@ func _handle_launch_args() -> void:
 		_run_world_test.call_deferred()
 	if "--test-ui" in args:
 		_run_ui_test.call_deferred()
+	if "--test-guns" in args:
+		_run_guns_test.call_deferred()
 	var join_index := args.find("--join")
 	if join_index != -1:
 		_join.call_deferred(args[join_index + 1] if join_index + 1 < args.size() else "127.0.0.1")
@@ -578,27 +580,11 @@ func _set_world(map_id: String) -> void:
 		settings.apply_graphics(get_viewport())
 
 
-# A white box sitting on the floor in the middle of the world. Players start on top of it.
+# The concrete platform in the middle of the world. Players start on top of it.
 func _build_spawn_box() -> void:
-	var box_body := StaticBody3D.new()
-	box_body.name = "SpawnBox"
-	box_body.position = Vector3(0.0, SPAWN_BOX_SIZE.y / 2.0, 0.0) # bottom rests on the floor
-	world.add_child(box_body)
-
-	var shape := CollisionShape3D.new()
-	var box_shape := BoxShape3D.new()
-	box_shape.size = SPAWN_BOX_SIZE
-	shape.shape = box_shape
-	box_body.add_child(shape)
-
-	var mesh := MeshInstance3D.new()
-	var box_mesh := BoxMesh.new()
-	box_mesh.size = SPAWN_BOX_SIZE
-	mesh.mesh = box_mesh
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.95, 0.95, 0.95) # white
-	mesh.material_override = material
-	box_body.add_child(mesh)
+	var pad: Node3D = preload("res://spawn_pad.gd").new()
+	pad.name = "SpawnPad"
+	world.add_child(pad)
 
 
 # ---------------------------------------------------------------------------
@@ -1006,7 +992,10 @@ func _run_sandbox_command(text: String) -> void:
 			if player:
 				for tool: String in ToolItems.DROPPABLE:
 					player.inventory.add_tool(tool)
-				sandbox_console.write("Tools added to your hotbar.")
+				for gun: String in ToolItems.Guns.IDS:
+					if combat.grant_gun(1, gun):
+						player.inventory.add_tool(gun)
+				sandbox_console.write("Tools and guns added to your hotbar.")
 		"spawn":
 			if not props._is_known_kind(argument):
 				sandbox_console.write("Props: " + ", ".join(PropsScript.KINDS + ["car"]))
@@ -1142,8 +1131,9 @@ func _run_items_test() -> void:
 	var chassis: RigidBody3D = props.car_chassis(car)
 	props.request_enter_car(car)
 	await get_tree().create_timer(0.5).timeout
-	print("ITEMS TEST in car: driving_car=%s, collision off=%s, distance to seat %.2f" % [
-			me.driving_car, me.capsule_node.disabled, me.global_position.distance_to(chassis.global_transform * me.Car.SEAT)])
+	print("ITEMS TEST in car: driving_car=%s, collision off=%s, distance to seat %.2f, holding %s (shown: %s)" % [
+			me.driving_car, me.capsule_node.disabled, me.global_position.distance_to(chassis.global_transform * me.Car.SEAT),
+			me._gun, is_instance_valid(me._gun_model) and me._gun_model.visible])
 	var start := chassis.global_position
 	var press := func(key: Key, down: bool) -> void:
 		var event := InputEventKey.new()
@@ -1485,6 +1475,90 @@ func _run_world_test() -> void:
 		var shot_path := ProjectSettings.globalize_path("user://world_test_%s.png" % shot[0])
 		get_viewport().get_texture().get_image().save_png(shot_path)
 		print("WORLD TEST screenshot ", shot_path)
+	get_tree().quit()
+
+
+# Developer test (run with  -- --test-guns, not headless): each gun at the hip, down
+# the sights, firing and reloading in first person, then held in third person.
+func _run_guns_test() -> void:
+	_host()
+	while not pause_menu.in_game:
+		await get_tree().process_frame
+	var me = players_root.get_node("1")
+	var was_first_person: bool = settings.camera_first_person
+	settings.camera_first_person = true
+	var spot := Vector3(12.0, 0.0, 14.0)
+	spot.y = $World.height_at(spot.x, spot.z) + 0.1
+	me.global_position = spot
+	me.reset_physics_interpolation()
+	me.cam_yaw.rotation.y = -PI / 2.0
+	me.cam_pitch.rotation.x = -0.05
+	var shoot := func(name: String) -> void:
+		for frame in 3:
+			await RenderingServer.frame_post_draw
+		var path := ProjectSettings.globalize_path("user://guns_test_%s.png" % name)
+		get_viewport().get_texture().get_image().save_png(path)
+		print("GUNS TEST screenshot ", path)
+	for id in ["pistol", "shotgun", "rifle"]:
+		combat.grant_gun(1, id)
+		me.inventory.add_tool(id)
+		await get_tree().create_timer(0.8).timeout
+		await shoot.call(id + "_hip")
+		for frame in 30:
+			me._aim = 1.0
+			await get_tree().process_frame
+		me._aim = 1.0
+		await shoot.call(id + "_sights")
+		me._fire_after = 0
+		me._try_fire()
+		for frame in 2:
+			me._aim = 1.0
+			await get_tree().process_frame
+		await shoot.call(id + "_fire")
+		for frame in 12:
+			me._aim = 1.0
+			await get_tree().process_frame
+		await shoot.call(id + "_after")
+		for frame in 30:
+			await get_tree().process_frame
+		var spec: Dictionary = me.Guns.DATA[id]
+		me._ammo[id] = 0 if spec.action != "Pump" else int(spec.capacity) - 2
+		me._start_reload()
+		await get_tree().create_timer(0.5 * float(spec.reload) if spec.action != "Pump" else 0.6).timeout
+		await shoot.call(id + "_reload")
+		await get_tree().create_timer(3.0).timeout
+		print("GUNS TEST %s rounds after reload: %d / %d" % [id, me._ammo[id], spec.capacity])
+		# Close up in third person, from the right and from the front left.
+		settings.camera_first_person = false
+		for frame in 10:
+			await get_tree().process_frame
+		lobby_camera.fov = 40
+		lobby_camera.make_current()
+		var hands: Vector3 = me.gun_eye() + Vector3(0.3, -0.25, 0.0)
+		for view in [["side", Vector3(0.1, 0.15, 1.1)], ["front", Vector3(1.0, 0.1, -0.7)]]:
+			lobby_camera.position = hands + view[1]
+			lobby_camera.look_at(hands)
+			await shoot.call(id + "_third_" + view[0])
+		settings.camera_first_person = true
+		me.camera.make_current()
+	# A sandbox tool: held like a gun, and the Gravity Gun's beam leaves its emitter.
+	me.inventory.add_tool("gravity")
+	props.request_spawn("crate", Transform3D(Basis(), me.global_position + Vector3(3.0, 1.0, 0.0)))
+	await get_tree().create_timer(1.5).timeout
+	me.cam_pitch.rotation.x = -0.3
+	me._try_grab("gravity", 10.0)
+	print("GUNS TEST tool held: %s, grabbing: %s" % [me._gun, me.grabbing])
+	await get_tree().create_timer(0.6).timeout
+	await shoot.call("tool_grab")
+	me._release_grab()
+	settings.camera_first_person = false
+	for frame in 10:
+		await get_tree().process_frame
+	lobby_camera.make_current()
+	lobby_camera.position = me.gun_eye() + Vector3(0.4, 0.1, 1.0)
+	lobby_camera.look_at(me.gun_eye() + Vector3(0.3, -0.25, 0.0))
+	await shoot.call("tool_third")
+	settings.camera_first_person = was_first_person
 	get_tree().quit()
 
 

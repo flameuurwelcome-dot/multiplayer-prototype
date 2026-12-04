@@ -4,6 +4,7 @@ const Motion := preload("res://player_motion.gd")
 
 var yaw := 0.0
 var pitch := 0.0
+var twist := 0.0 # chest turned right (radians), the head keeps looking ahead: shouldering a long gun
 var facing := Basis.IDENTITY
 var motion: Motion
 var _spine := -1
@@ -27,7 +28,7 @@ func _process_modification_with_delta(_delta: float) -> void:
 		var lean: Vector2 = motion.lean
 		var weight_shift := Basis(Vector3.RIGHT, -lean.y) * Basis(Vector3.FORWARD, lean.x)
 		_rotate_bone(skeleton, _spine, body_to_skeleton * weight_shift * body_to_skeleton.inverse())
-	var chest_yaw := clampf(yaw - clampf(yaw, -0.65, 0.65), -0.75, 0.75)
+	var chest_yaw := clampf(yaw - clampf(yaw, -0.65, 0.65), -0.75, 0.75) - twist
 	if _chest >= 0:
 		_rotate_bone(skeleton, _chest, body_to_skeleton * Basis(Vector3.UP, chest_yaw) * body_to_skeleton.inverse())
 	var head_yaw := clampf(yaw - chest_yaw, -0.98, 0.98)

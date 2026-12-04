@@ -7,3 +7,7 @@
 - Superex1110, [Sharp Explosion, Lots of Debris.wav](https://freesound.org/people/Superex1110/sounds/77535/), [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Trimmed, equalized, faded, and peak-limited for the in-game bomb.
 - qubodup (Iwan Gabovitch), [Blow Up Sound](https://freesound.org/people/qubodup/sounds/855896/), CC0. A low-passed excerpt of Seaman Kelly Meyer’s AFN Okinawa recording adds a short bass body.
 - SamsterBirdies, [Large explosion](https://freesound.org/people/SamsterBirdies/sounds/592000/), CC0. A low-passed excerpt adds the longer boom tail.
+- Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney, [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library), CC0. From the Prepared SFX Library: Walther PPQ X_39P (pistol), AR-15 D_32P (rifle) and Nova O_21P (shotgun), trimmed, faded and soft-clipped by `tools/prepare_gun_audio.py`.
+- SpringySpringo, [Gun reload sounds](https://opengameart.org/content/gun-reload-sounds), CC0. The assault rifle reload and the shotgun cock (trimmed for the dry fire click).
+- zer0_sol, [Handgun Reload Sound Effect](https://opengameart.org/content/handgun-reload-sound-effect) and [Shotgun Reload Sound effects](https://opengameart.org/content/shotgun-reload-sound-effects), CC0. The pistol reload, the pump rack and loading a shell.
+- Shell casing clinks, bullet hits and ricochets are synthesized by `tools/prepare_gun_audio.py`.

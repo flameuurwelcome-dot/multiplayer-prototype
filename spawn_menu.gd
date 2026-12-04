@@ -69,8 +69,8 @@ func _ready() -> void:
 
 	_add_section(box, "Things", ITEMS.filter(func(item: Array) -> bool: return not item[1].begins_with("pickup_")))
 	_add_section(box, "Tools", ITEMS.filter(func(item: Array) -> bool: return item[1].begins_with("pickup_")))
-	_add_section(box, "Blasters", [
-		["Pulse Blaster", "pickup_pulse"], ["Scatter Blaster", "pickup_scatter"], ["Repeater", "pickup_repeater"],
+	_add_section(box, "Guns", [
+		["Pistol", "pickup_pistol"], ["Shotgun", "pickup_shotgun"], ["Rifle", "pickup_rifle"],
 	], false)
 
 	var custom_bomb := _small_button("Custom Bomb…")

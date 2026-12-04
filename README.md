@@ -28,11 +28,12 @@ WASD moves, Space jumps, and clicking captures the mouse. Q opens the spawn menu
 
 Pick up a **Cube Resizer** with E, equip it with **5**, and drag a highlighted face edge on a **Resize Cube** with the left mouse button. Drag up or down when facing a side head-on. The opposite face stays in place. Cube and tool pickups are available in Q.
 
-Use **Q → Blasters** to spawn a Pulse Blaster, Scatter Blaster, or Repeater. Pick it up with
-**E** and switch between blasters with **7–9**. Hold left click to fire the Repeater.
-Spawn a **Sparring Bot** from the Things section. Fast props can cause damage, and falls
-leave health alone. When knocked out, press **E** or **Space** to respawn. The host can turn
-off blaster damage between players and prop impact damage on the game setup screen.
+Use **Q → Guns** to spawn a pistol, a pump shotgun or a rifle. Pick one up with **E** and
+switch between them with **7–9**. Left click shoots (hold it for the rifle), right click aims
+down the sights and **R** reloads. Spawn a **Sparring Bot** from the Things section to practise
+on. Fast props can cause damage, and falls leave health alone. When knocked out, press **E** or
+**Space** to respawn. The host can turn off gun damage between players and prop impact damage
+on the game setup screen.
 
 ## Player models
 
