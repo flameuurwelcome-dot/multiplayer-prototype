@@ -26,6 +26,7 @@ const OnlineScript := preload("res://online.gd")
 const PropsScript := preload("res://props.gd")
 const SpawnMenuScript := preload("res://spawn_menu.gd")
 const ObjMenu := preload("res://obj_import_menu.gd")
+const AvatarMenu := preload("res://avatar_import_menu.gd")
 const WorldScript := preload("res://world.gd")
 const MarketWorld := preload("res://market_world.gd")
 const SessionRules := preload("res://session_rules.gd")
@@ -52,6 +53,8 @@ var props # physics props: crates, balls, ragdolls (see props.gd)
 var combat: Combat
 var spawn_menu # the Q menu (see spawn_menu.gd)
 var obj_menu: ObjMenu
+var avatar_menu: AvatarMenu
+var _avatar_from_settings := false
 var obj_spawn := Transform3D.IDENTITY
 var download_stack: VBoxContainer
 var download_rows := {}
@@ -112,6 +115,7 @@ func _ready() -> void:
 	pause_menu.settings = settings
 	pause_menu.leave_requested.connect(_on_leave_requested)
 	pause_menu.respawn_requested.connect(_on_respawn_requested)
+	pause_menu.avatar_requested.connect(_open_avatar_menu)
 	pause_menu.lobby_settings_closed.connect(func() -> void:
 		_show_lobby_actions()
 		settings_button.grab_focus()
@@ -146,6 +150,12 @@ func _ready() -> void:
 	props.model_import_result.connect(obj_menu.finish)
 	props.model_download.connect(_show_model_download)
 	add_child(obj_menu)
+	avatar_menu = AvatarMenu.new()
+	avatar_menu.props = props
+	avatar_menu.closed.connect(_close_avatar_menu)
+	props.avatar_import_result.connect(avatar_menu.finish)
+	props.avatar_changed.connect(_on_avatar_changed)
+	add_child(avatar_menu)
 
 	sandbox_console = SandboxConsole.new()
 	sandbox_console.settings = settings
@@ -315,6 +325,7 @@ func _join(address: String) -> void:
 
 func _leave_game(message: String) -> void:
 	combat.reset()
+	avatar_menu.session_ended()
 	sandbox_console.in_game = false
 	sandbox_console.reset()
 	obj_menu.close(false)
@@ -457,6 +468,26 @@ func _on_respawn_requested() -> void:
 		pause_menu.resume()
 
 
+func _open_avatar_menu(from_settings: bool) -> void:
+	_avatar_from_settings = from_settings
+	pause_menu.pause_root.hide()
+	pause_menu.settings_root.hide()
+	avatar_menu.open()
+
+
+func _close_avatar_menu() -> void:
+	if _avatar_from_settings:
+		pause_menu.open_settings(not pause_menu.in_game)
+	elif pause_menu.in_game:
+		pause_menu.open_pause()
+
+
+func _on_avatar_changed(peer_id: int, asset: Dictionary) -> void:
+	var player := players_root.get_node_or_null(str(peer_id))
+	if player:
+		player.set_avatar(asset)
+
+
 # Spawn menu: put the chosen thing where the local player is aiming.
 func _on_spawn_requested(kind: String, bomb_settings := Vector2.ZERO) -> void:
 	if not props.can_spawn(multiplayer.get_unique_id()):
@@ -513,6 +544,9 @@ func _spawn_player(id: int) -> void:
 	var spawn_x := -3.0 if id == 1 else 3.0
 	player.position = Vector3(spawn_x, SPAWN_HEIGHT, 0.0) if _world_map == "range" else Vector3(spawn_x, 0.45, 7.0)
 	players_root.add_child(player)
+	var appearance: Dictionary = props.avatar_for(id)
+	if not appearance.is_empty():
+		player.set_avatar(appearance)
 	combat.player_added(id)
 	_update_player_count()
 
@@ -795,8 +829,10 @@ func _show_model_download(id: String, filename: String, loaded: int, total: int)
 		download_rows[id] = [row, text, progress]
 	var entry: Array = download_rows[id]
 	var percent := clampi(roundi(100.0 * loaded / total), 0, 100)
-	entry[1].text = "Receiving %s · %d%%" % [filename, percent]
-	entry[2].value = percent
+	var caption := "Receiving %s · %d%%" % [filename, percent]
+	if entry[1].text != caption:
+		entry[1].text = caption
+		entry[2].value = percent
 	if loaded < 0 or loaded == total:
 		entry[1].text = ("Import failed · " if loaded < 0 else "Received · ") + filename
 		download_rows.erase(id)
@@ -901,6 +937,7 @@ func _enter_game(title: String, details := "") -> void:
 	_set_status("")
 	_update_player_count()
 	_notify(title, "Esc opens the menu")
+	avatar_menu.enter_match()
 
 
 func _update_player_count() -> void:

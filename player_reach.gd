@@ -50,8 +50,9 @@ func update_pose(aim: Basis, holding: bool, delta: float, brace_tool := false) -
 
 
 # Reuse the mannequin's skinned arm triangles so first-person hands match the world model.
-func build_view_arms(sources: Array[MeshInstance3D], camera: Camera3D) -> Skeleton3D:
-	var skeleton := get_skeleton()
+func build_view_arms(sources: Array, camera: Camera3D, rig: Skeleton3D = null,
+		joints := PackedInt32Array()) -> Skeleton3D:
+	var skeleton := get_skeleton() if rig == null else rig
 	var view_skeleton := Skeleton3D.new()
 	camera.add_child(view_skeleton)
 	for bone in skeleton.get_bone_count():
@@ -62,14 +63,17 @@ func build_view_arms(sources: Array[MeshInstance3D], camera: Camera3D) -> Skelet
 	view_skeleton.reset_bone_poses()
 	view_skeleton.hide()
 
-	var elbows := [skeleton.find_bone("DEF-forearm.R"), skeleton.find_bone("DEF-forearm.L")]
+	var elbows := [skeleton.find_bone("DEF-forearm.R"), skeleton.find_bone("DEF-forearm.L")] if joints.is_empty() else [joints[0], joints[2]]
+	var hands := [get_end_bone(0), get_end_bone(1)] if joints.is_empty() else [joints[1], joints[3]]
+	if -1 in elbows or -1 in hands:
+		return view_skeleton
 	var elbow_positions := PackedVector3Array()
 	var forearm_directions := PackedVector3Array()
-	for i in setting_count:
+	for i in elbows.size():
 		var elbow := skeleton.get_bone_global_rest(elbows[i]).origin
 		elbow_positions.append(elbow)
-		forearm_directions.append((skeleton.get_bone_global_rest(get_end_bone(i)).origin - elbow).normalized())
-	for source in sources:
+		forearm_directions.append((skeleton.get_bone_global_rest(hands[i]).origin - elbow).normalized())
+	for source: MeshInstance3D in sources:
 		if not source.mesh or not source.skin:
 			continue
 		var source_to_skeleton := skeleton.global_transform.affine_inverse() * source.global_transform
@@ -128,7 +132,7 @@ func build_view_arms(sources: Array[MeshInstance3D], camera: Camera3D) -> Skelet
 			var material := source.get_surface_override_material(surface)
 			if not material:
 				material = source.mesh.surface_get_material(surface)
-			var view_material := material.duplicate() as StandardMaterial3D
+			var view_material := material.duplicate() as StandardMaterial3D if material is StandardMaterial3D else StandardMaterial3D.new()
 			view_material.vertex_color_use_as_albedo = true
 			view_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
 			materials.append(view_material)
