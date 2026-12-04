@@ -15,6 +15,7 @@ extends Node3D
 
 const Atmosphere := preload("res://atmosphere.gd")
 const Forest := preload("res://forest.gd")
+const Meadow := preload("res://meadow.gd")
 const IndustrialYard := preload("res://industrial_yard.gd")
 const INDUSTRIAL_LOTS := [IndustrialYard.YARD, IndustrialYard.ACCESS]
 
@@ -39,57 +40,8 @@ const MOUNTAIN_FULL := 390.0
 
 const TREE_COUNT := 420
 
-const GROUND_SHADER := """
-shader_type spatial;
-
-uniform vec3 grass_light : source_color = vec3(0.36, 0.58, 0.20);
-uniform vec3 grass_dark : source_color = vec3(0.22, 0.42, 0.13);
-uniform sampler2D grass_detail : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform vec3 dirt : source_color = vec3(0.42, 0.36, 0.25);
-uniform vec3 rock : source_color = vec3(0.45, 0.43, 0.41);
-uniform vec3 snow : source_color = vec3(0.93, 0.95, 0.98);
-
-varying vec3 world_pos;
-varying vec3 world_normal;
-varying float patches;
-varying float snow_line;
-
-float hash(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-float value_noise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-			mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-
-void vertex() {
-	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	patches = value_noise(world_pos.xz * 0.045);
-	snow_line = 95.0 + value_noise(world_pos.xz * 0.03) * 25.0;
-}
-
-void fragment() {
-	vec3 detail = texture(grass_detail, world_pos.xz / 7.0).rgb;
-	float speckle = dot(detail, vec3(0.30, 0.59, 0.11));
-	vec3 color = mix(grass_dark, grass_light, patches);
-	color *= 0.73 + speckle * 2.15;
-
-	// Steep ground turns to dirt, then rock. High ground gets snow.
-	float steep = 1.0 - normalize(world_normal).y;
-	color = mix(color, dirt, smoothstep(0.18, 0.32, steep));
-	float rock_cover = max(smoothstep(0.30, 0.48, steep), smoothstep(55.0, 80.0, world_pos.y));
-	color = mix(color, rock * (0.85 + speckle * 0.65), rock_cover);
-	color = mix(color, snow, smoothstep(snow_line, snow_line + 12.0, world_pos.y) * (1.0 - smoothstep(0.35, 0.6, steep)));
-
-	ALBEDO = color;
-	ROUGHNESS = 0.95;
-}
-"""
+const GROUND_SHADER := preload("res://valley_ground.gdshader")
+const TRACKS := [Vector4(-5.0, -2.0, -21.0, -14.0), Vector4(7.0, 8.0, 76.0, 17.0)]
 
 # Grey dev-style grid: thin lines every meter, thick lines every 4 m, plus a slight
 # checker every 4 m, so distances and speeds are easy to judge.
@@ -133,6 +85,9 @@ void fragment() {
 
 var _noise := FastNoiseLite.new()
 var _ridges := FastNoiseLite.new()
+var _ravines := FastNoiseLite.new()
+var _terrain_heights := PackedFloat32Array()
+var _terrain_points := 0
 var _grid_material: ShaderMaterial
 
 
@@ -145,6 +100,10 @@ func _ready() -> void:
 	_ridges.frequency = 0.006
 	_ridges.fractal_type = FastNoiseLite.FRACTAL_RIDGED
 	_ridges.fractal_octaves = 4
+	_ravines.seed = SEED + 27
+	_ravines.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_ravines.frequency = 0.027
+	_ravines.fractal_octaves = 3
 
 	_build_sky_and_sun()
 	_build_terrain()
@@ -155,6 +114,10 @@ func _ready() -> void:
 	yard.name = "IndustrialYard"
 	add_child(yard)
 	_build_trees()
+	var meadow := Meadow.new()
+	meadow.name = "Meadow"
+	meadow.placement = _grass_placement
+	add_child(meadow)
 
 
 # Ground height (meters) at any point on the map. Same answer on every computer.
@@ -175,8 +138,17 @@ func height_at(x: float, z: float) -> float:
 	# Mountains: a rounded square ring around the map, rough and ridged.
 	var edge := pow(pow(absf(x), 4.0) + pow(absf(z), 4.0), 0.25)
 	var mountain := smoothstep(MOUNTAIN_START, MOUNTAIN_FULL, edge)
-	var peaks := 55.0 + (_ridges.get_noise_2d(x, z) * 0.5 + 0.5) * 95.0
-	height += mountain * mountain * peaks
+	var foothill := smoothstep(145.0, 320.0, edge)
+	height += foothill * (7.0 + _noise.get_noise_2d(x * 0.43 - 89.0, z * 0.43) * 18.0) * (1.0 - flat)
+	if mountain > 0.0:
+		var warp_x := _noise.get_noise_2d(x * 0.67 + 193.0, z * 0.67) * 46.0
+		var warp_z := _noise.get_noise_2d(x * 0.67, z * 0.67 - 161.0) * 46.0
+		var crest := _ridges.get_noise_2d(x + warp_x, z + warp_z) * 0.5 + 0.5
+		var mass := _noise.get_noise_2d(x * 0.29 + 61.0, z * 0.29 + 393.0) * 24.0
+		var peaks := 37.0 + pow(crest, 1.45) * 110.0 + mass
+		var ravine := absf(_ravines.get_noise_2d(x + warp_x * 0.7, z + warp_z * 0.7))
+		var channels := 1.0 - smoothstep(0.035, 0.27, ravine)
+		height += mountain * mountain * (peaks - channels * 10.0)
 
 	# Sink the ground a little under the grid slab, so the slab sits flush.
 	if grid_distance <= 0.0:
@@ -238,6 +210,8 @@ func _build_terrain() -> void:
 		for col in points:
 			var x := -TERRAIN_HALF_SIZE + col * CELL
 			heights[row * points + col] = height_at(x, z)
+	_terrain_heights = heights
+	_terrain_points = points
 
 	var ground := StaticBody3D.new()
 	ground.name = "Ground"
@@ -264,11 +238,16 @@ func _build_terrain() -> void:
 	collision.shape = ground_mesh.create_trimesh_shape()
 	ground.add_child(collision)
 
-	var shader := Shader.new()
-	shader.code = GROUND_SHADER
 	var material := ShaderMaterial.new()
-	material.shader = shader
-	material.set_shader_parameter("grass_detail", preload("res://assets/textures/aerial_grass_rock_diff_1k.jpg"))
+	material.shader = GROUND_SHADER
+	material.set_shader_parameter("meadow_map", preload("res://assets/textures/valley_meadow.png"))
+	material.set_shader_parameter("meadow_normal", preload("res://assets/textures/valley_meadow_normal.png"))
+	material.set_shader_parameter("trail_map", preload("res://assets/textures/valley_trail.png"))
+	material.set_shader_parameter("trail_normal", preload("res://assets/textures/valley_trail_normal.png"))
+	material.set_shader_parameter("cliff_map", preload("res://assets/textures/valley_cliff.png"))
+	material.set_shader_parameter("cliff_normal", preload("res://assets/textures/valley_cliff_normal.png"))
+	material.set_shader_parameter("snow_map", preload("res://assets/textures/valley_snow.jpg"))
+	material.set_shader_parameter("tracks", PackedVector4Array(TRACKS))
 	for row in range(0, points - 1, TERRAIN_CHUNK_CELLS):
 		for col in range(0, points - 1, TERRAIN_CHUNK_CELLS):
 			var chunk_width := mini(TERRAIN_CHUNK_CELLS, points - 1 - col) + 1
@@ -294,6 +273,22 @@ func _terrain_indices(width: int, height: int) -> PackedInt32Array:
 			var c := a + width
 			indices.append_array([a, b, c, b, c + 1, c])
 	return indices
+
+
+func _ground_at(point: Vector2) -> Vector3:
+	var p := (point + Vector2.ONE * TERRAIN_HALF_SIZE) / CELL
+	var x := clampi(floori(p.x), 0, _terrain_points - 2)
+	var z := clampi(floori(p.y), 0, _terrain_points - 2)
+	var u := clampf(p.x - x, 0.0, 1.0)
+	var v := clampf(p.y - z, 0.0, 1.0)
+	var i := z * _terrain_points + x
+	var a := _terrain_heights[i]
+	var b := _terrain_heights[i + 1]
+	var c := _terrain_heights[i + _terrain_points]
+	var d := _terrain_heights[i + _terrain_points + 1]
+	if u + v <= 1.0:
+		return Vector3(a + u * (b - a) + v * (c - a), (b - a) / CELL, (c - a) / CELL)
+	return Vector3(d + (1.0 - v) * (b - d) + (1.0 - u) * (c - d), (d - c) / CELL, (d - b) / CELL)
 
 
 func _terrain_mesh(vertices: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array) -> ArrayMesh:
@@ -463,26 +458,42 @@ func _build_trees() -> void:
 		# Not on the spawn clearing, the test area or high mountainsides.
 		if Vector2(x, z).length() < SPAWN_CLEAR_RADIUS + 6.0 or is_in_test_area(x, z):
 			continue
-		var y := height_at(x, z)
-		if y > 45.0:
+		var ground := _ground_at(Vector2(x, z))
+		if ground.x > 54.0 or Vector2(ground.y, ground.z).length() > 0.64:
 			continue
-		# Thin out the open meadows; denser in a few groves.
-		if _noise.get_noise_2d(x * 0.6 + 500.0, z * 0.6) < -0.15 and y < 8.0:
+		var grove := _noise.get_noise_2d(x * 1.25 + 500.0, z * 1.25)
+		if grove < 0.02 and rng.randf() > 0.20:
 			continue
-		spots.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * tree_scale), Vector3(x, y - 0.2, z)))
+		spots.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * tree_scale),
+			Vector3(x, ground.x - 0.11, z)))
 
 	spots = spots.filter(func(spot: Transform3D) -> bool:
 		return _is_plantable(Vector2(spot.origin.x, spot.origin.z)))
-	var grass: Array[Transform3D] = []
-	for tree in spots:
-		for tuft in 5:
-			var point := tree.origin + Vector3(rng.randf_range(-4.0, 4.0), 0.0, rng.randf_range(-4.0, 4.0))
-			if not _is_plantable(Vector2(point.x, point.z)):
-				continue
-			point.y = height_at(point.x, point.z) - 0.035
-			var rotation := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * rng.randf_range(0.85, 1.7))
-			grass.append(Transform3D(rotation, point))
-	Forest.populate(self, spots, grass)
+	Forest.populate(self, spots, [])
+
+
+func _grass_placement(point: Vector2) -> Vector2:
+	if maxf(absf(point.x), absf(point.y)) > PLAY_HALF_SIZE + 27.0 or point.length_squared() < 36.0:
+		return Vector2.ZERO
+	if (is_in_test_area(point.x, point.y) or IndustrialYard.YARD.grow(0.7).has_point(point)
+			or IndustrialYard.ACCESS.grow(0.7).has_point(point)):
+		return Vector2.ZERO
+	var ground := _ground_at(point)
+	var slope := Vector2(ground.y, ground.z).length()
+	if ground.x > 42.0 or slope > 0.72:
+		return Vector2.ZERO
+	var coverage := lerpf(0.19, 1.0, smoothstep(-0.33, 0.11, _noise.get_noise_2d(point.x * 3.9 + 87.0, point.y * 3.9)))
+	for track: Vector4 in TRACKS:
+		var start := Vector2(track.x, track.y)
+		var end := Vector2(track.z, track.w)
+		var heading := end - start
+		var along := clampf((point - start).dot(heading) / heading.length_squared(), 0.0, 1.0)
+		var bend := sin(along * TAU) * sin(along * PI) * 3.0
+		var distance := point.distance_to(start + heading * along + heading.orthogonal().normalized() * bend)
+		coverage *= smoothstep(0.92, 3.0, distance)
+	coverage *= smoothstep(7.0, 15.0, point.length())
+	coverage *= (1.0 - smoothstep(29.0, 42.0, ground.x)) * (1.0 - smoothstep(0.38, 0.72, slope))
+	return Vector2(ground.x, coverage)
 
 
 func _is_plantable(point: Vector2) -> bool:

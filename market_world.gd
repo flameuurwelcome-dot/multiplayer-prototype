@@ -6,12 +6,18 @@ extends "res://map_geometry.gd"
 const Atmosphere := preload("res://atmosphere.gd")
 const Forest := preload("res://forest.gd")
 
-var _asphalt := _surface(preload("res://assets/textures/asphalt_03_diff_1k.jpg"), 4.4)
-var _gravel := _surface(preload("res://assets/textures/aerial_grass_rock_diff_1k.jpg"), 6.0)
-var _concrete := _surface(preload("res://assets/textures/concrete_floor_worn_001_diff_1k.jpg"), 3.5)
-var _brick := _surface(preload("res://assets/textures/red_bricks_04_diff_1k.jpg"), 2.5)
-var _tiles := _surface(preload("res://assets/textures/long_white_tiles_diff_1k.jpg"), 1.3)
-var _floor := _surface(preload("res://assets/textures/square_floor_diff_1k.jpg"), 2.0)
+var _asphalt := _surface(preload("res://assets/textures/asphalt_03_diff_1k.jpg"), 4.4,
+		preload("res://assets/textures/asphalt_03_nor_gl_512.png"))
+var _gravel := _surface(preload("res://assets/textures/aerial_grass_rock_diff_1k.jpg"), 6.0,
+		preload("res://assets/textures/aerial_grass_rock_nor_gl_512.png"))
+var _concrete := _surface(preload("res://assets/textures/concrete_floor_worn_001_diff_1k.jpg"), 3.5,
+		preload("res://assets/textures/concrete_floor_worn_001_nor_gl_512.png"))
+var _brick := _surface(preload("res://assets/textures/red_bricks_04_diff_1k.jpg"), 2.5,
+		preload("res://assets/textures/red_bricks_04_nor_gl_512.png"))
+var _tiles := _surface(preload("res://assets/textures/long_white_tiles_diff_1k.jpg"), 1.3,
+		preload("res://assets/textures/long_white_tiles_nor_gl_512.png"))
+var _floor := _surface(preload("res://assets/textures/square_floor_diff_1k.jpg"), 2.0,
+		preload("res://assets/textures/square_floor_nor_gl_512.png"))
 var _steel := _color_material(Color("#253335"))
 var _teal := _color_material(Color("#317c74"))
 var _ivory := _color_material(Color("#e8e5d0"))

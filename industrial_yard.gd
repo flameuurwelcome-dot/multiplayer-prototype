@@ -3,14 +3,16 @@ extends "res://map_geometry.gd"
 const YARD := Rect2(-153.0, -94.0, 120.0, 94.0)
 const ACCESS := Rect2(-33.0, -19.0, 21.0, 10.0)
 
-var _asphalt := _surface(preload("res://assets/textures/asphalt_03_diff_1k.jpg"), 4.0)
+var _asphalt := _surface(preload("res://assets/textures/asphalt_03_diff_1k.jpg"), 4.0,
+		preload("res://assets/textures/asphalt_03_nor_gl_512.png"))
 var _concrete := _surface(preload("res://assets/textures/concrete_floor_worn_001_diff_1k.jpg"), 4.0,
 		preload("res://assets/textures/concrete_floor_worn_001_nor_gl_512.png"))
 var _metal := _surface(preload("res://assets/textures/corrugated_iron_02_diff_1k.jpg"), 2.2,
 		preload("res://assets/textures/corrugated_iron_02_nor_gl_512.png"))
 var _brick := _surface(preload("res://assets/textures/red_bricks_04_diff_1k.jpg"), 2.8,
 		preload("res://assets/textures/red_bricks_04_nor_gl_512.png"))
-var _wood := _surface(preload("res://assets/textures/plywood_diff_1k.jpg"), 2.0)
+var _wood := _surface(preload("res://assets/textures/plywood_diff_1k.jpg"), 2.0,
+		preload("res://assets/textures/plywood_nor_gl_512.png"))
 var _steel := _color_material(Color("#26333b"))
 var _glass := _color_material(Color("#233c46"))
 var _paint := _color_material(Color("#caa65c"))

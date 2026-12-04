@@ -22,7 +22,13 @@ Concrete Floor Worn 001: https://polyhaven.com/a/concrete_floor_worn_001
 Corrugated Iron 02: https://polyhaven.com/a/corrugated_iron_02
 Red Bricks 04: https://polyhaven.com/a/red_bricks_04
 Plywood: https://polyhaven.com/a/plywood
-Color maps were sourced at 1K. Normal maps were downsampled to 512 pixels.
+Color maps were sourced at 1K.
+Range terrain uses Forrest Ground 01, Grass Path 2, Rock Face 03 and Snow 02.
+https://polyhaven.com/a/forrest_ground_01
+https://polyhaven.com/a/grass_path_2
+https://polyhaven.com/a/rock_face_03
+https://polyhaven.com/a/snow_02
+Color and roughness are packed together on the meadow, trail and rock textures.
 
 Sedan mesh, paint, and materials
 Provided from the Casual Driving Simulator project (Models/sedan).
@@ -35,7 +41,7 @@ Douglas fir meshes generated for this project with Blender Sapling Tree Gen
 https://extensions.blender.org/add-ons/sapling-tree-gen/
 Pine bark and needle texture from Poly Haven, CC0 1.0
 Pine Bark by Dimitrios Savva — https://polyhaven.com/a/pine_bark
-Pine Tree 01 twig color and opacity maps, cropped and combined — https://polyhaven.com/a/pine_tree_01
+Pine Tree 01 twig color and opacity maps, arranged into layered branch cards — https://polyhaven.com/a/pine_tree_01
 
 Blaster models: Kenney, Blaster Kit 2.1 (CC0 1.0)
 https://kenney-assets.itch.io/blaster-kit

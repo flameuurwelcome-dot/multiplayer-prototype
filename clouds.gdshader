@@ -1,48 +1,74 @@
-shader_type spatial;
-render_mode unshaded, fog_disabled, cull_disabled, depth_draw_never, shadows_disabled;
+shader_type canvas_item;
+render_mode unshaded, blend_disabled;
+
+uniform mat3 camera_basis;
+uniform mat4 inverse_projection;
+uniform vec3 camera_origin;
 
 uniform sampler2D cover_texture : filter_linear_mipmap, repeat_enable;
+uniform sampler3D erosion_texture : filter_linear, repeat_enable;
 uniform vec3 sun_direction = vec3(0.3, 0.8, 0.5);
 uniform float daylight = 1.0;
 uniform float warmth = 0.0;
+uniform int march_steps = 8;
 
-varying vec3 sky_ray;
+const float BASE = 335.0;
+const float TOP = 520.0;
 
-void vertex() {
-#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
-	POSITION = vec4(VERTEX.xy, -0.999999, 1.0);
-#else
-	POSITION = vec4(VERTEX.xy, 0.000001, 1.0);
-#endif
-	vec4 ray = INV_PROJECTION_MATRIX * vec4(VERTEX.xy, 1.0, 1.0);
-	sky_ray = mat3(INV_VIEW_MATRIX) * ray.xyz;
-}
-
-float cloud_cover(vec2 uv) {
-	float base = texture(cover_texture, uv).r;
-	float detail = texture(cover_texture, uv * 3.7 - vec2(0.29, 0.47)).r;
-	return base * 0.85 + detail * 0.15;
+float density_at(vec3 pos, float lod) {
+	float height = (pos.y - BASE) / (TOP - BASE);
+	vec2 uv = pos.xz * 0.00061;
+	float cover = textureLod(cover_texture, uv, lod).r;
+	float profile = smoothstep(0.0, 0.30, height) * (1.0 - smoothstep(0.61, 1.0, height));
+	float shape = cover + 0.23 * profile - 0.73;
+	if (shape < -0.09) {
+		return 0.0;
+	}
+	float erosion = textureLod(erosion_texture, pos * 0.0036, 0.0).r;
+	return clamp((shape + (erosion - 0.53) * 0.38) * 4.0, 0.0, 1.0) * profile;
 }
 
 void fragment() {
-	vec3 view = normalize(sky_ray);
-	if (view.y < 0.02) {
-		discard;
+	vec2 ndc = vec2(UV.x * 2.0 - 1.0, 1.0 - UV.y * 2.0);
+	vec4 ray = inverse_projection * vec4(ndc, 1.0, 1.0);
+	vec3 view = normalize(camera_basis * ray.xyz);
+	vec3 origin = camera_origin;
+	float transmittance = 1.0;
+	vec3 incident = vec3(0.0);
+	if (abs(view.y) > 0.024) {
+		float a = (BASE - origin.y) / view.y;
+		float b = (TOP - origin.y) / view.y;
+		float start = max(min(a, b), 0.0);
+		float end = min(max(a, b), 4200.0);
+		if (end > start) {
+			float step_size = (end - start) / float(march_steps);
+			vec3 wind = vec3(2.1, 0.0, 0.8) * TIME;
+			float lod = log2(max(start * 0.00054, 1.0));
+			float phase = 0.77 + 0.56 * pow(max(dot(view, sun_direction), 0.0), 7.0);
+			vec3 fill = mix(vec3(0.018, 0.027, 0.049), vec3(0.37, 0.46, 0.60), daylight);
+			vec3 sun_color = mix(vec3(0.97, 0.98, 0.97), vec3(1.08, 0.63, 0.36), warmth);
+			float jitter = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+			for (int i = 0; i < march_steps; i++) {
+				float depth = start + (float(i) + mix(0.37, 0.63, jitter)) * step_size;
+				vec3 pos = origin + wind + view * depth;
+				float density = density_at(pos, lod);
+				if (density > 0.005) {
+					float shadow = density_at(pos + sun_direction * 43.0, lod);
+					float scattered = exp(-2.5 * shadow - 0.87 * density);
+					vec3 light = fill + sun_color * scattered * phase * daylight;
+					float opacity = 1.0 - exp(-density * step_size * 0.019);
+					incident += light * opacity * transmittance;
+					transmittance *= 1.0 - opacity;
+				}
+				if (transmittance < 0.035) {
+					break;
+				}
+			}
+			float distance_fade = 1.0 - smoothstep(2000.0, 4200.0, start);
+			incident *= distance_fade;
+			transmittance = mix(1.0, transmittance, distance_fade);
+		}
 	}
-	vec2 wind = vec2(0.0013, 0.00054) * TIME;
-	vec2 uv = view.xz * 0.39 / (view.y + 0.14) + wind;
-	float density = cloud_cover(uv);
-	float cloud_alpha = smoothstep(0.50, 0.66, density) * smoothstep(0.02, 0.21, view.y) * 0.88;
-	float backlight = max(dot(view, sun_direction), 0.0);
-	float tint = clamp((density - cloud_cover(uv + sun_direction.xz * 0.035)) * 6.0 + 0.51, 0.0, 1.0);
-	vec3 shade = mix(vec3(0.04, 0.062, 0.11), vec3(0.43, 0.52, 0.66), daylight);
-	vec3 lit = mix(vec3(0.16, 0.19, 0.26), mix(vec3(1.15, 1.22, 1.32), vec3(1.0, 0.48, 0.25), warmth), daylight);
-	vec3 cloud = mix(shade, lit, tint) + vec3(0.28, 0.17, 0.08) * pow(backlight, 12.0) * daylight;
-	float moon_dot = dot(view, -sun_direction);
-	float moon = smoothstep(0.99983, 0.99987, moon_dot) * (1.0 - daylight);
-	if (cloud_alpha + moon < 0.002) {
-		discard;
-	}
-	ALBEDO = mix(vec3(1.4, 1.52, 1.62) * moon, cloud, cloud_alpha);
-	ALPHA = moon * (1.0 - cloud_alpha) + cloud_alpha;
+	// Premultiply before upsampling so cloud edges stay clean against the sky.
+	COLOR = vec4(incident * 0.5, 1.0 - transmittance);
 }

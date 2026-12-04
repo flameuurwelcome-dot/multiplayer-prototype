@@ -34,7 +34,9 @@ void sky() {
 		float dark = 1.0 - smoothstep(-0.36, -0.13, solar_height);
 		night += texture(stars, SKY_COORDS).rgb * dark * smoothstep(-0.015, 0.12, view.y);
 	}
-	vec3 above_ground = mix(night, daylight, day) + late_light + sunlight * sundisk * 7.5;
+	float moon = smoothstep(0.99983, 0.99987, -cos_scatter) * (1.0 - day);
+	vec3 above_ground = mix(night, daylight, day) + late_light + sunlight * sundisk * 7.5
+		+ vec3(1.14, 1.29, 1.49) * moon;
 	vec3 below_ground = mix(vec3(0.008, 0.014, 0.023), vec3(0.25, 0.33, 0.37), day);
 	COLOR = mix(below_ground, above_ground, smoothstep(-0.21, 0.02, view.y));
 }
