@@ -1,8 +1,7 @@
 extends MeshInstance3D
 
 const RANGE := 20.0
-const MIN_SIZE := 0.25
-const MAX_SIZE := 8.0
+const MIN_SIZE := 0.01
 
 var dragging := false
 var _body: RigidBody3D
@@ -60,13 +59,13 @@ func begin(camera: Camera3D) -> void:
 
 
 func drag(relative: Vector2) -> void:
-	_requested_size = clampf(_requested_size + relative.dot(_drag_vector) * _units_per_pixel, MIN_SIZE, MAX_SIZE)
+	_requested_size = maxf(_requested_size + relative.dot(_drag_vector) * _units_per_pixel, MIN_SIZE)
 
 
 func send_size(props: Node) -> void:
 	if not dragging or not is_instance_valid(_body):
 		return
-	var size := clampf(snappedf(_requested_size, 0.05), MIN_SIZE, MAX_SIZE)
+	var size := maxf(snappedf(_requested_size, 0.01), MIN_SIZE)
 	if not is_equal_approx(size, _last_sent):
 		props.request_resize(_body.get_meta("prop_name"), _axis, _side, size)
 		_last_sent = size

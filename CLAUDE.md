@@ -41,13 +41,13 @@ and grab them. Keep this file current: when something here stops being true, fix
 |------|------------|
 | `boot.tscn` / `boot.gd` | Main scene. The auto-updater; changes to `main.tscn` when done |
 | `main.gd` | Main menu (one centered card; the Join box takes a room code or an IP), host/join, spawning players, notifications (top right), test modes |
-| `world.gd` | The map: grass terrain, trees, test grid area, mountain border, sky/sun |
+| `world.gd`, `industrial_yard.gd` | The map: chunked terrain and trees, industrial buildings and lights, test grid, mountains, sky and sun |
 | `player.gd` | Movement, camera (F5 first/third person), animations, tools, VClip flight |
 | `player_stride.gd` | Holds the walking toes in place during contact and adjusts knee and pelvis poses for reach |
 | `inventory.gd` | Hotbar inventory (tools you own, keys 1-6 / scroll) and its HUD at the bottom center; local player only |
 | `items.gd` | Tool list (names, slots, colors) and the tool pickup props you press E on |
 | `car.gd` | The car: a VehicleBody3D on the host (sprung wheels, tire grip, rear-wheel drive), a frozen copy with animated wheels on guests; drive logic, self-righting |
-| `props.gd` | Spawned physics props (ragdoll, crate, ball, car, bomb, tool pickups, OBJ imports; no limit on how many, but at most 8 imported models), syncing, grab/push/freeze/remove, welds, car drivers, pickups, bomb blasts |
+| `props.gd` | Spawned physics props (ragdoll, crate, ball, car, bomb, tool pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, pickups, bomb blasts |
 | `spawn_menu.gd` | Q spawn menu: slim panel on the left edge, sections fold up when you click their heading |
 | `obj_import_menu.gd`, `obj_model.gd` | Import menu, spinning preview, bounded OBJ geometry, and rigid-body mesh/collision building |
 | `grab_outline.gd`, `grab_outline.gdshader` | Outline drawn on props you can grab |
@@ -177,7 +177,8 @@ a wall) and it blows everything nearby away.
 
 Map: spawn box at the center of a grassy clearing; the grey test grid (150 x 150 m, with
 ramps, stairs, cubes, a wall and a 20 m tower) is about 75 m east; mountains ring the
-edge and invisible walls stop walkers 330 m out. The photo the owner sent (`assets/sky_face.png`)
+edge and invisible walls stop walkers 330 m out. The industrial yard is northwest of spawn
+and contains two warehouses, a workshop and a site office. The photo the owner sent (`assets/sky_face.png`)
 hangs 500 m above the spawn at 4.5% opacity on purpose (`world.gd`); it is meant to be
 barely visible. The host spawns one donut near the spawn box with the starting items.
 
@@ -198,6 +199,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 25 (custom bombs, player knockback, heavier blast audio,
-  blended ground movement, and foot placement on uneven ground).
+- Published update: version 26 (industrial yard, sourced textures, rendering optimizations,
+  open-ended sandbox settings and more than two players per session).
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

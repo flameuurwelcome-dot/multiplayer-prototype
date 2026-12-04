@@ -10,11 +10,17 @@ extends Node3D
 ##   - Spawn: the white box at (0, 0, 0) on a flat clearing.
 ##   - Test grid: a 150 x 150 m grey grid slab centered at (150, 0, 0), with ramps,
 ##     stairs and blocks of known sizes to try physics on.
+##   - Industrial yard: warehouses, workshop and site office northwest of spawn.
 ##   - Mountains rise from about 250 m out and fill the edge of the map.
+
+const IndustrialYard := preload("res://industrial_yard.gd")
+const INDUSTRIAL_LOTS := [IndustrialYard.YARD, IndustrialYard.ACCESS]
 
 const SEED := 20261203
 
 const TERRAIN_HALF_SIZE := 480.0 # terrain reaches 480 m from the center in every direction
+const TERRAIN_CHUNK_CELLS := 40
+const TREE_CHUNK_SIZE := 96.0
 const CELL := 3.0 # meters between terrain points
 const PLAY_HALF_SIZE := 330.0 # invisible walls stop walking players here (deep in the foothills)
 
@@ -33,12 +39,15 @@ shader_type spatial;
 
 uniform vec3 grass_light : source_color = vec3(0.36, 0.58, 0.20);
 uniform vec3 grass_dark : source_color = vec3(0.22, 0.42, 0.13);
+uniform sampler2D grass_detail : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 dirt : source_color = vec3(0.42, 0.36, 0.25);
 uniform vec3 rock : source_color = vec3(0.45, 0.43, 0.41);
 uniform vec3 snow : source_color = vec3(0.93, 0.95, 0.98);
 
 varying vec3 world_pos;
 varying vec3 world_normal;
+varying float patches;
+varying float snow_line;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -55,21 +64,22 @@ float value_noise(vec2 p) {
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	patches = value_noise(world_pos.xz * 0.045);
+	snow_line = 95.0 + value_noise(world_pos.xz * 0.03) * 25.0;
 }
 
 void fragment() {
-	// Grass: big soft patches plus fine speckle so it doesn't look like flat paint.
-	float patches = value_noise(world_pos.xz * 0.045) * 0.65 + value_noise(world_pos.xz * 0.21) * 0.35;
-	float speckle = value_noise(world_pos.xz * 2.7);
+	vec3 detail = texture(grass_detail, world_pos.xz / 7.0).rgb;
+	float speckle = dot(detail, vec3(0.30, 0.59, 0.11));
 	vec3 color = mix(grass_dark, grass_light, patches);
-	color *= 0.9 + speckle * 0.18;
+	color *= 0.73 + speckle * 2.15;
 
 	// Steep ground turns to dirt, then rock. High ground gets snow.
-	float steep = 1.0 - world_normal.y;
+	float steep = 1.0 - normalize(world_normal).y;
 	color = mix(color, dirt, smoothstep(0.18, 0.32, steep));
-	color = mix(color, rock * (0.85 + speckle * 0.3), smoothstep(0.30, 0.48, steep) + smoothstep(55.0, 80.0, world_pos.y));
-	float snow_line = 95.0 + value_noise(world_pos.xz * 0.03) * 25.0;
-	color = mix(color, snow, smoothstep(snow_line, snow_line + 12.0, world_pos.y) * smoothstep(0.6, 0.35, steep));
+	float rock_cover = max(smoothstep(0.30, 0.48, steep), smoothstep(55.0, 80.0, world_pos.y));
+	color = mix(color, rock * (0.85 + speckle * 0.65), rock_cover);
+	color = mix(color, snow, smoothstep(snow_line, snow_line + 12.0, world_pos.y) * (1.0 - smoothstep(0.35, 0.6, steep)));
 
 	ALBEDO = color;
 	ROUGHNESS = 0.95;
@@ -135,6 +145,9 @@ func _ready() -> void:
 	_build_terrain()
 	_build_boundary()
 	_build_test_grid()
+	var yard := IndustrialYard.new()
+	yard.name = "IndustrialYard"
+	add_child(yard)
 	_build_trees()
 
 
@@ -147,6 +160,10 @@ func height_at(x: float, z: float) -> float:
 	var flat := smoothstep(SPAWN_CLEAR_RADIUS + 25.0, SPAWN_CLEAR_RADIUS, spawn_distance)
 	var grid_distance := _distance_outside_grid(x, z)
 	flat = maxf(flat, smoothstep(30.0, 0.0, grid_distance))
+	var point := Vector2(x, z)
+	for lot: Rect2 in INDUSTRIAL_LOTS:
+		var distance := point.distance_to(point.clamp(lot.position, lot.end))
+		flat = maxf(flat, 1.0 - smoothstep(3.0, 15.0, distance))
 	var height := hills * (1.0 - flat)
 
 	# Mountains: a rounded square ring around the map, rough and ridged.
@@ -246,7 +263,6 @@ func _build_terrain() -> void:
 	# Visuals: a smooth mesh through the grid of points.
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
-	var indices := PackedInt32Array()
 	vertices.resize(points * points)
 	normals.resize(points * points)
 	for row in points:
@@ -258,14 +274,46 @@ func _build_terrain() -> void:
 			var up := heights[maxi(row - 1, 0) * points + col]
 			var down := heights[mini(row + 1, points - 1) * points + col]
 			normals[i] = Vector3(left - right, 2.0 * CELL, up - down).normalized()
-	for row in points - 1:
-		for col in points - 1:
-			var a := row * points + col
-			var b := a + 1
-			var c := a + points
-			var d := c + 1
-			indices.append_array([a, b, c, b, d, c])
+	var ground_mesh := _terrain_mesh(vertices, normals, _terrain_indices(points, points))
 
+	# Keep the continuous trimesh for thin ragdoll limbs while culling visuals in chunks.
+	var collision := CollisionShape3D.new()
+	collision.shape = ground_mesh.create_trimesh_shape()
+	ground.add_child(collision)
+
+	var shader := Shader.new()
+	shader.code = GROUND_SHADER
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	material.set_shader_parameter("grass_detail", preload("res://assets/textures/aerial_grass_rock_diff_1k.jpg"))
+	for row in range(0, points - 1, TERRAIN_CHUNK_CELLS):
+		for col in range(0, points - 1, TERRAIN_CHUNK_CELLS):
+			var chunk_width := mini(TERRAIN_CHUNK_CELLS, points - 1 - col) + 1
+			var chunk_height := mini(TERRAIN_CHUNK_CELLS, points - 1 - row) + 1
+			var chunk_vertices := PackedVector3Array()
+			var chunk_normals := PackedVector3Array()
+			for offset in chunk_height:
+				var start := (row + offset) * points + col
+				chunk_vertices.append_array(vertices.slice(start, start + chunk_width))
+				chunk_normals.append_array(normals.slice(start, start + chunk_width))
+			var visual := MeshInstance3D.new()
+			visual.mesh = _terrain_mesh(chunk_vertices, chunk_normals, _terrain_indices(chunk_width, chunk_height))
+			visual.material_override = material
+			ground.add_child(visual)
+
+
+func _terrain_indices(width: int, height: int) -> PackedInt32Array:
+	var indices := PackedInt32Array()
+	for row in height - 1:
+		for col in width - 1:
+			var a := row * width + col
+			var b := a + 1
+			var c := a + width
+			indices.append_array([a, b, c, b, c + 1, c])
+	return indices
+
+
+func _terrain_mesh(vertices: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array) -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -273,21 +321,7 @@ func _build_terrain() -> void:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-
-	# Collision: exactly the same triangles. (A height map shape was tried first, but
-	# thin ragdoll limbs got stuck inside it.)
-	var collision := CollisionShape3D.new()
-	collision.shape = mesh.create_trimesh_shape()
-	ground.add_child(collision)
-
-	var shader := Shader.new()
-	shader.code = GROUND_SHADER
-	var material := ShaderMaterial.new()
-	material.shader = shader
-	var visual := MeshInstance3D.new()
-	visual.mesh = mesh
-	visual.material_override = material
-	ground.add_child(visual)
+	return mesh
 
 
 # Invisible walls in the foothills, so walking players can't wander off the map.
@@ -392,6 +426,7 @@ func _build_trees() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = SEED + 2
 	var spots: Array[Transform3D] = []
+	var chunks := {}
 	var attempts := 0
 	while spots.size() < TREE_COUNT and attempts < TREE_COUNT * 20:
 		attempts += 1
@@ -415,6 +450,7 @@ func _build_trees() -> void:
 	trunk_mesh.bottom_radius = 0.32
 	trunk_mesh.height = 3.0
 	trunk_mesh.radial_segments = 8
+	trunk_mesh.rings = 0
 	var trunk_material := StandardMaterial3D.new()
 	trunk_material.albedo_color = Color(0.40, 0.27, 0.17)
 	trunk_mesh.material = trunk_material
@@ -423,20 +459,30 @@ func _build_trees() -> void:
 	var leaf_material := StandardMaterial3D.new()
 	leaf_material.albedo_color = Color(0.16, 0.38, 0.17)
 	leaf_material.roughness = 0.9
-	var cones: Array[Mesh] = []
-	for size in [[2.3, 3.0], [1.8, 2.6], [1.2, 2.2]]:
+	var foliage := SurfaceTool.new()
+	foliage.begin(Mesh.PRIMITIVE_TRIANGLES)
+	foliage.set_material(leaf_material)
+	for dimensions in [Vector3(2.3, 3.0, 3.4), Vector3(1.8, 2.6, 4.8), Vector3(1.2, 2.2, 6.1)]:
 		var cone := CylinderMesh.new()
 		cone.top_radius = 0.0
-		cone.bottom_radius = size[0]
-		cone.height = size[1]
+		cone.bottom_radius = dimensions.x
+		cone.height = dimensions.y
 		cone.radial_segments = 10
-		cone.material = leaf_material
-		cones.append(cone)
-	var cone_heights := [3.4, 4.8, 6.1]
-
-	_add_multimesh("TreeTrunks", trunk_mesh, spots, Vector3(0.0, 1.5, 0.0))
-	for i in cones.size():
-		_add_multimesh("TreeLeaves%d" % i, cones[i], spots, Vector3(0.0, cone_heights[i], 0.0))
+		cone.rings = 0
+		foliage.append_from(cone, 0, Transform3D(Basis(), Vector3.UP * dimensions.z))
+	var leaf_mesh := foliage.commit()
+	spots = spots.filter(func(spot: Transform3D) -> bool:
+		var point := Vector2(spot.origin.x, spot.origin.z)
+		return not IndustrialYard.YARD.grow(4.0).has_point(point) and not IndustrialYard.ACCESS.grow(3.0).has_point(point))
+	for spot in spots:
+		var cell := Vector2i(floori(spot.origin.x / TREE_CHUNK_SIZE), floori(spot.origin.z / TREE_CHUNK_SIZE))
+		if not chunks.has(cell):
+			var batch: Array[Transform3D] = []
+			chunks[cell] = batch
+		chunks[cell].append(spot)
+	for cell in chunks:
+		_add_multimesh("TreeTrunks_%d_%d" % [cell.x, cell.y], trunk_mesh, chunks[cell], Vector3.UP * 1.5)
+		_add_multimesh("TreeLeaves_%d_%d" % [cell.x, cell.y], leaf_mesh, chunks[cell], Vector3.ZERO)
 
 	# Each trunk gets a solid cylinder so players and props bump into it.
 	var collisions := StaticBody3D.new()
