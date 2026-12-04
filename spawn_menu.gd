@@ -11,6 +11,10 @@ const ITEMS := [
 	["Ragdoll Dummy", "ragdoll"],
 	["Crate", "crate"],
 	["Ball", "ball"],
+	["Car", "car"],
+	["Gravity Gun", "pickup_gravity"],
+	["Launcher", "pickup_launcher"],
+	["Remover", "pickup_remover"],
 ]
 
 const InterfaceTheme := preload("res://interface_theme.tres")

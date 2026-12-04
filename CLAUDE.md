@@ -43,8 +43,10 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `main.gd` | Lobby UI, host/join, spawning players, notifications, test modes |
 | `world.gd` | The map: grass terrain, trees, test grid area, mountain border, sky/sun |
 | `player.gd` | Movement, camera (F5 first/third person), animations, tools, VClip flight |
-| `inventory.gd` | Tool slots (keys 1-4 / scroll) and their HUD; only on your own player |
-| `props.gd` | Spawned physics props (ragdoll, crate, ball), syncing, grab/push/freeze/remove |
+| `inventory.gd` | Hotbar inventory (tools you own, keys 1-4 / scroll) and its HUD; local player only |
+| `items.gd` | Tool list (names, slots, colors) and the tool pickup props you press E on |
+| `car.gd` | The car: chassis, two axles, four wheels on hinge motors; host-side drive logic |
+| `props.gd` | Spawned physics props (ragdoll, crate, ball, car, tool pickups), syncing, grab/push/freeze/remove, car drivers, pickups |
 | `spawn_menu.gd` | Q spawn menu |
 | `grab_outline.gd`, `grab_outline.gdshader` | Outline drawn on props you can grab |
 | `pause_menu.gd` | Esc menu: settings, Match Info (room code, players, controls) |
@@ -69,7 +71,15 @@ Almost everything is built in code. The `.tscn` files are tiny.
   follow positions synced at 20 Hz. Grabbing: the client sends a target point and the
   host pushes the prop there with impulses. Late joiners get `send_everything_to`.
   The other tools work the same way: guests ask the host (`request_push`,
-  `request_freeze`, `request_remove` in `props.gd`) and the host does it for everyone.
+  `request_remove`, `begin_grab`/`end_grab(freeze)` in `props.gd`) and the host does it for everyone.
+- Cars are props too (kind `car`). The host keeps who drives which car (`_drivers`, sent to
+  everyone with `_set_driver`); the driver sends throttle/steer/brake every physics frame
+  (`send_drive_input`) and the host turns them into hinge-motor commands (`car.gd`). The
+  driver's player sits at `Car.SEAT` with its collision off on every computer.
+- Tool pickups are props of kind `pickup_<tool>`. E asks the host (`request_pickup`); the
+  host deletes the pickup and sends the tool to that player (`tool_received`). The host
+  spawns a car and two of each tool near the spawn box when a game starts (not with
+  `--test-props`, so that test's prop names stay prop_1..3).
 - The map is generated from a fixed seed (`world.gd`), so every computer builds the same
   terrain and trees without sending anything. Change the seed or the shape and everyone
   needs the same version.
@@ -106,8 +116,13 @@ has in memory, not what's on disk.
 - Headless with the console exe: `--headless --path . --quit-after 600 -- --host`, and a
   second process with `-- --join 127.0.0.1`. Other launch args: `--test-props` (host
   spawns props and grabs one), `--test-client` (client grabs a prop, then checks tool
-  switching, launch, freeze and remove). Run the host with `--test-props` and the guest
+  launch, freeze and remove). Run the host with `--test-props` and the guest
   with `--test-client` together.
+- `--test-car` (with `--host`): drives a car with a pretend driver and prints speed, yaw,
+  steering and whether it stays upright.
+- `--test-items` (guest; host with plain `--host` and a long `--quit-after`, e.g. 4000, or
+  the host quits first and the guest's props vanish): picks up tools, drops one, uses the
+  Launcher, then drives the starting car with real key presses and gets out with E.
 - `--test-world` (not headless, e.g. `--path . --resolution 1280x720 -- --test-world`)
   checks ground collision and saves screenshots of the map and the tool HUD as
   `world_test_*.png` in `%APPDATA%\Godot\app_userdata\Multiplayer Prototype\`.
@@ -118,10 +133,15 @@ has in memory, not what's on disk.
 
 WASD move (Shift sprint, Ctrl crouch), Space jump, click to capture the mouse, Q spawn
 menu, V VClip flight (Space up, Ctrl down), F5 camera, Esc pause menu.
-Tools: 1-4 or scroll to switch. 1 Hands (click shoves), 2 Grabber (hold click, scroll for
-distance, right click freezes it in place; grabbing again unfreezes), 3 Launcher (click
-launches, right click pulls), 4 Remover (click deletes a prop). While holding a prop,
-hold R and move the mouse to rotate it (R + Ctrl snaps to 45 degrees).
+Hotbar: you start with only Hands. E picks up a tool lying in the world (two of each lie in
+front of the spawn box; the Q menu spawns more), G drops the one in your hand. 1-4 or
+scroll switches. 1 Hands (click shoves), 2 Gravity Gun (hold click to drag, scroll for
+distance, hold R to rotate, R + Ctrl snaps 45 degrees, right click freezes it in place;
+grabbing again unfreezes), 3 Launcher (right click picks a prop up and holds it in front of
+you, click fires it; click without holding punts what you aim at), 4 Remover (click
+deletes a prop).
+Car: E to get in or out. W/S throttle and reverse, A/D steer, Space brake. A car with
+nobody in it keeps its handbrake on.
 
 Map: spawn box at the center of a grassy clearing; the grey test grid (150 x 150 m, with
 ramps, stairs, cubes, a wall and a 20 m tower) is about 75 m east; mountains ring the
