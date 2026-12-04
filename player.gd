@@ -370,18 +370,19 @@ func _update_grab_visuals() -> void:
 	var origin := cam_yaw.to_global(Vector3(0.32, -0.37, -0.28)) + render_offset
 	var attachment := grab_body.get_global_transform_interpolated() * grab_local_point
 	var end := attachment - origin
-	var length := end.length()
-	if length < 0.01:
+	if end.length_squared() < 0.0001:
 		grab_line.hide()
 		return
-	_draw_grab_beam(origin, end, length, camera.global_position + render_offset)
+	_draw_grab_beam(origin, end, camera.global_position + render_offset)
 
 
-func _draw_grab_beam(origin: Vector3, end: Vector3, length: float, eye: Vector3) -> void:
+func _draw_grab_beam(origin: Vector3, end: Vector3, eye: Vector3) -> void:
 	var aim := camera.global_basis
-	var bend := minf(length * 0.38, 1.6)
-	var start_control := (-aim.z + aim.x * 0.35) * bend
-	var end_control := end * 0.76 + aim.y * bend * 0.2
+	var drift := (origin + end - eye).slide(aim.z)
+	# Let small physics corrections settle without bending the beam.
+	var bend := drift.limit_length(1.0) * smoothstep(0.12, 0.65, drift.length())
+	var start_control := end / 3.0 - bend * 0.8
+	var end_control := end * (2.0 / 3.0) - bend * 0.35
 
 	var beam := grab_line.mesh as ImmediateMesh
 	beam.clear_surfaces()
