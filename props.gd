@@ -16,9 +16,12 @@ const Sfx := preload("res://sfx.gd")
 ## (20 times a second). When a guest spawns or grabs something, their game asks
 ## the host to do it. That way both screens always agree.
 
-const KINDS := ["ragdoll", "crate", "ball", "resize_cube", "donut"]
+const KINDS := ["ragdoll", "crate", "ball", "resize_cube", "donut", "bomb"]
 const IMPACT_SPEED := 3.0 # sudden speed loss (m/s in one physics frame) that makes a thud
-const MAX_PROPS := 40
+const BOMB_TRIGGER := 7.0 # sudden speed change (m/s in one physics frame) that sets a bomb off
+const BOMB_ARM_TIME := 1000 # ms after spawning before a bomb can go off
+const BLAST_RADIUS := 12.0
+const BLAST_SPEED := 40.0 # how fast things right next to a bomb get thrown (m/s); less farther out
 const SYNC_INTERVAL := 1.0 / 20.0
 const FOLLOW_SMOOTHING := 22.0 # how quickly copies glide to the host's positions
 
@@ -158,7 +161,7 @@ func _drive_cars(delta: float) -> void:
 			input = [0.0, 0.0, true, input[3]]
 		if _drive_inputs.has(prop.name):
 			_drive_inputs[prop.name] = input
-		Car.apply_drive(prop, input[0], input[1], input[2])
+		Car.apply_drive(prop, input[0], input[1], input[2], not _drivers.has(prop.name), delta)
 
 
 # ---------------------------------------------------------------------------
@@ -331,6 +334,7 @@ func _push_as_host(prop_name: String, velocity_change: Vector3) -> void:
 	_set_frozen_as_host(prop_name, false)
 	velocity_change = velocity_change.limit_length(MAX_PUSH_SPEED)
 	_sound_as_host("whoosh", prop, velocity_change.length() / MAX_PUSH_SPEED)
+	prop.set_meta("pushed_until", Time.get_ticks_msec() + 150) # a bomb goes off when it lands, not when thrown
 	for body in _bodies_of(prop):
 		body.sleeping = false
 		body.apply_central_impulse(velocity_change * body.mass)
@@ -374,7 +378,7 @@ func _ask_host_to_clear() -> void:
 
 
 func _spawn_as_host(kind: String, where: Transform3D, creator: int) -> void:
-	if not _is_known_kind(kind) or not where.is_finite() or get_child_count() >= MAX_PROPS:
+	if not _is_known_kind(kind) or not where.is_finite(): # no limit on how many
 		return
 	var prop_name := "prop_%d" % _next_id
 	_next_id += 1
@@ -642,6 +646,9 @@ func _physics_process(delta: float) -> void:
 			var goal: Array = _targets[body]
 			body.global_position = body.global_position.lerp(goal[0], t)
 			body.quaternion = body.quaternion.slerp(goal[1], t)
+		for prop in get_children():
+			if prop.get_meta("kind", "") == "car":
+				Car.animate_copy(prop, delta)
 
 
 func _capture_prop_pose(prop: Node) -> Array:
@@ -651,6 +658,8 @@ func _capture_prop_pose(prop: Node) -> Array:
 		pose.append(body.global_basis.get_rotation_quaternion())
 	if prop.get_meta("kind", "") == "resize_cube":
 		pose.append(_cube_size(_bodies_of(prop)[0]))
+	elif prop.get_meta("kind", "") == "car":
+		pose.append(Car.wheel_state(prop))
 	return pose
 
 
@@ -674,6 +683,8 @@ func _update_prop_pose(prop: Node, pose: Array) -> void:
 	var resized: bool = prop.get_meta("kind", "") == "resize_cube" and pose.size() == 3 and _cube_size(bodies[0]) != pose[2]
 	if resized:
 		_set_cube_size(bodies[0], pose[2])
+	if prop.get_meta("kind", "") == "car" and pose.size() == 3 and pose[2] is Array:
+		prop.set_meta("wheel_state", pose[2])
 	for i in mini(bodies.size(), pose.size() >> 1):
 		var body: RigidBody3D = bodies[i]
 		var goal := [pose[i * 2], pose[i * 2 + 1]]
@@ -688,14 +699,94 @@ func _update_prop_pose(prop: Node, pose: Array) -> void:
 func _detect_impacts() -> void:
 	var now := Time.get_ticks_msec()
 	for prop in get_children():
+		if prop.get_parent() != self:
+			continue # blown up earlier in this loop
 		for body: RigidBody3D in _bodies_of(prop):
-			var velocity := body.linear_velocity
+			var velocity := Vector3.ZERO if body.freeze else body.linear_velocity # freezing isn't a hit
 			var before: Vector3 = body.get_meta("last_velocity", velocity)
 			body.set_meta("last_velocity", velocity)
 			var hit := (before - velocity).length()
+			# Bombs: a hard smack against something sets them off (not just waving one around
+			# on the Gravity Gun, and not the Launcher/Hands push itself). A blast nearby sets
+			# them off a moment later.
+			if prop.get_meta("kind", "") == "bomb" and now >= int(prop.get_meta("armed_at", 0)):
+				# Held on the Gravity Gun, only a sudden stop counts (yanking it up doesn't).
+				var stopped := before.length() - velocity.length() > BOMB_TRIGGER * 0.8
+				var smacked := body.get_contact_count() > 0 and now >= int(prop.get_meta("pushed_until", 0)) \
+						and (stopped if _is_held(prop.name) else hit > BOMB_TRIGGER)
+				if smacked or now >= int(prop.get_meta("blast_fuse", 1 << 62)):
+					_explode_as_host(prop)
+					break
 			if hit > IMPACT_SPEED and velocity.length() < before.length() - 0.5 and now >= int(prop.get_meta("next_sound", 0)):
 				prop.set_meta("next_sound", now + 120) # a ragdoll landing is one thud, not eleven
 				_play_sound.rpc("impact", body.global_position, clampf(hit / 12.0, 0.15, 1.0))
+
+
+func _is_held(prop_name: StringName) -> bool:
+	for grab: Dictionary in _grabs.values():
+		if str(grab["prop"]) == prop_name:
+			return true
+	return false
+
+
+# Host only: the bomb goes, and everything nearby is thrown away from it
+# (harder the closer it is). Other bombs caught in it go off too, a frame later.
+func _explode_as_host(bomb: Node) -> void:
+	var center: Vector3 = _bodies_of(bomb)[0].global_position
+	_remove(bomb)
+	_remove_copy.rpc(bomb.name)
+	_play_explosion.rpc(center)
+	for prop in get_children():
+		var near := _bodies_of(prop).filter(func(body: RigidBody3D) -> bool:
+			return body.global_position.distance_to(center) < BLAST_RADIUS)
+		if near.is_empty():
+			continue
+		if prop.get_meta("kind", "") == "bomb" and not prop.has_meta("blast_fuse"):
+			prop.set_meta("blast_fuse", Time.get_ticks_msec() + 120) # chain reaction
+		_set_frozen_as_host(prop.name, false) # frozen things get blown loose too
+		# Every part of a prop gets the same kick, so ragdolls fly whole instead of being torn apart.
+		var middle := Vector3.ZERO
+		for body: RigidBody3D in near:
+			middle += body.global_position / near.size()
+		var offset := middle - center
+		var strength := BLAST_SPEED * (1.0 - offset.length() / BLAST_RADIUS)
+		var direction := ((offset.normalized() if offset.length() > 0.05 else Vector3.UP) + Vector3.UP * 0.35).normalized()
+		var spin := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * strength * 0.15
+		for body: RigidBody3D in _bodies_of(prop):
+			body.sleeping = false
+			body.linear_velocity = (body.linear_velocity + direction * strength).limit_length(BLAST_SPEED * 1.2)
+			body.angular_velocity += spin
+
+
+@rpc("authority", "call_local", "reliable")
+func _play_explosion(where: Vector3) -> void:
+	Sfx.play(self, "boom", where, 1.0)
+	# A fireball that swells and fades, and a flash of light. Not under Props (props only).
+	var effect := Node3D.new()
+	get_tree().root.add_child(effect)
+	effect.global_position = where
+	var ball := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = 1.0
+	mesh.height = 2.0
+	ball.mesh = mesh
+	var fire := StandardMaterial3D.new()
+	fire.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fire.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fire.albedo_color = Color(1.0, 0.62, 0.2, 0.95)
+	ball.material_override = fire
+	ball.scale = Vector3.ONE * 0.3
+	effect.add_child(ball)
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.7, 0.35)
+	light.light_energy = 12.0
+	light.omni_range = BLAST_RADIUS * 1.5
+	effect.add_child(light)
+	var tween := effect.create_tween().set_parallel()
+	tween.tween_property(ball, "scale", Vector3.ONE * BLAST_RADIUS * 0.35, 0.35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+	tween.tween_property(fire, "albedo_color", Color(0.35, 0.3, 0.28, 0.0), 0.6)
+	tween.tween_property(light, "light_energy", 0.0, 0.5)
+	tween.chain().tween_callback(effect.queue_free)
 
 
 func _sound_as_host(sound: String, prop: Node, strength: float) -> void:
@@ -756,9 +847,11 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 		"ragdoll":
 			bodies = _build_ragdoll(prop, where, simulate)
 		"car":
-			bodies = Car.build(prop, where, simulate, _make_body)
+			bodies = Car.build(prop, where, simulate)
 		"donut":
 			bodies = Donut.build(prop, where, simulate, _make_body)
+		"bomb":
+			bodies.append(_build_bomb(prop, where, simulate))
 		_:
 			if Items.pickup_kinds().has(kind):
 				bodies = Items.build_pickup(prop, kind, where, simulate, _make_body)
@@ -793,6 +886,58 @@ func _make_body(prop: Node3D, part_name: String, where: Transform3D, shape: Shap
 	prop.add_child(body)
 	body.global_transform = where
 	return body
+
+
+# A round black bomb with a fuse and a glowing tip.
+func _build_bomb(prop: Node3D, where: Transform3D, simulate: bool) -> RigidBody3D:
+	var shape := SphereShape3D.new()
+	shape.radius = 0.28
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.28
+	mesh.height = 0.56
+	var bomb := _make_body(prop, "body", where * Transform3D(Basis(), Vector3(0, 0.28, 0)),
+			shape, mesh, Color(0.08, 0.08, 0.09), 5.0, simulate)
+	var cap := MeshInstance3D.new()
+	var cap_mesh := CylinderMesh.new()
+	cap_mesh.top_radius = 0.08
+	cap_mesh.bottom_radius = 0.09
+	cap_mesh.height = 0.1
+	cap.mesh = cap_mesh
+	cap.position = Vector3(0, 0.29, 0)
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.35, 0.35, 0.37)
+	metal.metallic = 0.8
+	metal.roughness = 0.35
+	cap.material_override = metal
+	bomb.add_child(cap)
+	var fuse := MeshInstance3D.new()
+	var fuse_mesh := CylinderMesh.new()
+	fuse_mesh.top_radius = 0.015
+	fuse_mesh.bottom_radius = 0.015
+	fuse_mesh.height = 0.16
+	fuse.mesh = fuse_mesh
+	fuse.position = Vector3(0.02, 0.41, 0)
+	fuse.rotation.z = -0.3
+	var rope := StandardMaterial3D.new()
+	rope.albedo_color = Color(0.75, 0.65, 0.45)
+	fuse.material_override = rope
+	bomb.add_child(fuse)
+	var spark := MeshInstance3D.new()
+	var spark_mesh := SphereMesh.new()
+	spark_mesh.radius = 0.03
+	spark_mesh.height = 0.06
+	spark.mesh = spark_mesh
+	spark.position = Vector3(0.045, 0.49, 0)
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = Color(1.0, 0.55, 0.15)
+	spark.material_override = glow
+	bomb.add_child(spark)
+	if simulate:
+		bomb.contact_monitor = true # it only goes off when it hits something
+		bomb.max_contacts_reported = 4
+		prop.set_meta("armed_at", Time.get_ticks_msec() + BOMB_ARM_TIME)
+	return bomb
 
 
 func _box_shape(size: Vector3) -> BoxShape3D:

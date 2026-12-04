@@ -14,6 +14,7 @@ const ITEMS := [
 	["Ball", "ball"],
 	["Car", "car"],
 	["Donut (HD)", "donut"],
+	["Bomb", "bomb"],
 	["Gravity Gun", "pickup_gravity"],
 	["Launcher", "pickup_launcher"],
 	["Remover", "pickup_remover"],

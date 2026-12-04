@@ -74,13 +74,25 @@ func reset_to_defaults() -> void:
 
 
 # Window/screen settings take effect immediately.
+# Fullscreen is a borderless window exactly the size of the screen, not Godot's own
+# fullscreen mode: on some PCs (seen on the owner's) that mode stutters badly while the
+# game has focus, even in an empty project. This looks the same and runs smoothly.
 func apply_display() -> void:
 	var mode := DisplayServer.window_get_mode()
-	var is_fullscreen := mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
-	if fullscreen and not is_fullscreen:
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
-	elif not fullscreen and is_fullscreen:
+	if mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN \
+			or (fullscreen and mode == DisplayServer.WINDOW_MODE_MAXIMIZED):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	var is_fullscreen := DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_BORDERLESS)
+	var screen := DisplayServer.window_get_current_screen()
+	if fullscreen and not is_fullscreen:
+		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
+		DisplayServer.window_set_position(DisplayServer.screen_get_position(screen))
+		DisplayServer.window_set_size(DisplayServer.screen_get_size(screen))
+	elif not fullscreen and is_fullscreen:
+		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+		var size := Vector2i(1280, 720)
+		DisplayServer.window_set_size(size)
+		DisplayServer.window_set_position(DisplayServer.screen_get_position(screen) + (DisplayServer.screen_get_size(screen) - size) / 2)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = max_fps
 
