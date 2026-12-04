@@ -34,6 +34,20 @@ Spawn a **Sparring Bot** from the Things section. Fast props can cause damage, a
 leave health alone. When knocked out, press **E** or **Space** to respawn. The host can turn
 off blaster damage between players and prop impact damage on the game setup screen.
 
+## Player models
+
+Open **Esc → Player Model** in a match, or **Settings → Player Model** from the title screen.
+Choose a rigged, self-contained GLB or a Garry’s Mod Source `.mdl`. Keep the `.vvd` and
+`.vtx` files beside the `.mdl` and preserve the addon's `models/` and `materials/` folders
+after extraction.
+
+Source conversion runs through Blender and downloads the pinned [SourceIO release](https://github.com/REDxEYE/SourceIO/releases/tag/5.5.4)
+on first use. Use **Blender location…** if the game cannot find your install. The preview
+can spin and turn by 90°. **Save GLB…** saves the converted model. **Use this model** shares
+the GLB with the current match and saves your choice for the next one. Other players
+receive only the GLB and can see the model without installing Blender. **Use mannequin**
+switches back to the stock appearance.
+
 ## Settings
 In the pause menu (or Settings on the main menu): camera mode, mouse sensitivity, invert Y, field of view,
 fullscreen, VSync, max FPS and an FPS counter. They're saved automatically and remembered next time.

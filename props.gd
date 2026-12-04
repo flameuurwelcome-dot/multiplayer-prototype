@@ -1,6 +1,8 @@
 extends Node3D
 
 signal model_import_result(error: String)
+signal avatar_import_result(error: String)
+signal avatar_changed(peer_id: int, asset: Dictionary)
 signal model_cached(model_id: String, label: String)
 signal model_cache_cleared
 signal model_download(id: String, label: String, loaded: int, total: int)
@@ -14,6 +16,7 @@ const Donut := preload("res://donut.gd")
 const Sfx := preload("res://sfx.gd")
 const PropEffects := preload("res://prop_effects.gd")
 const Obj := preload("res://obj_model.gd")
+const Avatar := preload("res://avatar_model.gd")
 const ResizeTool := preload("res://resize_tool.gd")
 const SparringBot := preload("res://sparring_bot.gd")
 const MODEL_CHUNK := 12 * 1024
@@ -54,12 +57,14 @@ var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
 var _outgoing_upload := PackedByteArray()
 var _outgoing_offset := 0
+var _outgoing_avatar := false
 var _outgoing_models := {}
 var _peer_models := {}
 var _model_cache := {}
 var _model_uploads := {}
 var _model_upload_times := {}
 var _model_downloads := {}
+var _avatar_models := {}
 var _welds := {} # ordered prop-name pair -> joint on the host, null on guests
 var _next_id := 1
 var _sync_timer := 0.0
@@ -80,6 +85,8 @@ func _ready() -> void:
 		_model_upload_times.erase(peer_id)
 		_outgoing_models.erase(peer_id)
 		_peer_models.erase(peer_id)
+		_avatar_models.erase(peer_id)
+		_prune_avatar_assets()
 		if multiplayer.is_server():
 			for car in _drivers.keys():
 				if _drivers[car] == peer_id:
@@ -274,18 +281,48 @@ func request_spawn(kind: String, where: Transform3D, bomb_settings := Vector2.ZE
 
 
 func request_import(data: PackedByteArray, options: Dictionary, where: Transform3D) -> void:
+	var avatar := _is_avatar(options)
 	if multiplayer.is_server():
-		model_import_result.emit(_import_as_host(data, options, where, 1))
+		_report_import(_import_as_host(data, options, where, 1), avatar)
 		return
-	if data.is_empty() or data.size() > Obj.MAX_BYTES:
-		model_import_result.emit(Obj.FILE_SIZE_ERROR)
+	if data.is_empty() or data.size() > _model_size_limit(options):
+		_report_import(Avatar.FILE_ERROR if avatar else Obj.FILE_SIZE_ERROR, avatar)
 		return
 	if not _outgoing_upload.is_empty():
-		model_import_result.emit("Another model is still uploading.")
+		_report_import("Another model is still uploading.", avatar)
 		return
 	_outgoing_upload = data.duplicate()
 	_outgoing_offset = 0
+	_outgoing_avatar = avatar
 	_begin_model_upload.rpc_id(1, data.size(), options, where)
+
+
+func request_avatar(data: PackedByteArray, label: String, turn: int) -> void:
+	request_import(data, {"avatar": true, "label": label, "turn": turn}, Transform3D.IDENTITY)
+
+
+func request_default_avatar() -> void:
+	if multiplayer.is_server():
+		_select_avatar(1, "")
+	else:
+		_ask_default_avatar.rpc_id(1)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ask_default_avatar() -> void:
+	if multiplayer.is_server():
+		_select_avatar(multiplayer.get_remote_sender_id(), "")
+
+
+func avatar_for(peer_id: int) -> Dictionary:
+	return _model_cache.get(_avatar_models.get(peer_id, ""), {})
+
+
+func _report_import(error: String, avatar: bool) -> void:
+	if avatar:
+		avatar_import_result.emit(error)
+	else:
+		model_import_result.emit(error)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -336,7 +373,7 @@ func _upload_model_chunk(chunk: PackedByteArray) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _model_import_reply(error: String) -> void:
 	_outgoing_upload = PackedByteArray()
-	model_import_result.emit(error)
+	_report_import(error, _outgoing_avatar)
 
 
 func _append_model_chunk(data: PackedByteArray, chunk: PackedByteArray, total: int) -> bool:
@@ -347,6 +384,10 @@ func _append_model_chunk(data: PackedByteArray, chunk: PackedByteArray, total: i
 
 
 func _import_error(total: int, options: Dictionary, where: Transform3D, peer_id: int) -> String:
+	if _is_avatar(options):
+		if not _valid_model_options(options) or total <= 0 or total > Avatar.MAX_BYTES:
+			return Avatar.FILE_ERROR
+		return "" if get_node_or_null("../Players/%d" % peer_id) else "Join a match before sharing a player model."
 	if not can_spawn(peer_id):
 		return "Only the host can import or spawn props in this match."
 	if total <= 0 or total > Obj.MAX_BYTES:
@@ -360,6 +401,8 @@ func _import_error(total: int, options: Dictionary, where: Transform3D, peer_id:
 
 
 func _valid_model_options(options: Dictionary) -> bool:
+	if _is_avatar(options):
+		return options.get("label") is String and options.get("turn") is int and options.turn in [0, 1, 2, 3]
 	if not options.get("label") is String or not options.get("size") is Vector3 or not options.get("physics") is Vector3:
 		return false
 	if not options.get("convex") is bool or not options.get("frozen") is bool:
@@ -375,9 +418,13 @@ func _import_as_host(data: PackedByteArray, options: Dictionary, where: Transfor
 	var error := _import_error(data.size(), options, where, creator)
 	if not error.is_empty():
 		return error
-	data = Obj.geometry_bytes(data)
-	var clean := {"label": Obj.file_label(options.label), "size": options.size, "physics": options.physics,
-			"convex": options.convex, "frozen": options.frozen}
+	var avatar := _is_avatar(options)
+	var clean := {"label": Obj.file_label(options.label)}
+	if avatar:
+		clean.merge({"avatar": true, "turn": options.turn})
+	else:
+		data = Obj.geometry_bytes(data)
+		clean.merge({"size": options.size, "physics": options.physics, "convex": options.convex, "frozen": options.frozen})
 	var hash := HashingContext.new()
 	hash.start(HashingContext.HASH_SHA256)
 	hash.update(data)
@@ -387,11 +434,20 @@ func _import_as_host(data: PackedByteArray, options: Dictionary, where: Transfor
 		error = _cache_model(model_id, data, clean)
 		if not error.is_empty():
 			return error
-	_spawn_cached_model(model_id, where, creator)
+	if avatar:
+		_select_avatar(creator, model_id)
+	else:
+		_spawn_cached_model(model_id, where, creator)
 	return ""
 
 
 func _cache_model(model_id: String, data: PackedByteArray, options: Dictionary) -> String:
+	if _is_avatar(options):
+		var rig := Avatar.parse(data)
+		if rig.has("error"):
+			return rig.error
+		_model_cache[model_id] = {"data": data, "options": options, "rig": rig}
+		return ""
 	var model := Obj.parse(data)
 	if model.has("error"):
 		return model.error
@@ -402,6 +458,65 @@ func _cache_model(model_id: String, data: PackedByteArray, options: Dictionary) 
 	}
 	model_cached.emit(model_id, options.label)
 	return ""
+
+
+func _is_avatar(options: Dictionary) -> bool:
+	return options.get("avatar") is bool and options.avatar
+
+
+func _model_size_limit(options: Dictionary) -> int:
+	return Avatar.MAX_BYTES if _is_avatar(options) else Obj.MAX_BYTES
+
+
+func _select_avatar(peer_id: int, model_id: String) -> void:
+	if _avatar_models.get(peer_id, "") == model_id:
+		return
+	_apply_avatar(peer_id, model_id)
+	for remote_id: int in multiplayer.get_peers():
+		if model_id.is_empty():
+			_apply_avatar.rpc_id(remote_id, peer_id, model_id)
+		else:
+			_queue_model_for(remote_id, model_id)
+			_outgoing_models.get_or_add(remote_id, []).append({"avatar_peer": peer_id, "avatar_id": model_id})
+	_prune_avatar_assets()
+
+
+@rpc("authority", "call_remote", "reliable")
+func _apply_avatar(peer_id: int, model_id: String) -> void:
+	if model_id.is_empty():
+		_avatar_models.erase(peer_id)
+	elif _model_cache.has(model_id) and _is_avatar(_model_cache[model_id].options):
+		_avatar_models[peer_id] = model_id
+	else:
+		return
+	avatar_changed.emit(peer_id, avatar_for(peer_id))
+	_prune_avatar_assets()
+
+
+func _prune_avatar_assets() -> void:
+	if not multiplayer.is_server():
+		return
+	var selected := _avatar_models.values()
+	for id: String in _model_cache.keys():
+		if not _is_avatar(_model_cache[id].options) or id in selected:
+			continue
+		var queued := false
+		for queue: Array in _outgoing_models.values():
+			for job: Dictionary in queue:
+				if job.get("model") == id:
+					queued = true
+					break
+		if not queued:
+			_model_cache.erase(id)
+			for peer: int in _peer_models:
+				if _peer_models[peer].erase(id):
+					_purge_avatar_copy.rpc_id(peer, id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _purge_avatar_copy(model_id: String) -> void:
+	if _model_cache.has(model_id) and _is_avatar(_model_cache[model_id].options):
+		_model_cache.erase(model_id)
 
 
 func request_cached_model(model_id: String, where: Transform3D) -> void:
@@ -421,7 +536,7 @@ func _spawn_cached_model(model_id: String, where: Transform3D, creator: int) -> 
 	if not _model_cache.has(model_id):
 		return
 	var asset: Dictionary = _model_cache[model_id]
-	if not _import_error(asset.data.size(), asset.options, where, creator).is_empty():
+	if _is_avatar(asset.options) or not _import_error(asset.data.size(), asset.options, where, creator).is_empty():
 		return
 	var prop_name := "prop_%d" % _next_id
 	_next_id += 1
@@ -451,12 +566,18 @@ func _send_model_chunks() -> void:
 			_upload_model_chunk.rpc_id(1, _outgoing_upload.slice(_outgoing_offset, _outgoing_offset + MODEL_CHUNK))
 			_outgoing_offset += MODEL_CHUNK
 		return
+	var completed := false
 	for peer_id in _outgoing_models.keys():
 		var queue: Array = _outgoing_models[peer_id]
 		for i in MODEL_CHUNKS_PER_TICK:
 			if queue.is_empty():
 				break
 			var job: Dictionary = queue.front()
+			if job.has("avatar_peer"):
+				if _avatar_models.get(job.avatar_peer) == job.avatar_id:
+					_apply_avatar.rpc_id(peer_id, job.avatar_peer, job.avatar_id)
+				queue.pop_front()
+				continue
 			if job.has("prop"):
 				var prop := get_node_or_null(job.prop)
 				if prop:
@@ -471,13 +592,16 @@ func _send_model_chunks() -> void:
 			job.offset += MODEL_CHUNK
 			if job.offset >= data.size():
 				queue.pop_front()
+				completed = true
 		if queue.is_empty():
 			_outgoing_models.erase(peer_id)
+	if completed:
+		_prune_avatar_assets()
 
 
 @rpc("authority", "call_remote", "reliable")
 func _begin_model_download(model_id: String, total: int, options: Dictionary) -> void:
-	if _model_cache.has(model_id) or not _valid_model_options(options) or total <= 0 or total > Obj.MAX_BYTES:
+	if _model_cache.has(model_id) or not _valid_model_options(options) or total <= 0 or total > _model_size_limit(options):
 		return
 	_model_downloads[model_id] = {"total": total, "options": options, "data": PackedByteArray()}
 	model_download.emit(model_id, options.label, 0, total)
@@ -805,7 +929,12 @@ func _clear_as_host() -> void:
 # A new player joined: send them everything that already exists.
 func send_everything_to(peer_id: int) -> void:
 	for model_id: String in _model_cache:
+		if not _is_avatar(_model_cache[model_id].options):
+			_queue_model_for(peer_id, model_id)
+	for wearer: int in _avatar_models:
+		var model_id: String = _avatar_models[wearer]
 		_queue_model_for(peer_id, model_id)
+		_outgoing_models.get_or_add(peer_id, []).append({"avatar_peer": wearer, "avatar_id": model_id})
 	for prop in get_children():
 		if prop.get_meta("kind") == "obj":
 			_outgoing_models.get_or_add(peer_id, []).append({"prop": String(prop.name)})
@@ -850,6 +979,7 @@ func clear_local() -> void:
 	_model_downloads.clear()
 	_peer_models.clear()
 	_model_cache.clear()
+	_avatar_models.clear()
 	model_cache_cleared.emit()
 	_remove_all()
 	_grabs.clear()
@@ -1057,6 +1187,7 @@ func _physics_process(delta: float) -> void:
 			if Time.get_ticks_msec() >= upload.expires:
 				_model_uploads.erase(peer_id)
 				model_download.emit("upload_%d" % peer_id, upload.label, -1, upload.total)
+				_model_import_reply.rpc_id(peer_id, "The model upload timed out. Try again.")
 				_model_import_reply.rpc_id(peer_id, "Model transfer timed out.")
 		_apply_grabs(delta)
 		_drive_cars(delta)

@@ -18,6 +18,7 @@ GAME_EXTENSIONS = (".gd", ".uid", ".tscn", ".tres", ".gdshader", ".import", ".tx
 SKIP_DIRS = {"dist", "tools", ".git", "addons_disabled"}
 SKIP_FILES = {"project.godot", "export_presets.cfg", "README.md"}
 SKIP_EXTENSIONS = (".md5",)
+EXTRA_FILES = {"assets/importer/convert_source.py"}
 
 
 def game_files():
@@ -33,7 +34,7 @@ def game_files():
             rel = name if rel_root == "." else f"{rel_root}/{name}"
             if name in SKIP_FILES or name.endswith(SKIP_EXTENSIONS):
                 continue
-            if rel.startswith(".godot/imported/") or name.endswith(GAME_EXTENSIONS):
+            if rel in EXTRA_FILES or rel.startswith(".godot/imported/") or name.endswith(GAME_EXTENSIONS):
                 yield rel
 
 

@@ -16,6 +16,8 @@ const PlayerLook := preload("res://player_look.gd")
 const PlayerStride := preload("res://player_stride.gd")
 const PlayerReach := preload("res://player_reach.gd")
 const PlayerGrip := preload("res://player_grip.gd")
+const AvatarRig := preload("res://avatar_rig.gd")
+const AvatarModel := preload("res://avatar_model.gd")
 const GrabBeam := preload("res://grab_beam.gdshader")
 
 const WALK_SPEED := 3.35
@@ -82,6 +84,8 @@ var look_modifier: SkeletonModifier3D
 var reach: PlayerReach
 var grab_pose: PlayerGrip
 var view_arms: Skeleton3D
+var avatar: AvatarRig
+var avatar_arms: Skeleton3D
 var remote_holding := false
 var walking_backwards := false
 var remote_look := Vector2.ZERO
@@ -225,7 +229,10 @@ func _process(delta: float) -> void:
 		grab_pose.target = grab_body.to_global(grab_local_point) if is_instance_valid(grab_body) else Vector3.INF
 		grab_pose.influence = reach.influence
 	if view_arms:
-		view_arms.visible = health > 0 and first_person and (grabbing or not _blaster.is_empty())
+		var showing := health > 0 and first_person and (grabbing or not _blaster.is_empty())
+		view_arms.visible = showing and not avatar_arms
+		if avatar_arms:
+			avatar_arms.visible = showing
 	if not weld_selection.is_empty():
 		if props.has_prop(weld_selection):
 			grab_outline.sync_camera(camera, camera.global_position + get_global_transform_interpolated().origin - global_position)
@@ -250,6 +257,9 @@ func _on_reach_pose() -> void:
 	var skeleton := reach.get_skeleton()
 	var hand_pose := skeleton.get_bone_global_pose(reach.get_end_bone(0))
 	var grip := skeleton.global_transform * (hand_pose * Vector3(0.0, 0.08, 0.0))
+	if avatar:
+		var look := Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x) if is_multiplayer_authority() else remote_look
+		grip = avatar.world_grip(-Basis.from_euler(Vector3(look.y, look.x, 0.0)).z)
 	if first_person:
 		# Frame the animated pose low in camera space without changing its joint rotations.
 		var camera_grip := camera.to_local(grip)
@@ -258,10 +268,7 @@ func _on_reach_pose() -> void:
 		var vertical_motion := clampf((camera_grip.y + 0.4) * 0.13, -0.04, 0.04)
 		var height := -half_height * 0.69 + vertical_motion
 		var framing := Vector3(0.0, height - camera_grip.y, -depth - camera_grip.z)
-		view_arms.transform = camera.global_transform.affine_inverse() * skeleton.global_transform
-		view_arms.position += framing
-		for bone in skeleton.get_bone_count():
-			view_arms.set_bone_pose(bone, skeleton.get_bone_pose(bone))
+		_frame_arms(framing)
 		grip += camera.global_basis * framing
 	_update_grab_visuals(grip)
 
@@ -365,6 +372,8 @@ func set_player_health(next_health: int, respawned: bool) -> void:
 		grab_line.hide()
 		if view_arms:
 			view_arms.hide()
+		if avatar_arms:
+			avatar_arms.hide()
 		if anim_player:
 			anim_player.pause()
 		if is_multiplayer_authority():
@@ -1041,6 +1050,8 @@ func _update_blaster_pose() -> void:
 		var skeleton := reach.get_skeleton()
 		var pose := skeleton.get_bone_global_pose(reach.get_end_bone(0))
 		hand = skeleton.to_global(pose * Vector3(0.0, 0.065, 0.0))
+	if avatar:
+		hand = avatar.world_grip(-aim.z)
 	var model_scale := Blasters.MODEL_SCALE
 	if local and first_person:
 		var depth := 0.54
@@ -1049,11 +1060,7 @@ func _update_blaster_pose() -> void:
 		var framed := Vector3(0.18 + clampf(camera_hand.x * 0.16, -0.02, 0.04),
 				-down + clampf(camera_hand.y * 0.12, -0.04, 0.0), -depth + _recoil * 0.04)
 		if view_arms and reach:
-			var skeleton := reach.get_skeleton()
-			view_arms.transform = camera.global_transform.affine_inverse() * skeleton.global_transform
-			view_arms.position += framed - camera_hand
-			for bone in skeleton.get_bone_count():
-				view_arms.set_bone_pose(bone, skeleton.get_bone_pose(bone))
+			_frame_arms(framed - camera_hand)
 		hand = camera.to_global(framed)
 		aim = camera.global_basis * Basis(Vector3.RIGHT, _recoil * 0.08)
 		model_scale *= 0.85
@@ -1290,13 +1297,54 @@ func get_spawn_transform() -> Transform3D:
 func _set_first_person(on: bool) -> void:
 	first_person = on
 	camera.position = Vector3.ZERO if on else THIRD_PERSON_OFFSET
-	# In first person your own body is invisible to you but still casts a shadow.
-	var shadow_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if on else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	for mesh in model_meshes:
-		mesh.cast_shadow = shadow_mode
+	_update_body_visibility()
 	name_tag.visible = not on and health > 0
 	var limits := FIRST_PERSON_PITCH if on else THIRD_PERSON_PITCH
 	cam_pitch.rotation.x = clampf(cam_pitch.rotation.x, limits.x, limits.y)
+
+
+func _update_body_visibility() -> void:
+	var shadow_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if first_person else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	for mesh in model_meshes:
+		mesh.visible = avatar == null
+		mesh.cast_shadow = shadow_mode
+	if avatar:
+		for mesh: MeshInstance3D in avatar.meshes:
+			mesh.cast_shadow = shadow_mode
+
+
+func set_avatar(asset: Dictionary) -> void:
+	if avatar_arms:
+		camera.remove_child(avatar_arms)
+		avatar_arms.queue_free()
+		avatar_arms = null
+	if avatar:
+		body_pivot.remove_child(avatar)
+		avatar.queue_free()
+		avatar = null
+	if not asset.is_empty() and footstep_skeleton:
+		var appearance := AvatarRig.new()
+		body_pivot.add_child(appearance)
+		if appearance.fit(asset.rig, AvatarModel.DEFAULT_HEIGHT, asset.options.turn * PI / 2.0, footstep_skeleton):
+			avatar = appearance
+			if view_arms:
+				var arms := reach.build_view_arms(avatar.meshes, camera, avatar.skeleton, avatar.arm_bones)
+				if arms.get_child_count() > 0:
+					avatar_arms = arms
+				else:
+					arms.queue_free()
+		else:
+			appearance.queue_free()
+	_update_body_visibility()
+
+
+func _frame_arms(framing: Vector3) -> void:
+	var arms := avatar_arms if avatar_arms else view_arms
+	var skeleton := avatar.skeleton if avatar_arms else reach.get_skeleton()
+	arms.transform = camera.global_transform.affine_inverse() * skeleton.global_transform
+	arms.position += framing
+	for bone in skeleton.get_bone_count():
+		arms.set_bone_pose(bone, skeleton.get_bone_pose(bone))
 
 
 # ---------------------------------------------------------------------------
@@ -1415,6 +1463,7 @@ func set_protogen(on: bool) -> void:
 		for node: Node in protogen_parts.get("nodes", []):
 			node.queue_free()
 		protogen_parts = {}
+	_update_body_visibility()
 
 
 func _color_for(id: int) -> Color:
