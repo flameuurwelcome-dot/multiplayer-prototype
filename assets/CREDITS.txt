@@ -1,0 +1,3 @@
+mannequin.glb
+  From "Universal Animation Library" (Standard) by Quaternius - https://quaternius.com
+  License: CC0 1.0 (public domain). Trimmed to the 7 animations the game uses.

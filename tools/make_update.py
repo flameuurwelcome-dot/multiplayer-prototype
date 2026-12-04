@@ -17,6 +17,7 @@ PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GAME_EXTENSIONS = (".gd", ".uid", ".tscn", ".tres", ".gdshader", ".import", ".txt", ".json", ".cfg")
 SKIP_DIRS = {"dist", "tools", ".git", "addons_disabled"}
 SKIP_FILES = {"project.godot", "export_presets.cfg", "README.md"}
+SKIP_EXTENSIONS = (".md5",)
 
 
 def game_files():
@@ -30,7 +31,7 @@ def game_files():
             continue  # only imported assets from Godot's cache folder
         for name in sorted(files):
             rel = name if rel_root == "." else f"{rel_root}/{name}"
-            if name in SKIP_FILES:
+            if name in SKIP_FILES or name.endswith(SKIP_EXTENSIONS):
                 continue
             if rel.startswith(".godot/imported/") or name.endswith(GAME_EXTENSIONS):
                 yield rel
