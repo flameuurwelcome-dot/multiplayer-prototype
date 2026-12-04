@@ -1,10 +1,8 @@
 extends RefCounted
 
 # GLB is shared as data. Import paths never resolve against anyone else's files.
-const MAX_BYTES := 32 * 1024 * 1024
-const MAX_PIXELS := 20 * 1024 * 1024
 const DEFAULT_HEIGHT := 1.8
-const FILE_ERROR := "Choose a self-contained GLB smaller than 32 MiB."
+const FILE_ERROR := "Choose a GLB with its textures embedded."
 const RIG_ERROR := "This model needs a humanoid skeleton with a pelvis, head, hands and feet."
 
 const VALVE_BONES := {
@@ -27,11 +25,8 @@ const FINGER_NAMES := ["thumb", "index", "middle", "ring", "pinky"]
 
 
 static func parse(data: PackedByteArray) -> Dictionary:
-	if data.size() > MAX_BYTES or data.size() < 28:
+	if data.size() < 28 or not _embedded_json(data):
 		return {"error": FILE_ERROR}
-	var checked := _embedded_json(data)
-	if not checked:
-		return {"error": "Add the model and its embedded textures as a single GLB."}
 	var state := GLTFState.new()
 	state.set_handle_binary_image(GLTFState.HANDLE_BINARY_IMAGE_MODE_EMBED_AS_UNCOMPRESSED)
 	state.set_create_animations(false)
@@ -139,7 +134,7 @@ static func _embedded_json(data: PackedByteArray) -> bool:
 	if data.decode_u32(0) != 0x46546c67 or data.decode_u32(4) != 2 or data.decode_u32(8) != data.size():
 		return false
 	var json_bytes := data.decode_u32(12)
-	if json_bytes < 2 or json_bytes > mini(data.size() - 28, 2 * 1024 * 1024) or data.decode_u32(16) != 0x4e4f534a:
+	if json_bytes < 2 or json_bytes > data.size() - 28 or data.decode_u32(16) != 0x4e4f534a:
 		return false
 	var document = JSON.parse_string(data.slice(20, 20 + json_bytes).get_string_from_utf8())
 	var binary := 20 + json_bytes
@@ -154,17 +149,10 @@ static func _embedded_json(data: PackedByteArray) -> bool:
 			return false
 	if document.get("buffers", []).size() != 1 or not document.buffers[0] is Dictionary or document.buffers[0].has("uri"):
 		return false
-	if document.get("nodes", []).size() > 480 or document.get("meshes", []).size() > 96 or document.get("skins", []).size() > 12:
-		return false
-	var views: Array = document.get("bufferViews", [])
-	var points := 0
 	for accessor in document.get("accessors", []):
-		if not accessor is Dictionary or not _whole_number(accessor.get("count", null), 750000):
+		if not accessor is Dictionary or not _whole_number(accessor.get("count", null)):
 			return false
-		points += int(accessor.count)
-		if points > 3000000:
-			return false
-	var pixels := 0
+	var views: Array = document.get("bufferViews", [])
 	for image in document.get("images", []):
 		if not image is Dictionary or image.has("uri") or not image.get("mimeType") is String:
 			return false
@@ -178,15 +166,12 @@ static func _embedded_json(data: PackedByteArray) -> bool:
 		if length < 24 or start + length > binary_size:
 			return false
 		var size := _image_size(data, binary + start, length, image.get("mimeType", ""))
-		if size.x <= 0 or size.y <= 0 or size.x > 4096 or size.y > 4096:
-			return false
-		pixels += size.x * size.y
-		if pixels > MAX_PIXELS:
+		if size.x <= 0 or size.y <= 0:
 			return false
 	return true
 
 
-static func _whole_number(value: Variant, upper: int) -> bool:
+static func _whole_number(value: Variant, upper := INF) -> bool:
 	return (value is int or value is float) and is_finite(value) and value >= 0 and value <= upper and floor(value) == value
 
 

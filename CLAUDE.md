@@ -221,6 +221,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update 36 uses Windows tar to speed up the first Blender setup. Update 35
-  added Steam Workshop player models, collections, and required texture addons.
+- Published update 37 removes player model and texture size caps. Equipping a player
+  model over 10 MB asks for confirmation before sharing it with the match.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

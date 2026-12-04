@@ -9,6 +9,7 @@ const Workshop := preload("res://avatar_workshop.gd")
 const MANNEQUIN := preload("res://assets/mannequin.glb")
 const PREFERENCES := "user://player-model.cfg"
 const SAVED_MODEL := "user://player-model.glb"
+const LARGE_MODEL_BYTES := 10_000_000
 
 var props: Node3D
 var in_game := false
@@ -33,6 +34,7 @@ var _steam_id := ""
 var _files: FileDialog
 var _blender_file: FileDialog
 var _export_file: FileDialog
+var _large_model: ConfirmationDialog
 var _choose: Button
 var _choose_blender: Button
 var _rotate: Button
@@ -149,6 +151,14 @@ func _ready() -> void:
 	_blender_file.file_selected.connect(_set_blender)
 	_export_file = _file_dialog("Save converted GLB", FileDialog.FILE_MODE_SAVE_FILE, PackedStringArray(["*.glb ; Binary glTF"]))
 	_export_file.file_selected.connect(_save_glb)
+	_large_model = ConfirmationDialog.new()
+	_large_model.title = "Large player model"
+	_large_model.ok_button_text = "Do it anyway"
+	_large_model.dialog_autowrap = true
+	_large_model.exclusive = true
+	_large_model.theme = INTERFACE_THEME
+	_large_model.confirmed.connect(_equip_preview)
+	add_child(_large_model)
 	_update_controls()
 	hide()
 	set_process(false)
@@ -219,6 +229,7 @@ func open() -> void:
 
 func dismiss(notify := true) -> void:
 	if visible:
+		_large_model.hide()
 		hide()
 		set_process(false)
 		_dragging = false
@@ -229,7 +240,7 @@ func dismiss(notify := true) -> void:
 func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventKey or not event.pressed or event.echo or event.keycode != KEY_ESCAPE:
 		return
-	if _files.visible or _blender_file.visible or _export_file.visible:
+	if _files.visible or _blender_file.visible or _export_file.visible or _large_model.visible:
 		return
 	dismiss()
 	get_viewport().set_input_as_handled()
@@ -396,7 +407,7 @@ func _load_file(path: String) -> void:
 			_show_conversion(result, label)
 		_:
 			var file := FileAccess.open(path, FileAccess.READ)
-			if file and file.get_length() <= Model.MAX_BYTES:
+			if file:
 				_preview_data(file.get_buffer(file.get_length()), label, 0)
 			else:
 				_status.text = Model.FILE_ERROR
@@ -454,6 +465,17 @@ func _rotate_preview() -> void:
 
 
 func _wear_model() -> void:
+	if _asset.is_empty() or _busy or _sharing:
+		return
+	if _data.size() > LARGE_MODEL_BYTES:
+		_large_model.dialog_text = "%s is %.1f MB. It may take longer for everyone in the match to download and load." % [_name, _data.size() / 1_000_000.0]
+		_large_model.popup_centered(Vector2i(400, 130))
+		_large_model.get_cancel_button().grab_focus()
+		return
+	_equip_preview()
+
+
+func _equip_preview() -> void:
 	if _asset.is_empty() or _busy or _sharing:
 		return
 	if in_game:

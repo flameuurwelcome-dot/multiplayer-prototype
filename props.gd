@@ -290,7 +290,7 @@ func request_import(data: PackedByteArray, options: Dictionary, where: Transform
 	if multiplayer.is_server():
 		_report_import(_import_as_host(data, options, where, 1), avatar)
 		return
-	if data.is_empty() or data.size() > _model_size_limit(options):
+	if data.is_empty() or (not avatar and data.size() > Obj.MAX_BYTES):
 		_report_import(Avatar.FILE_ERROR if avatar else Obj.FILE_SIZE_ERROR, avatar)
 		return
 	if not _outgoing_upload.is_empty():
@@ -390,7 +390,7 @@ func _append_model_chunk(data: PackedByteArray, chunk: PackedByteArray, total: i
 
 func _import_error(total: int, options: Dictionary, where: Transform3D, peer_id: int) -> String:
 	if _is_avatar(options):
-		if not _valid_model_options(options) or total <= 0 or total > Avatar.MAX_BYTES:
+		if not _valid_model_options(options) or total <= 0:
 			return Avatar.FILE_ERROR
 		return "" if get_node_or_null("../Players/%d" % peer_id) else "Join a match before sharing a player model."
 	if not can_spawn(peer_id):
@@ -467,10 +467,6 @@ func _cache_model(model_id: String, data: PackedByteArray, options: Dictionary) 
 
 func _is_avatar(options: Dictionary) -> bool:
 	return options.get("avatar") is bool and options.avatar
-
-
-func _model_size_limit(options: Dictionary) -> int:
-	return Avatar.MAX_BYTES if _is_avatar(options) else Obj.MAX_BYTES
 
 
 func _select_avatar(peer_id: int, model_id: String) -> void:
@@ -606,7 +602,9 @@ func _send_model_chunks() -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _begin_model_download(model_id: String, total: int, options: Dictionary) -> void:
-	if _model_cache.has(model_id) or not _valid_model_options(options) or total <= 0 or total > _model_size_limit(options):
+	if _model_cache.has(model_id) or not _valid_model_options(options) or total <= 0:
+		return
+	if not _is_avatar(options) and total > Obj.MAX_BYTES:
 		return
 	_model_downloads[model_id] = {"total": total, "options": options, "data": PackedByteArray()}
 	model_download.emit(model_id, options.label, 0, total)
