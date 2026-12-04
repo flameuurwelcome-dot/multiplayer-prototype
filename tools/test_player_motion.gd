@@ -40,6 +40,33 @@ func _sample(player: CharacterBody3D, ticks: int) -> Dictionary:
 	return states
 
 
+func _check_forward_plant(player: CharacterBody3D) -> void:
+	var skeleton: Skeleton3D = player.footstep_skeleton
+	var planted_toes: Array[Vector2] = [Vector2.INF, Vector2.INF]
+	var locked_samples := Vector2i.ZERO
+	var cycles := 0.0
+	var previous: float = player.motion.phase
+	for frame in 120:
+		await physics_frame
+		# Inspect the pose applied to the mesh before the modifier restores the animation.
+		await player.stride.modification_processed
+		cycles += fposmod(player.motion.phase - previous, 1.0)
+		previous = player.motion.phase
+		var world := skeleton.get_global_transform_interpolated()
+		for foot in 2:
+			if player.motion.contacts[foot] < 0.85:
+				planted_toes[foot] = Vector2.INF
+				continue
+			var toe := world * skeleton.get_bone_global_pose(player.footstep_bones[foot]).origin
+			var contact := Vector2(toe.x, toe.z)
+			if not planted_toes[foot].is_finite():
+				planted_toes[foot] = contact
+			assert(contact.distance_to(planted_toes[foot]) < 0.045, "Forward walk drifted during foot support.")
+			locked_samples[foot] += 1
+	assert(mini(locked_samples.x, locked_samples.y) > 25)
+	assert(cycles > 2.3 and cycles < 2.9, "Forward walking cadence drifted.")
+
+
 func run() -> void:
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
@@ -54,6 +81,7 @@ func run() -> void:
 	await _sample(player, 60)
 	assert(absf(player.motion_velocity.y - Motion.WALK_FORWARD_SPEED) < 0.04)
 	assert(player.motion.moving > 0.9 and player.motion._jog < 0.01)
+	await _check_forward_plant(player)
 	_key(KEY_SHIFT, true)
 	var blended := false
 	var previous_phase: float = player.motion.phase

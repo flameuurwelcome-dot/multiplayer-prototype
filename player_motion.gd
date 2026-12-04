@@ -5,7 +5,7 @@ enum State { GROUND, TAKEOFF, AIR, LAND, FLY, SEATED, STRIKE }
 const STATES := [&"ground", &"takeoff", &"air", &"land", &"fly", &"seated", &"strike"]
 const DIRECTIONS := ["forward", "right", "back", "left"]
 const POINTS := [Vector2.DOWN, Vector2.RIGHT, Vector2.UP, Vector2.LEFT]
-const WALK_FORWARD_SPEED := 2.25
+const WALK_FORWARD_SPEED := 2.70
 const WALK_BACK_SPEED := 1.65
 const WALK_SIDE_SPEED := 1.80
 
@@ -16,6 +16,7 @@ var planted := Vector2i.ZERO
 var stride_offset := Vector2.ZERO
 var direction := Vector2.DOWN
 var grounded := false
+var forward_walk := 0.0
 var steps := 0
 
 var _tree: AnimationTree
@@ -141,7 +142,9 @@ func update(state: int, travel: Vector2, low: bool, delta: float) -> void:
 	var fast: Dictionary = _profiles["sprint"]
 	gait = gait.lerp(Vector3(fast.distance, fast.stance[0], fast.stance[1]), _sprint)
 	gait = gait.lerp(_profile("crouch"), _crouch)
-	var standing_cadence := lerpf(1.6, 2.6, _jog)
+	forward_walk = maxf(direction.y, 0.0) * (1.0 - _jog) * (1.0 - _crouch) if grounded else 0.0
+	# Use the extra travel per cycle to lengthen each step at the walking cadence.
+	var standing_cadence := lerpf(1.6, 2.6, _jog) - 0.3 * forward_walk
 	var cadence := minf(speed / gait.x, lerpf(standing_cadence, 2.1, _crouch))
 	if grounded and moving > 0.02:
 		phase = fposmod(phase + delta * cadence, 1.0)
@@ -151,6 +154,7 @@ func update(state: int, travel: Vector2, low: bool, delta: float) -> void:
 		_remote_phase = -1.0
 	steps = 0
 	var extra_stride := maxf(0.0, speed / maxf(cadence, 0.01) - gait.x)
+	var warp_limit := lerpf(0.17, 0.30, forward_walk)
 	for foot in 2:
 		var since := fposmod(phase - float(foot) * 0.5, 1.0)
 		var stance: float = gait[foot + 1]
@@ -158,7 +162,7 @@ func update(state: int, travel: Vector2, low: bool, delta: float) -> void:
 		var support := smoothstep(0.0, 0.055, since) * (1.0 - smoothstep(stance - 0.11, stance, since))
 		contacts[foot] = lerpf(1.0, support, moving) if grounded else 0.0
 		var reach := 0.5 - since / stance if since < stance else smoothstep(stance, 1.0, since) - 0.5
-		stride_offset[foot] = clampf(reach * extra_stride * stance, -0.17, 0.17) * moving
+		stride_offset[foot] = clampf(reach * extra_stride * stance, -warp_limit, warp_limit) * moving
 		var hit := fposmod(float(foot) * 0.5 - previous, 1.0)
 		if grounded and moving > 0.6 and hit > 0.0 and hit <= advance:
 			steps |= 1 << foot

@@ -10,7 +10,9 @@ var body: CharacterBody3D
 var _legs: Array[Vector4i] = []
 var _pelvis := -1
 var _heel: Array[Vector3] = []
+var _foot_length: Array[float] = []
 var _anchors: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _anchor_span: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _locked: Array[bool] = [false, false]
 var _correction: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _normal: Array[Vector3] = [Vector3.UP, Vector3.UP]
@@ -32,6 +34,7 @@ func _ready() -> void:
 		var back := Vector3(ankle.origin.x - toe.x, 0.0, ankle.origin.z - toe.z).normalized()
 		var sole := Vector3(ankle.origin.x, SOLE_HEIGHT, ankle.origin.z) + back * 0.045
 		_heel.append(ankle.affine_inverse() * sole)
+		_foot_length.append(Vector2(toe.x - sole.x, toe.z - sole.z).length())
 	_pelvis = skeleton.get_bone_parent(_legs[0].x)
 
 
@@ -54,6 +57,7 @@ func _process_modification_with_delta(delta: float) -> void:
 	var local := world.affine_inverse()
 	var smooth := 1.0 - exp(-22.0 * delta)
 	var drop := 0.0
+	var walk := motion.forward_walk
 	var direction: Vector2 = motion.direction.normalized()
 	var gait_forward := world.basis.orthonormalized() * Vector3(-direction.x, 0.0, direction.y)
 	for foot in 2:
@@ -62,7 +66,8 @@ func _process_modification_with_delta(delta: float) -> void:
 		var heel := world * (ankle * _heel[foot])
 		var toe := world * skeleton.get_bone_global_pose(leg.w).origin
 		var warp := gait_forward * float(motion.stride_offset[foot])
-		var sole := heel.lerp(toe, smoothstep(-0.055, 0.055, heel.y - toe.y)) + warp
+		var toe_roll := smoothstep(-0.055, 0.055, heel.y - toe.y)
+		var sole := heel.lerp(toe, toe_roll) + warp
 		var weight: float = motion.contacts[foot]
 		var goal := warp
 		var normal := Vector3.UP
@@ -78,10 +83,13 @@ func _process_modification_with_delta(delta: float) -> void:
 					weight = maxf(weight, 0.88)
 				if lock_wanted and hit.collider is StaticBody3D:
 					if not _locked[foot]:
-						_anchors[foot] = support
+						_anchor_span[foot] = (toe - heel).slide(Vector3.UP).normalized() * _foot_length[foot]
+						_anchors[foot] = support - _anchor_span[foot] * toe_roll * walk
 						_locked[foot] = true
+					# Keep the footprint still as support moves from heel to toe.
+					var anchor := _anchors[foot] + _anchor_span[foot] * toe_roll * walk
 					# A step or reversal can pull the body away before the authored toe-off.
-					var reach := Vector2(_anchors[foot].x - sole.x, _anchors[foot].z - sole.z)
+					var reach := Vector2(anchor.x - sole.x, anchor.z - sole.z)
 					var horizontal := reach.limit_length(0.135) * (1.0 - smoothstep(0.16, 0.32, reach.length()))
 					support.x = sole.x + horizontal.x
 					support.z = sole.z + horizontal.y
@@ -90,7 +98,7 @@ func _process_modification_with_delta(delta: float) -> void:
 		var desired := local.basis * goal
 		var correction := _correction[foot].lerp(desired, smooth)
 		if _locked[foot]:
-			var lock_smoothing := 1.0 - exp(-54.0 * delta)
+			var lock_smoothing := lerpf(1.0 - exp(-54.0 * delta), 1.0, walk * weight)
 			correction.x = lerpf(_correction[foot].x, desired.x, lock_smoothing)
 			correction.z = lerpf(_correction[foot].z, desired.z, lock_smoothing)
 		_correction[foot] = correction
