@@ -6,18 +6,20 @@ Two players, one empty world, moving around together. Made with Godot 4.7 (stand
 1. Open Godot, click **Import**, pick this folder's `project.godot`.
 2. Press **F5** (or the play button).
 
+On Linux, run `./tools/open-godot.sh` from the repository to open it in the editor. It looks for Godot 4.7.2 on your Desktop. Set `GODOT_BIN` to use an executable at a different path. To play straight from the terminal, run `./tools/open-godot.sh main.tscn`.
+
 ## Test multiplayer on one PC
 1. In Godot: **Debug > Customize Run Instances**, tick **Enable Multiple Instances**, set it to 2.
 2. Press F5. Two windows open.
 3. Window 1: **Host game**. Window 2: leave the IP as `127.0.0.1`, **Join game**.
 
 ## Play with a friend
-- **Room code (any network, no port forwarding):** host clicks Host and reads out the 6-letter room code
-  at the top of their screen. The friend types it under "Room code" and clicks Join with code.
+- **Room code (any network, no port forwarding):** host clicks Host and shares the 6-character room code
+  shown in a notification and under **Esc > Match Info**. The friend types it under "Room code" and clicks Join with code.
   Behind the scenes (see `online.gd`): both games find their public address with a STUN server, swap
   addresses through a public MQTT broker (broker.hivemq.com), then punch a direct UDP path through
   both routers. Doesn't work on every network (phone hotspots, some school/work Wi-Fi).
-- **Same Wi-Fi:** the friend can also join by the host's IP shown on screen.
+- **Same Wi-Fi:** the friend can also join by the host's IP under **Esc > Match Info**.
 - **Backup for tough networks:** the host forwards port **7777 UDP** on their router and the friend
   joins by the host's public IP.
 
@@ -40,6 +42,7 @@ a new full download.
 
 ## Files
 - `main.gd` builds the world and menu, and handles hosting/joining.
+- `interface_theme.tres` styles the lobby, HUD, pause menu, and settings. Each screen is built in GDScript.
 - `player.gd` is the player: movement, camera, and sending position to the other player.
 - `pause_menu.gd` is the Esc menu and the Settings screen.
 - `settings.gd` holds the settings and saves/loads them.
