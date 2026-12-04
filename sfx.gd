@@ -1,5 +1,7 @@
 extends RefCounted
 
+const BLAST_BUS := &"Bomb Blasts"
+
 const STREAMS := {
 	"impact": preload("res://assets/audio/prop-impact.wav"),
 	"ball_impact": preload("res://assets/audio/impact.wav"),
@@ -16,8 +18,11 @@ static func play(parent: Node, sound: String, where: Vector3, strength := 1.0) -
 	var player := AudioStreamPlayer3D.new()
 	player.stream = STREAMS[sound]
 	if sound == "boom":
-		player.volume_db = -3.5 + linear_to_db(clampf(strength, 0.05, 1.0))
-		player.unit_size = 20.0 # a bomb carries further
+		_prepare_blast_bus()
+		player.bus = BLAST_BUS
+		player.volume_db = linear_to_db(clampf(strength, 0.05, 1.0))
+		player.max_db = 0.0
+		player.unit_size = 32.0
 		player.max_distance = 250.0
 	else:
 		player.volume_db = (-14.0 if sound == "impact" else -10.0) + linear_to_db(clampf(strength, 0.05, 1.0))
@@ -29,3 +34,15 @@ static func play(parent: Node, sound: String, where: Vector3, strength := 1.0) -
 	player.global_position = where
 	player.finished.connect(player.queue_free)
 	player.play()
+
+
+static func _prepare_blast_bus() -> void:
+	if AudioServer.get_bus_index(BLAST_BUS) >= 0:
+		return
+	var index := AudioServer.bus_count
+	AudioServer.add_bus()
+	AudioServer.set_bus_name(index, BLAST_BUS)
+	AudioServer.set_bus_send(index, &"Master")
+	var limiter := AudioEffectHardLimiter.new()
+	limiter.ceiling_db = -1.5
+	AudioServer.add_bus_effect(index, limiter)
