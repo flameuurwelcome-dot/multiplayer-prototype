@@ -372,5 +372,7 @@ func _build_camera() -> void:
 func _color_for(id: int) -> Color:
 	if id == 1:
 		return Color(0.25, 0.55, 1.0) # host is blue
-	# everyone else gets a color picked from their ID
-	return Color.from_hsv(fmod(float(id) * 0.618034, 1.0), 0.75, 0.95)
+	# Everyone else gets one of these (picked from their network ID), never the host's blue.
+	var palette := [Color(1.0, 0.55, 0.15), Color(0.35, 0.85, 0.35), Color(0.9, 0.25, 0.3),
+			Color(0.75, 0.4, 0.95), Color(0.95, 0.85, 0.25)]
+	return palette[id % palette.size()]

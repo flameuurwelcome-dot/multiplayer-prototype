@@ -25,6 +25,8 @@ const PauseMenuScript := preload("res://pause_menu.gd")
 const OnlineScript := preload("res://online.gd")
 const PropsScript := preload("res://props.gd")
 const SpawnMenuScript := preload("res://spawn_menu.gd")
+const InterfaceTheme := preload("res://interface_theme.tres")
+const LobbyMapShader := preload("res://lobby_map.gdshader")
 
 # A simple checkerboard floor so you can actually see yourself moving.
 const CHECKER_SHADER := """
@@ -56,21 +58,27 @@ var spawn_menu # the Q menu (see spawn_menu.gd)
 
 # UI
 var menu: Control
+var lobby_content: Control
+var settings_button: Button
 var host_button: Button
 var join_button: Button
 var ip_input: LineEdit
 var code_input: LineEdit
 var join_code_button: Button
 var status_label: Label
-var hud: Control
-var hud_label: Label
-var hud_header := ""
+var notification: PanelContainer
+var notification_label: Label
+var notification_tween: Tween
 var fps_label: Label
 var crosshair: Label
 var pause_menu # the Esc menu (see pause_menu.gd)
 
 
 func _ready() -> void:
+	get_window().content_scale_size = Vector2i(1280, 720)
+	get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+
 	settings = SettingsScript.new()
 	settings.load_from_disk()
 	settings.apply_display()
@@ -89,6 +97,7 @@ func _ready() -> void:
 	pause_menu = PauseMenuScript.new()
 	pause_menu.settings = settings
 	pause_menu.leave_requested.connect(_on_leave_requested)
+	pause_menu.lobby_settings_closed.connect(_show_lobby_actions)
 	add_child(pause_menu)
 
 	props = PropsScript.new()
@@ -111,7 +120,7 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	crosshair.visible = hud.visible and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	crosshair.visible = pause_menu.in_game and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	fps_label.visible = settings.show_fps
 	if settings.show_fps:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
@@ -153,18 +162,22 @@ func _host() -> void:
 		return
 	multiplayer.multiplayer_peer = peer
 	_spawn_player(1) # the host is always ID 1
-	_enter_game("HOSTING  -  getting a room code...")
+	_enter_game("Hosting", "Getting a room code…")
 
 	var code: String = await online.open_room(peer, PORT, public_address)
 	if multiplayer.multiplayer_peer != peer:
 		return # left the game while that was happening
+	var title := "Room code unavailable"
+	var details := "Same Wi-Fi IP: %s" % _local_ip()
 	if code.is_empty():
-		hud_header = "HOSTING  -  room codes aren't working right now (%s)\nSame Wi-Fi friends can still join by IP: %s" % [online.last_error, _local_ip()]
+		details += "\n%s" % online.last_error
 	else:
-		hud_header = "ROOM CODE:  %s\nGive your friend this code. (Same Wi-Fi? They can also join by IP: %s)" % [code, _local_ip()]
+		title = "Room code: %s" % code
 	if public_address.is_empty():
-		hud_header += "\nWarning: couldn't find your public address, so only same-network joining may work."
-	_update_hud()
+		details += "\nPublic address unavailable. Try joining on the same Wi-Fi."
+	pause_menu.match_connection.text = "%s\n%s" % [title, details]
+	_notify(title, "Esc → Match Info")
+
 
 
 func _join_with_code() -> void:
@@ -206,10 +219,12 @@ func _leave_game(message: String) -> void:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	hud.visible = false
+	_clear_notification()
 	menu.visible = true
+	lobby_content.show()
 	_set_buttons_disabled(false)
 	_set_status(message)
+	host_button.grab_focus()
 
 
 # ---------------------------------------------------------------------------
@@ -222,6 +237,8 @@ func _on_peer_connected(id: int) -> void:
 	_spawn_player(id)
 	if multiplayer.is_server():
 		props.send_everything_to(id) # show the newcomer what's already been spawned
+	if pause_menu.in_game:
+		_notify("A player joined")
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -229,13 +246,15 @@ func _on_peer_disconnected(id: int) -> void:
 	if player:
 		players_root.remove_child(player)
 		player.queue_free()
-	_update_hud()
+	_update_player_count()
+	if pause_menu.in_game:
+		_notify("A player left")
 
 
 # Joining player only: we made it in.
 func _on_connected_to_server() -> void:
 	_spawn_player(multiplayer.get_unique_id())
-	_enter_game("CONNECTED to host")
+	_enter_game("Connected to host")
 
 
 # Joining player only: couldn't reach the host.
@@ -282,7 +301,7 @@ func _spawn_player(id: int) -> void:
 	player.props = props
 	player.position = Vector3(-3.0 if id == 1 else 3.0, SPAWN_HEIGHT, 0.0) # on top of the white box
 	players_root.add_child(player)
-	_update_hud()
+	_update_player_count()
 
 
 func _remove_all_players() -> void:
@@ -369,79 +388,153 @@ func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 
-	# --- Main menu ---
-	menu = CenterContainer.new()
+	menu = Control.new()
+	menu.theme = InterfaceTheme
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(menu)
 
-	var panel := PanelContainer.new()
-	menu.add_child(panel)
+	var background := ColorRect.new()
+	background.color = Color("#101613")
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu.add_child(background)
 
-	var margin := MarginContainer.new()
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 24)
-	panel.add_child(margin)
+	lobby_content = CenterContainer.new()
+	lobby_content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu.add_child(lobby_content)
 
-	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(360, 0)
-	box.add_theme_constant_override("separation", 8)
-	margin.add_child(box)
+	var layout := HBoxContainer.new()
+	layout.add_theme_constant_override("separation", 68)
+	lobby_content.add_child(layout)
+	_build_lobby_identity(layout)
+	_build_lobby_actions(layout)
+	_build_notification(layer)
+	_build_crosshair(layer)
+
+	fps_label = Label.new()
+	fps_label.theme = InterfaceTheme
+	fps_label.anchor_left = 1.0
+	fps_label.anchor_right = 1.0
+	fps_label.offset_left = -150.0
+	fps_label.offset_right = -24.0
+	fps_label.offset_top = 24.0
+	fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	fps_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	fps_label.add_theme_constant_override("outline_size", 6)
+	fps_label.visible = false
+	layer.add_child(fps_label)
+
+
+func _build_lobby_identity(layout: HBoxContainer) -> void:
+	var identity := VBoxContainer.new()
+	identity.custom_minimum_size.x = 548
+	identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	identity.add_theme_constant_override("separation", 14)
+	layout.add_child(identity)
+
+	var version := Label.new()
+	version.text = "VERSION %s" % _game_version()
+	version.theme_type_variation = &"AccentLabel"
+	version.add_theme_font_size_override("font_size", 14)
+	identity.add_child(version)
 
 	var title := Label.new()
-	title.text = "Multiplayer Prototype"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 28)
-	box.add_child(title)
+	title.text = "Multiplayer\nPrototype"
+	var title_font := FontVariation.new()
+	title_font.base_font = ThemeDB.fallback_font
+	title_font.variation_embolden = 0.8
+	title.add_theme_font_override("font", title_font)
+	title.add_theme_font_size_override("font_size", 72)
+	title.add_theme_constant_override("line_spacing", -13)
+	identity.add_child(title)
 
-	var version_label := Label.new()
-	version_label.text = "Version %s" % _game_version()
-	version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	version_label.modulate = Color(1, 1, 1, 0.5)
-	box.add_child(version_label)
+	var subtitle := Label.new()
+	subtitle.text = "A two-player sandbox."
+	subtitle.theme_type_variation = &"MutedLabel"
+	subtitle.add_theme_font_size_override("font_size", 21)
+	identity.add_child(subtitle)
+
+	var map := ColorRect.new()
+	map.custom_minimum_size.y = 228
+	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var map_material := ShaderMaterial.new()
+	map_material.shader = LobbyMapShader
+	map.material = map_material
+	identity.add_child(map)
+
+
+func _build_lobby_actions(layout: HBoxContainer) -> void:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size.x = 444
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	layout.add_child(panel)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 13)
+	panel.add_child(box)
+
+	var heading := Label.new()
+	heading.text = "Play together"
+	heading.add_theme_font_size_override("font_size", 30)
+	box.add_child(heading)
 
 	host_button = Button.new()
 	host_button.text = "Host game"
+	host_button.theme_type_variation = &"AccentButton"
+	host_button.custom_minimum_size.y = 50
 	host_button.pressed.connect(_host)
 	box.add_child(host_button)
 
 	box.add_child(HSeparator.new())
 
 	var code_label := Label.new()
-	code_label.text = "Room code:"
+	code_label.text = "Room code"
 	box.add_child(code_label)
 
+	var code_row := HBoxContainer.new()
+	box.add_child(code_row)
 	code_input = LineEdit.new()
+	code_input.accessibility_name = code_label.text
 	code_input.placeholder_text = "e.g. K7QM2X"
 	code_input.max_length = OnlineScript.ROOM_CODE_LENGTH
+	code_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	code_input.text_submitted.connect(func(_text: String) -> void: _join_with_code())
-	box.add_child(code_input)
+	code_row.add_child(code_input)
 
 	join_code_button = Button.new()
 	join_code_button.text = "Join with code"
+	join_code_button.custom_minimum_size = Vector2(144, 42)
 	join_code_button.pressed.connect(_join_with_code)
-	box.add_child(join_code_button)
-
-	box.add_child(HSeparator.new())
+	code_row.add_child(join_code_button)
 
 	var ip_label := Label.new()
-	ip_label.text = "Or join by IP (same Wi-Fi / port-forwarded):"
-	ip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ip_label.text = "IP address"
 	box.add_child(ip_label)
 
+	var ip_row := HBoxContainer.new()
+	box.add_child(ip_row)
 	ip_input = LineEdit.new()
+	ip_input.accessibility_name = ip_label.text
 	ip_input.text = "127.0.0.1"
 	ip_input.placeholder_text = "e.g. 192.168.1.20"
+	ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ip_input.text_submitted.connect(func(_text: String) -> void: _join())
-	box.add_child(ip_input)
+	ip_row.add_child(ip_input)
 
 	join_button = Button.new()
 	join_button.text = "Join by IP"
+	join_button.custom_minimum_size = Vector2(144, 42)
 	join_button.pressed.connect(_join)
-	box.add_child(join_button)
+	ip_row.add_child(join_button)
+
+	var ip_hint := Label.new()
+	ip_hint.text = "For same Wi-Fi or port-forwarded games."
+	ip_hint.theme_type_variation = &"MutedLabel"
+	box.add_child(ip_hint)
 
 	status_label = Label.new()
+	status_label.theme_type_variation = &"AccentLabel"
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_label.hide()
 	box.add_child(status_label)
 
 	box.add_child(HSeparator.new())
@@ -449,7 +542,7 @@ func _build_ui() -> void:
 	var bottom_row := HBoxContainer.new()
 	box.add_child(bottom_row)
 
-	var settings_button := Button.new()
+	settings_button = Button.new()
 	settings_button.text = "Settings"
 	settings_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	settings_button.pressed.connect(_on_main_menu_settings_pressed)
@@ -458,20 +551,26 @@ func _build_ui() -> void:
 	var quit_button := Button.new()
 	quit_button.text = "Quit"
 	quit_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	quit_button.pressed.connect(_on_main_menu_quit_pressed)
+	quit_button.pressed.connect(func() -> void: get_tree().quit())
 	bottom_row.add_child(quit_button)
 
-	# --- In-game overlay (top-left) ---
-	hud = VBoxContainer.new()
-	hud.position = Vector2(16, 16)
-	hud.visible = false
-	layer.add_child(hud)
 
-	hud_label = Label.new()
-	hud_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	hud_label.add_theme_constant_override("outline_size", 6)
+func _build_notification(layer: CanvasLayer) -> void:
+	notification = PanelContainer.new()
+	notification.theme = InterfaceTheme
+	notification.theme_type_variation = &"OverlayPanel"
+	notification.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notification.custom_minimum_size.x = 280
+	notification.hide()
+	layer.add_child(notification)
 
-	# Small dot in the middle of the screen, so you can see what you'll grab
+	notification_label = Label.new()
+	notification_label.theme_type_variation = &"AccentLabel"
+	notification.add_child(notification_label)
+
+
+# Small "+" in the middle of the screen, so you can see what you'll grab.
+func _build_crosshair(layer: CanvasLayer) -> void:
 	crosshair = Label.new()
 	crosshair.text = "+"
 	crosshair.add_theme_font_size_override("font_size", 22)
@@ -483,56 +582,66 @@ func _build_ui() -> void:
 	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	crosshair.visible = false
 	layer.add_child(crosshair)
-	hud.add_child(hud_label)
 
-	# --- FPS counter (top-right, turned on in Settings) ---
-	fps_label = Label.new()
-	fps_label.anchor_left = 1.0
-	fps_label.anchor_right = 1.0
-	fps_label.offset_left = -140.0
-	fps_label.offset_right = -16.0
-	fps_label.offset_top = 16.0
-	fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	fps_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	fps_label.add_theme_constant_override("outline_size", 6)
-	fps_label.visible = false
-	layer.add_child(fps_label)
+
+func _notify(title: String, detail := "") -> void:
+	_clear_notification()
+	notification_label.text = title if detail.is_empty() else "%s\n%s" % [title, detail]
+	notification.reset_size()
+	var offscreen := Vector2(-notification.get_combined_minimum_size().x - 12, 24)
+	notification.position = offscreen
+	notification.show()
+
+	notification_tween = create_tween().set_trans(Tween.TRANS_CUBIC)
+	notification_tween.tween_property(notification, "position:x", 24.0, 0.24).set_ease(Tween.EASE_OUT)
+	notification_tween.tween_interval(4.0)
+	notification_tween.tween_property(notification, "position:x", offscreen.x, 0.2).set_ease(Tween.EASE_IN)
+	notification_tween.tween_callback(notification.hide)
+
+
+func _clear_notification() -> void:
+	if notification_tween:
+		notification_tween.kill()
+	notification.hide()
 
 
 func _on_main_menu_settings_pressed() -> void:
+	lobby_content.hide()
 	pause_menu.open_settings(true)
 
 
-func _on_main_menu_quit_pressed() -> void:
-	get_tree().quit()
+func _show_lobby_actions() -> void:
+	lobby_content.show()
+	settings_button.grab_focus()
 
 
-func _enter_game(header: String) -> void:
-	hud_header = header
-	menu.visible = false
-	hud.visible = true
+func _enter_game(title: String, details := "") -> void:
+	pause_menu.match_connection.text = title if details.is_empty() else "%s\n%s" % [title, details]
+	menu.hide()
+	pause_menu.close_all()
 	pause_menu.in_game = true
 	spawn_menu.in_game = true
 	get_viewport().gui_release_focus()
 	_set_status("")
-	_update_hud()
+	_update_player_count()
+	_notify(title, "Esc → Match Info")
 
 
-func _update_hud() -> void:
-	if hud_label == null:
-		return
-	hud_label.text = "%s\nPlayers in game: %d\n\nWASD move  |  Shift sprint  |  Ctrl walk  |  Space jump  |  F5 camera  |  Esc menu\nQ spawn menu  |  Hold left mouse to grab  |  Scroll while holding = closer/further" % [
-		hud_header, players_root.get_child_count()]
+func _update_player_count() -> void:
+	pause_menu.match_players.text = "%d / %d players" % [players_root.get_child_count(), MAX_CLIENTS + 1]
 
 
 func _set_status(text: String) -> void:
 	status_label.text = text
+	status_label.visible = not text.is_empty()
 
 
 func _set_buttons_disabled(disabled: bool) -> void:
 	host_button.disabled = disabled
 	join_button.disabled = disabled
 	join_code_button.disabled = disabled
+	code_input.editable = not disabled
+	ip_input.editable = not disabled
 
 
 # The game's version number (version.txt; updates replace this file too).
@@ -558,7 +667,7 @@ func _local_ip() -> String:
 # Developer test (run with  -- --host --test-props): spawns one of everything,
 # lets physics run, then prints where things ended up and quits.
 func _run_props_test() -> void:
-	while hud_header.is_empty():
+	while not pause_menu.in_game:
 		await get_tree().process_frame
 	props.request_spawn("ragdoll", Transform3D(Basis(), Vector3(0, 2.0, -6)))
 	props.request_spawn("crate", Transform3D(Basis(), Vector3(2, 3.0, -6)))
@@ -602,7 +711,7 @@ func _run_props_test() -> void:
 # Developer test for the joining side (run with  -- --join 127.0.0.1 --test-client):
 # checks that spawned things show up, and that grabbing works from a guest.
 func _run_client_test() -> void:
-	while not hud.visible:
+	while not pause_menu.in_game:
 		await get_tree().process_frame
 	await get_tree().create_timer(2.0).timeout
 	print("CLIENT TEST sees ", props.get_child_count(), " props: ", props.get_children().map(func(p): return "%s=%s" % [p.name, p.get_meta("kind")]))

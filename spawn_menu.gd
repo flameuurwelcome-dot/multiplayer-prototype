@@ -13,6 +13,8 @@ const ITEMS := [
 	["Ball", "ball"],
 ]
 
+const InterfaceTheme := preload("res://interface_theme.tres")
+
 var settings # shared settings object, handed to us by main.gd
 var in_game := false # main.gd sets this
 
@@ -24,37 +26,27 @@ var _opened_at_msec := 0
 func _ready() -> void:
 	layer = 5 # above the HUD, below the pause menu
 	_panel_root = CenterContainer.new()
+	_panel_root.theme = InterfaceTheme
 	_panel_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_panel_root.mouse_filter = Control.MOUSE_FILTER_IGNORE # only the panel itself takes clicks
 	add_child(_panel_root)
 
-	var panel := PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.13, 0.15, 0.95)
-	style.set_corner_radius_all(8)
-	panel.add_theme_stylebox_override("panel", style)
+	var panel := PanelContainer.new() # styled by interface_theme.tres
 	_panel_root.add_child(panel)
 
-	var margin := MarginContainer.new()
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 20)
-	panel.add_child(margin)
-
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(320, 0)
-	box.add_theme_constant_override("separation", 8)
-	margin.add_child(box)
+	box.custom_minimum_size = Vector2(380, 0)
+	box.add_theme_constant_override("separation", 12)
+	panel.add_child(box)
 
 	var title := Label.new()
 	title.text = "Spawn menu"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_font_size_override("font_size", 30)
 	box.add_child(title)
 
 	var hint := Label.new()
 	hint.text = "Click to spawn where you're aiming.\nHold Q and let go to close, or tap Q to keep it open."
-	hint.modulate = Color(1, 1, 1, 0.6)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.theme_type_variation = &"MutedLabel"
 	box.add_child(hint)
 
 	var grid := GridContainer.new()
@@ -65,7 +57,7 @@ func _ready() -> void:
 	for item in ITEMS:
 		var button := Button.new()
 		button.text = item[0]
-		button.custom_minimum_size = Vector2(100, 64)
+		button.custom_minimum_size = Vector2(116, 64)
 		button.focus_mode = Control.FOCUS_NONE
 		button.pressed.connect(spawn_requested.emit.bind(item[1]))
 		grid.add_child(button)
