@@ -3,20 +3,19 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bul1665u6sacl"
-path.s3tc="res://.godot/imported/meadow_clumps.png-8661d725fcb925e5844a6fd56b7077ef.s3tc.ctex"
+path="res://.godot/imported/meadow_clumps.png-8661d725fcb925e5844a6fd56b7077ef.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/textures/meadow_clumps.png"
-dest_files=["res://.godot/imported/meadow_clumps.png-8661d725fcb925e5844a6fd56b7077ef.s3tc.ctex"]
+dest_files=["res://.godot/imported/meadow_clumps.png-8661d725fcb925e5844a6fd56b7077ef.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=0
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
