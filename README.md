@@ -40,6 +40,8 @@ Open **Esc → Player Model** in a match, or **Settings → Player Model** from 
 Paste a Garry’s Mod Workshop link and select **Load Workshop**. For a collection,
 choose an addon first. Choose a player model, adjust any skins or bodygroups it offers,
 then select **Preview model** and **Use this model**.
+Models over 10 MB show a download warning before you equip them. Select **Do it anyway**
+to equip and share the model at its original texture resolution.
 
 The game fetches public addons and their required Workshop items from Steam. It uses
 [Valve SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) when an item has

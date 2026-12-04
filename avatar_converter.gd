@@ -96,7 +96,7 @@ func _run_job(job: Dictionary, blender: String, message: String) -> Dictionary:
 					result.error = str(result.error).left(285)
 				elif job.mode == "convert":
 					var file := FileAccess.open(output, FileAccess.READ)
-					if not file or file.get_length() == 0 or file.get_length() > AVATAR.MAX_BYTES:
+					if not file or file.get_length() == 0:
 						result = {"error": AVATAR.FILE_ERROR}
 					else:
 						result.data = file.get_buffer(file.get_length())
