@@ -74,6 +74,15 @@ static func _surface(texture: Texture2D, repeat_size: float, normal: Texture2D =
 	return surface
 
 
+static func _pavement() -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://asphalt.gdshader")
+	material.set_shader_parameter("aggregate", preload("res://assets/textures/yard_asphalt.png"))
+	material.set_shader_parameter("surface_normal", preload("res://assets/textures/yard_asphalt_normal.png"))
+	material.set_shader_parameter("wear_map", preload("res://assets/textures/yard_asphalt_wear.jpg"))
+	return material
+
+
 static func _color_material(color: Color, emissive := false) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color

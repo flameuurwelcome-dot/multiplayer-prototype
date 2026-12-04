@@ -5,7 +5,7 @@ uniform sampler2D meadow_map : source_color, filter_linear_mipmap_anisotropic, r
 uniform sampler2D meadow_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D trail_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D trail_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D cliff_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D cliff_map : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D cliff_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D snow_map : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec4 tracks[2];
@@ -62,7 +62,7 @@ void fragment() {
 	if (stone < 0.995) {
 		vec2 uv = world_pos.xz / 3.6;
 		vec4 grass = textureGrad(meadow_map, uv, dx.xz / 3.6, dy.xz / 3.6);
-		vec3 meadow_tint = mix(vec3(0.32, 0.49, 0.32), vec3(0.59, 0.69, 0.44), terrain_variation.x);
+		vec3 meadow_tint = mix(vec3(0.27, 0.46, 0.28), vec3(0.56, 0.67, 0.42), terrain_variation.x);
 		albedo = grass.rgb * meadow_tint * mix(0.69, 1.12, terrain_variation.y);
 		roughness = grass.a;
 		float detail = 1.0 - smoothstep(85.0, 240.0, view_distance);
@@ -71,9 +71,12 @@ void fragment() {
 			bump = vec3(meadow_bump.x, 0.0, meadow_bump.y) * detail * 0.73;
 		}
 
-		float path_distance = min(distance_to_track(world_pos.xz, tracks[0]), distance_to_track(world_pos.xz, tracks[1]));
-		float worn = 1.0 - smoothstep(1.2, 3.3, path_distance + 1.05 * terrain_variation.z);
-		float clearing = 1.0 - smoothstep(5.0, 11.0, length(world_pos.xz));
+		float worn = 0.0;
+		if (world_pos.x > -27.0 && world_pos.x < 82.0 && world_pos.z > -22.0 && world_pos.z < 24.0) {
+			float path_distance = min(distance_to_track(world_pos.xz, tracks[0]), distance_to_track(world_pos.xz, tracks[1]));
+			worn = 1.0 - smoothstep(1.2, 3.3, path_distance + 1.05 * terrain_variation.z);
+		}
+		float clearing = 1.0 - smoothstep(25.0, 121.0, dot(world_pos.xz, world_pos.xz));
 		float dirt = max(worn * 0.86, clearing * 0.94);
 		dirt = max(dirt, smoothstep(0.72, 0.9, terrain_variation.x) * 0.57);
 		if (dirt > 0.01) {
@@ -90,26 +93,42 @@ void fragment() {
 
 	if (stone > 0.01) {
 		vec3 weights = pow(abs(n), vec3(4.0));
-		weights /= max(dot(weights, vec3(1.0)), 0.001);
 		vec3 scale = vec3(1.0 / 15.0, 1.0 / 11.0, 1.0 / 15.0);
 		vec3 rock = world_pos * scale;
 		vec3 rx = dx * scale;
 		vec3 ry = dy * scale;
-		vec4 stone_x = textureGrad(cliff_map, rock.zy, rx.zy, ry.zy);
-		vec4 stone_y = textureGrad(cliff_map, rock.xz, rx.xz, ry.xz);
-		vec4 stone_z = textureGrad(cliff_map, rock.xy, rx.xy, ry.xy);
-		vec4 stone_color = stone_x * weights.x + stone_y * weights.y + stone_z * weights.z;
-		vec2 bx = normal_gradient(cliff_normal, rock.zy, rx.zy, ry.zy);
-		vec2 by = normal_gradient(cliff_normal, rock.xz, rx.xz, ry.xz);
-		vec2 bz = normal_gradient(cliff_normal, rock.xy, rx.xy, ry.xy);
-		vec3 rock_bump = vec3(0.0, bx.y, bx.x) * weights.x
-			+ vec3(by.x, 0.0, by.y) * weights.y + vec3(bz.x, bz.y, 0.0) * weights.z;
+		weights = max(weights - 0.037, vec3(0.0));
+		weights /= dot(weights, vec3(1.0));
+		vec4 stone_color = vec4(0.0);
+		vec3 rock_bump = vec3(0.0);
+		float detail = 1.0 - smoothstep(95.0, 285.0, view_distance);
+		if (weights.x > 0.0) {
+			stone_color += textureGrad(cliff_map, rock.zy, rx.zy, ry.zy) * weights.x;
+			if (detail > 0.001) {
+				vec2 bx = normal_gradient(cliff_normal, rock.zy, rx.zy, ry.zy);
+				rock_bump += vec3(0.0, bx.y, bx.x) * weights.x;
+			}
+		}
+		if (weights.y > 0.0) {
+			stone_color += textureGrad(cliff_map, rock.xz, rx.xz, ry.xz) * weights.y;
+			if (detail > 0.001) {
+				vec2 by = normal_gradient(cliff_normal, rock.xz, rx.xz, ry.xz);
+				rock_bump += vec3(by.x, 0.0, by.y) * weights.y;
+			}
+		}
+		if (weights.z > 0.0) {
+			stone_color += textureGrad(cliff_map, rock.xy, rx.xy, ry.xy) * weights.z;
+			if (detail > 0.001) {
+				vec2 bz = normal_gradient(cliff_normal, rock.xy, rx.xy, ry.xy);
+				rock_bump += vec3(bz.x, bz.y, 0.0) * weights.z;
+			}
+		}
 		float beds = sin(world_pos.y * 0.39 + world_pos.x * 0.08 + world_pos.z * 0.034
 			+ (terrain_variation.x - 0.5) * 3.5);
 		vec3 mineral = mix(vec3(0.65, 0.75, 0.80), vec3(0.81, 0.90, 0.98), terrain_variation.y);
 		albedo = mix(albedo, stone_color.rgb * mineral * (0.91 + 0.11 * beds), stone);
 		roughness = mix(roughness, stone_color.a, stone);
-		bump = mix(bump, rock_bump * 0.82, stone);
+		bump = mix(bump, rock_bump * (0.82 * detail), stone);
 	}
 
 	float snow = smoothstep(93.0, 126.0, world_pos.y + terrain_variation.y * 17.0)

@@ -3,8 +3,7 @@ extends "res://map_geometry.gd"
 const YARD := Rect2(-153.0, -94.0, 120.0, 94.0)
 const ACCESS := Rect2(-33.0, -19.0, 21.0, 10.0)
 
-var _asphalt := _surface(preload("res://assets/textures/asphalt_03_diff_1k.jpg"), 4.0,
-		preload("res://assets/textures/asphalt_03_nor_gl_512.png"))
+var _asphalt := _pavement()
 var _concrete := _surface(preload("res://assets/textures/concrete_floor_worn_001_diff_1k.jpg"), 4.0,
 		preload("res://assets/textures/concrete_floor_worn_001_nor_gl_512.png"))
 var _metal := _surface(preload("res://assets/textures/corrugated_iron_02_diff_1k.jpg"), 2.2,
@@ -20,7 +19,6 @@ var _bulbs := _color_material(Color("#e2e9dd"), true)
 
 
 func _ready() -> void:
-	_asphalt.albedo_color = Color("#959b9b")
 	_metal.metallic = 0.27
 	_metal.roughness = 0.62
 	_glass.roughness = 0.25

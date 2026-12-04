@@ -5,7 +5,6 @@ extends Node3D
 
 const SKY_SHADER := preload("res://atmosphere.gdshader")
 const CLOUDS := preload("res://clouds.gdshader")
-const CLOUD_COMPOSITE := preload("res://cloud_composite.gdshader")
 const HOURS_PER_SECOND := 0.02
 const REFRESH_PERIOD := 0.25
 
@@ -15,9 +14,6 @@ var environment: Environment
 var sun: DirectionalLight3D
 var moon: DirectionalLight3D
 var _cloud_material: ShaderMaterial
-var _cloud_viewport: SubViewport
-var _cloud_pose := Transform3D.IDENTITY
-var _cloud_projection := Projection()
 var _sky_material: ShaderMaterial
 var _remaining := 0.0
 
@@ -110,38 +106,10 @@ func _build_clouds() -> void:
 	cover.seamless = true
 	cover.seamless_blend_skirt = 0.18
 	cover.noise = noise
-	var erosion_noise := FastNoiseLite.new()
-	erosion_noise.seed = 409163
-	erosion_noise.frequency = 0.059
-	erosion_noise.fractal_octaves = 3
-	var erosion := NoiseTexture3D.new()
-	erosion.width = 64
-	erosion.height = 64
-	erosion.depth = 64
-	erosion.seamless = true
-	erosion.noise = erosion_noise
 	_cloud_material = ShaderMaterial.new()
 	_cloud_material.shader = CLOUDS
+	_cloud_material.render_priority = -100
 	_cloud_material.set_shader_parameter("cover_texture", cover)
-	_cloud_material.set_shader_parameter("erosion_texture", erosion)
-	add_to_group("clouds")
-
-	# March the layer at half resolution before the depth-tested upsample.
-	_cloud_viewport = SubViewport.new()
-	_cloud_viewport.disable_3d = true
-	_cloud_viewport.transparent_bg = true
-	_cloud_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-	add_child(_cloud_viewport)
-	var cloud_layer := ColorRect.new()
-	cloud_layer.material = _cloud_material
-	cloud_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_cloud_viewport.add_child(cloud_layer)
-	RenderingServer.frame_pre_draw.connect(_prepare_cloud_frame)
-
-	var composite := ShaderMaterial.new()
-	composite.shader = CLOUD_COMPOSITE
-	composite.render_priority = -100
-	composite.set_shader_parameter("cloud_layer", _cloud_viewport.get_texture())
 
 	# A clip-space triangle at sky depth. Opaque geometry masks it via the depth test.
 	var arrays := []
@@ -154,35 +122,11 @@ func _build_clouds() -> void:
 	var clouds := MeshInstance3D.new()
 	clouds.name = "CloudDeck"
 	clouds.mesh = mesh
-	clouds.material_override = composite
+	clouds.material_override = _cloud_material
 	clouds.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	clouds.ignore_occlusion_culling = true
 	clouds.custom_aabb = AABB(Vector3.ONE * -10000.0, Vector3.ONE * 20000.0)
 	add_child(clouds)
-
-
-func _prepare_cloud_frame() -> void:
-	var viewport := get_viewport()
-	var camera := viewport.get_camera_3d()
-	if not camera:
-		return
-	var size := Vector2i(viewport.get_visible_rect().size * (viewport.scaling_3d_scale * 0.5))
-	size = size.max(Vector2i(2, 2))
-	if _cloud_viewport.size != size:
-		_cloud_viewport.size = size
-	var pose := camera.get_camera_transform()
-	var projection := camera.get_camera_projection()
-	if pose != _cloud_pose:
-		_cloud_pose = pose
-		_cloud_material.set_shader_parameter("camera_origin", pose.origin)
-		_cloud_material.set_shader_parameter("camera_basis", pose.basis)
-	if projection != _cloud_projection:
-		_cloud_projection = projection
-		_cloud_material.set_shader_parameter("inverse_projection", projection.inverse())
-
-
-func set_detail(detail: int) -> void:
-	_cloud_material.set_shader_parameter("march_steps", [4, 6, 8, 11][detail])
 
 
 static func _star_map() -> Texture2D:

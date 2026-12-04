@@ -8,9 +8,15 @@ const PINES := [
 const BARK := preload("res://assets/trees/pine_bark.jpg")
 const BARK_NORMAL := preload("res://assets/trees/pine_bark_normal.png")
 const NEEDLES := preload("res://assets/trees/pine_needles.png")
-const CHUNK_SIZE := 96.0
+const IMPOSTOR_SHADER := preload("res://fir_impostor.gdshader")
+const CHUNK_SIZE := 48.0
+const NEAR_END := 54.0
+const MIDDLE_END := 148.0
+const SHADOW_END := 108.0
 
 static var _pine_meshes: Array[Mesh] = []
+static var _middle_meshes: Array[Mesh] = []
+static var _impostor_meshes: Array[Mesh] = []
 static var _grass: Mesh
 
 
@@ -33,7 +39,29 @@ static func populate(parent: Node3D, trees: Array[Transform3D], grass: Array[Tra
 	for cell: Vector2i in tree_batches:
 		# Keep one topology per grove so each only submits one bark and one needle surface.
 		var variant := posmod(cell.x * 7 + cell.y * 11, _pine_meshes.size())
-		_add_batch(parent, _pine_meshes[variant], tree_batches[cell], 0.0)
+		var spots: Array[Transform3D] = tree_batches[cell]
+		var near := _add_batch(parent, _pine_meshes[variant], spots, NEAR_END)
+		var tree_bounds := _pine_meshes[variant].get_aabb()
+		var bounds := spots[0] * tree_bounds
+		for spot in spots:
+			bounds = bounds.merge(spot * tree_bounds)
+		bounds = bounds.grow(2.0)
+		near.custom_aabb = bounds
+		var middle := _add_batch(parent, _middle_meshes[variant], spots, MIDDLE_END)
+		middle.custom_aabb = bounds
+		middle.visibility_range_begin = NEAR_END
+		middle.visibility_range_begin_margin = 5.0
+		middle.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		var proxy := _add_batch(parent, _impostor_meshes[variant], spots, 0.0)
+		proxy.custom_aabb = bounds
+		proxy.visibility_range_begin = MIDDLE_END
+		proxy.visibility_range_begin_margin = 5.0
+		proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		proxy.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		var shadow := _add_batch(parent, _middle_meshes[variant], spots, SHADOW_END)
+		shadow.custom_aabb = bounds
+		shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		shadow.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	for cell in grass_batches:
 		_add_batch(parent, _grass, grass_batches[cell], 58.0)
 
@@ -70,17 +98,22 @@ static func _prepare_meshes() -> void:
 	needles.metallic_specular = 0.0
 	needles.vertex_color_use_as_albedo = true
 	needles.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	needles.alpha_scissor_threshold = 0.31
+	needles.alpha_scissor_threshold = 0.38
 	needles.cull_mode = BaseMaterial3D.CULL_DISABLED
 	needles.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	for scene: PackedScene in PINES:
-		var tree := scene.instantiate()
-		var pine_node := tree.find_child("Pine", true, false) as MeshInstance3D
-		var pine := pine_node.mesh as ArrayMesh
-		for index in pine.get_surface_count():
-			var material := pine.surface_get_material(index)
-			pine.surface_set_material(index, needles if material.resource_name == "Needles" else bark)
-		_pine_meshes.append(pine)
+	for variant in PINES.size():
+		var tree: Node3D = PINES[variant].instantiate()
+		for node_name in ["Pine", "PineLOD1"]:
+			var pine_node := tree.find_child(node_name, true, false) as MeshInstance3D
+			var pine := pine_node.mesh as ArrayMesh
+			for index in pine.get_surface_count():
+				var material := pine.surface_get_material(index)
+				pine.surface_set_material(index, needles if material.resource_name == "Needles" else bark)
+			if node_name == "Pine":
+				_pine_meshes.append(pine)
+			else:
+				_middle_meshes.append(pine)
+		_impostor_meshes.append(_impostor_mesh(_pine_meshes[variant].get_aabb(), variant + 1))
 		tree.free()
 
 	var grass_material := StandardMaterial3D.new()
@@ -104,7 +137,26 @@ static func _prepare_meshes() -> void:
 	_grass = surface.commit()
 
 
-static func _add_batch(parent: Node3D, mesh: Mesh, spots: Array[Transform3D], fade_distance: float) -> void:
+static func impostor_size(bounds: AABB) -> float:
+	# Allow the crown to rotate in place and fit the upper-angle captures.
+	return bounds.size.length() * 1.04
+
+
+static func _impostor_mesh(bounds: AABB, variant: int) -> QuadMesh:
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * impostor_size(bounds)
+	quad.center_offset.y = bounds.get_center().y
+	var atlas_path := "res://assets/trees/fir_impostor_%d.png" % variant
+	var material := ShaderMaterial.new()
+	material.shader = IMPOSTOR_SHADER
+	if ResourceLoader.exists(atlas_path):
+		material.set_shader_parameter("atlas", load(atlas_path))
+	material.set_shader_parameter("center_height", quad.center_offset.y)
+	quad.material = material
+	return quad
+
+
+static func _add_batch(parent: Node3D, mesh: Mesh, spots: Array[Transform3D], fade_distance: float) -> MultiMeshInstance3D:
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.mesh = mesh
@@ -119,5 +171,6 @@ static func _add_batch(parent: Node3D, mesh: Mesh, spots: Array[Transform3D], fa
 	if fade_distance > 0.0:
 		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		visual.visibility_range_end = fade_distance
-		visual.visibility_range_end_margin = 7.0
+		visual.visibility_range_end_margin = 5.0
 	parent.add_child(visual)
+	return visual
