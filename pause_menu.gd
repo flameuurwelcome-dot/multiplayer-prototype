@@ -5,6 +5,7 @@ extends CanvasLayer
 ## your own player just stops listening to your keys while the menu is open.
 
 signal leave_requested
+signal respawn_requested
 signal lobby_settings_closed
 
 const MAX_FPS_CHOICES := [0, 60, 144, 240, 360] # 0 = unlimited
@@ -139,6 +140,7 @@ func _build_pause_screen() -> Control:
 
 	resume_button = _add_button(box, "Resume", resume)
 	resume_button.theme_type_variation = &"AccentButton"
+	_add_button(box, "Respawn", respawn_requested.emit)
 	_add_button(box, "Match Info", _open_match_info)
 	_add_button(box, "Settings", _on_settings_pressed)
 	box.add_child(HSeparator.new())
