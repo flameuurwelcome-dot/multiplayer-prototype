@@ -42,11 +42,11 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `boot.tscn` / `boot.gd` | Main scene. The auto-updater; changes to `main.tscn` when done |
 | `main.gd` | Main menu (one centered card; the Join box takes a room code or an IP), host/join, spawning players, notifications (top right), test modes |
 | `world.gd`, `industrial_yard.gd` | The map: chunked terrain and trees, industrial buildings and lights, test grid and driving bowl, mountains, sky and sun |
-| `valley_ground.gdshader`, `meadow.gd`, `meadow.gdshader` | Range terrain materials and camera-streamed, wind-animated grass with two mesh densities |
+| `valley_ground.gdshader`, `meadow.gd`, `meadow.gdshader` | Range terrain materials and camera-streamed, wind-animated grass with mesh and instance-count LODs |
 | `market_world.gd`, `map_geometry.gd` | Wide Awake Market, with shared structure batching for the market and warehouses |
 | `host_setup.gd`, `session_rules.gd`, `sandbox_console.gd` | Map and server setup, validated join rules, and the backtick console |
-| `atmosphere.gd`, `atmosphere.gdshader`, `clouds.gdshader` | Sun and moon clock, analytic atmospheric scattering, stars, and a half-resolution volumetric cloud layer |
-| `forest.gd`, `tools/generate_trees.py` | Chunked Sapling firs with imported LODs and shared trunk collisions |
+| `atmosphere.gd`, `atmosphere.gdshader`, `clouds.gdshader` | Sun and moon clock, analytic atmospheric scattering, stars, and an animated, depth-tested cloud layer |
+| `forest.gd`, `tools/generate_trees.py` | Chunked Sapling firs with custom branch LODs, shadow meshes, and eight-view impostors baked by `tools/bake_tree_lods.gd` |
 | `player.gd` | Movement, camera (F5 first/third person), animations, tools, VClip flight |
 | `player_stride.gd` | Holds the walking toes in place during contact and adjusts knee and pelvis poses for reach |
 | `inventory.gd` | Hotbar inventory (tools you own, keys 1–9 / scroll) and its HUD at the bottom center; local player only |

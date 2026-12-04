@@ -6,8 +6,7 @@ extends "res://map_geometry.gd"
 const Atmosphere := preload("res://atmosphere.gd")
 const Forest := preload("res://forest.gd")
 
-var _asphalt := _surface(preload("res://assets/textures/asphalt_03_diff_1k.jpg"), 4.4,
-		preload("res://assets/textures/asphalt_03_nor_gl_512.png"))
+var _asphalt := _pavement()
 var _gravel := _surface(preload("res://assets/textures/aerial_grass_rock_diff_1k.jpg"), 6.0,
 		preload("res://assets/textures/aerial_grass_rock_nor_gl_512.png"))
 var _concrete := _surface(preload("res://assets/textures/concrete_floor_worn_001_diff_1k.jpg"), 3.5,
@@ -33,8 +32,6 @@ func _ready() -> void:
 	atmosphere.name = "Atmosphere"
 	add_child(atmosphere)
 	_gravel.albedo_color = Color("#758368")
-	_asphalt.roughness = 0.68
-	_asphalt.albedo_color = Color("#8f9ba8")
 	_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_glass.roughness = 0.18
 	_build_landscape()

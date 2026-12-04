@@ -39,6 +39,8 @@ const MOUNTAIN_START := 245.0
 const MOUNTAIN_FULL := 390.0
 
 const TREE_COUNT := 420
+const GROVES := [Vector2(-208, -73), Vector2(-177, 106), Vector2(-104, -177),
+	Vector2(28, -151), Vector2(63, 132), Vector2(184, 138), Vector2(253, -132)]
 
 const GROUND_SHADER := preload("res://valley_ground.gdshader")
 const TRACKS := [Vector4(-5.0, -2.0, -21.0, -14.0), Vector4(7.0, 8.0, 76.0, 17.0)]
@@ -261,6 +263,10 @@ func _build_terrain() -> void:
 			var visual := MeshInstance3D.new()
 			visual.mesh = _terrain_mesh(chunk_vertices, chunk_normals, _terrain_indices(chunk_width, chunk_height))
 			visual.material_override = material
+			var area := Rect2(Vector2(chunk_vertices[0].x, chunk_vertices[0].z),
+				Vector2(chunk_width - 1, chunk_height - 1) * CELL)
+			if Vector2.ZERO.distance_squared_to(Vector2.ZERO.clamp(area.position, area.end)) > 220.0 * 220.0:
+				visual.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 			ground.add_child(visual)
 
 
@@ -469,7 +475,28 @@ func _build_trees() -> void:
 
 	spots = spots.filter(func(spot: Transform3D) -> bool:
 		return _is_plantable(Vector2(spot.origin.x, spot.origin.z)))
+	_fill_groves(spots, rng)
 	Forest.populate(self, spots, [])
+
+
+func _fill_groves(spots: Array[Transform3D], rng: RandomNumberGenerator) -> void:
+	for center: Vector2 in GROVES:
+		var planted := 0
+		for attempt in 54:
+			if planted >= 21:
+				break
+			var point := center + Vector2.RIGHT.rotated(rng.randf() * TAU) * sqrt(rng.randf()) * 25.0
+			if not _is_plantable(point):
+				continue
+			var ground := _ground_at(point)
+			if ground.x > 48.0 or Vector2(ground.y, ground.z).length() > 0.54:
+				continue
+			var origin := Vector3(point.x, ground.x - 0.09, point.y)
+			if spots.any(func(tree: Transform3D) -> bool: return origin.distance_squared_to(tree.origin) < 20.25):
+				continue
+			var scale := rng.randf_range(0.62, 1.22)
+			spots.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale), origin))
+			planted += 1
 
 
 func _grass_placement(point: Vector2) -> Vector2:
@@ -482,15 +509,17 @@ func _grass_placement(point: Vector2) -> Vector2:
 	var slope := Vector2(ground.y, ground.z).length()
 	if ground.x > 42.0 or slope > 0.72:
 		return Vector2.ZERO
-	var coverage := lerpf(0.19, 1.0, smoothstep(-0.33, 0.11, _noise.get_noise_2d(point.x * 3.9 + 87.0, point.y * 3.9)))
-	for track: Vector4 in TRACKS:
-		var start := Vector2(track.x, track.y)
-		var end := Vector2(track.z, track.w)
-		var heading := end - start
-		var along := clampf((point - start).dot(heading) / heading.length_squared(), 0.0, 1.0)
-		var bend := sin(along * TAU) * sin(along * PI) * 3.0
-		var distance := point.distance_to(start + heading * along + heading.orthogonal().normalized() * bend)
-		coverage *= smoothstep(0.92, 3.0, distance)
+	var patches := _noise.get_noise_2d(point.x * 4.5 + 87.0, point.y * 4.5)
+	var coverage := lerpf(0.11, 1.0, smoothstep(-0.26, 0.15, patches))
+	if Rect2(-27.0, -22.0, 109.0, 46.0).has_point(point):
+		for track: Vector4 in TRACKS:
+			var start := Vector2(track.x, track.y)
+			var end := Vector2(track.z, track.w)
+			var heading := end - start
+			var along := clampf((point - start).dot(heading) / heading.length_squared(), 0.0, 1.0)
+			var bend := sin(along * TAU) * sin(along * PI) * 3.0
+			var distance := point.distance_to(start + heading * along + heading.orthogonal().normalized() * bend)
+			coverage *= smoothstep(0.92, 3.0, distance)
 	coverage *= smoothstep(7.0, 15.0, point.length())
 	coverage *= (1.0 - smoothstep(29.0, 42.0, ground.x)) * (1.0 - smoothstep(0.38, 0.72, slope))
 	return Vector2(ground.x, coverage)
