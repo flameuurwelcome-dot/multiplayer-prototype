@@ -132,9 +132,9 @@ func _close_settings() -> void:
 func _build_pause_screen() -> Control:
 	var root := CenterContainer.new()
 	var box := _make_panel(root, "Paused", 290)
-	root.use_top_left = true
-	root.offset_left = 36
-	root.offset_top = 106
+	root.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	root.position = Vector2(36, 106)
+	root.reset_size()
 
 	resume_button = _add_button(box, "Resume", resume)
 	resume_button.theme_type_variation = &"AccentButton"

@@ -70,9 +70,7 @@ var ip_input: LineEdit
 var code_input: LineEdit
 var join_code_button: Button
 var status_label: Label
-var notification: PanelContainer
-var notification_label: Label
-var notification_tween: Tween
+var notifications: VBoxContainer
 var fps_label: Label
 var crosshair: Label
 var pause_menu # the Esc menu (see pause_menu.gd)
@@ -231,7 +229,7 @@ func _leave_game(message: String) -> void:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_clear_notification()
+	_clear_notifications()
 	menu.show()
 	lobby_preview.show()
 	lobby_camera.make_current()
@@ -313,17 +311,9 @@ func _spawn_player(id: int) -> void:
 	player.set_multiplayer_authority(id) # only this person controls it
 	player.settings = settings
 	player.props = props
-	player.vclip_changed.connect(_on_vclip_changed)
 	player.position = Vector3(-3.0 if id == 1 else 3.0, SPAWN_HEIGHT, 0.0) # on top of the white box
 	players_root.add_child(player)
 	_update_player_count()
-
-
-func _on_vclip_changed(enabled: bool) -> void:
-	if enabled:
-		_notify("VClip enabled", "Space / Ctrl · Ascend / descend")
-	else:
-		_notify("VClip disabled")
 
 
 func _remove_all_players() -> void:
@@ -554,17 +544,15 @@ func _build_lobby_actions(box: VBoxContainer) -> void:
 
 
 func _build_notification(layer: CanvasLayer) -> void:
-	notification = PanelContainer.new()
-	notification.theme = InterfaceTheme
-	notification.theme_type_variation = &"OverlayPanel"
-	notification.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	notification.custom_minimum_size.x = 280
-	notification.hide()
-	layer.add_child(notification)
-
-	notification_label = Label.new()
-	notification_label.theme_type_variation = &"AccentLabel"
-	notification.add_child(notification_label)
+	notifications = VBoxContainer.new()
+	notifications.theme = InterfaceTheme
+	notifications.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notifications.add_theme_constant_override("separation", 8)
+	layer.add_child(notifications)
+	notifications.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	notifications.offset_left = -344
+	notifications.offset_right = -24
+	notifications.offset_top = 60
 
 
 # Small "+" in the middle of the screen, so you can see what you'll grab.
@@ -583,24 +571,40 @@ func _build_crosshair(layer: CanvasLayer) -> void:
 
 
 func _notify(title: String, detail := "") -> void:
-	_clear_notification()
-	notification_label.text = title if detail.is_empty() else "%s\n%s" % [title, detail]
-	notification.reset_size()
-	var offscreen := Vector2(-notification.get_combined_minimum_size().x - 12, 24)
-	notification.position = offscreen
-	notification.show()
+	var slot := Control.new()
+	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notifications.add_child(slot)
 
-	notification_tween = create_tween().set_trans(Tween.TRANS_CUBIC)
-	notification_tween.tween_property(notification, "position:x", 24.0, 0.24).set_ease(Tween.EASE_OUT)
-	notification_tween.tween_interval(4.0)
-	notification_tween.tween_property(notification, "position:x", offscreen.x, 0.2).set_ease(Tween.EASE_IN)
-	notification_tween.tween_callback(notification.hide)
+	var card := PanelContainer.new()
+	card.theme_type_variation = &"OverlayPanel"
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.custom_minimum_size.x = 320
+	slot.add_child(card)
+
+	var label := Label.new()
+	label.theme_type_variation = &"AccentLabel"
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.text = title if detail.is_empty() else "%s\n%s" % [title, detail]
+	card.add_child(label)
+
+	card.reset_size()
+	var offscreen := 344.0
+	card.position.x = offscreen
+	# Wrapping can change the card's height after the container lays it out.
+	card.resized.connect(func() -> void: slot.custom_minimum_size.y = card.size.y)
+	slot.custom_minimum_size.y = card.size.y
+
+	var motion := slot.create_tween().set_trans(Tween.TRANS_CUBIC)
+	motion.tween_property(card, "position:x", 0.0, 0.24).set_ease(Tween.EASE_OUT)
+	motion.tween_interval(4.0)
+	motion.tween_property(card, "position:x", offscreen, 0.2).set_ease(Tween.EASE_IN)
+	motion.tween_callback(slot.queue_free)
 
 
-func _clear_notification() -> void:
-	if notification_tween:
-		notification_tween.kill()
-	notification.hide()
+func _clear_notifications() -> void:
+	for slot in notifications.get_children():
+		slot.hide()
+		slot.queue_free()
 
 
 func _on_main_menu_settings_pressed() -> void:
