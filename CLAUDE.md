@@ -58,7 +58,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `interface_theme.tres` | Shared UI theme (FlimLick's). Use its type variations for new UI |
 | `assets/` | Mannequin model (Quaternius, CC0), Space Mono font (OFL), credits, the sky photo |
 | `donut.gd` | The very detailed donut prop (kind `donut`): mesh built once in code from a fixed seed |
-| `sfx.gd` | Recorded positional sounds, plus the bomb's "boom" generated in code. The host plays prop impacts and tool effects for everyone. Sources are in `assets/audio/SOURCES.md`. |
+| `sfx.gd` | Recorded positional sounds, including the bomb blast. The host plays prop impacts and tool effects for everyone. Sources are in `assets/audio/SOURCES.md`. |
 | `tools/make_update.py` | Builds `dist/update-N.zip` + `dist/version.json` |
 | `export_presets.cfg` | Windows and Linux export presets (output in `builds/`) |
 
@@ -198,6 +198,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 21 (bomb, no prop limit, VehicleBody3D car, picture-only
-  credits, smooth borderless fullscreen). Version 20 sped up walking and planted feet.
+- Published update: version 22 (recorded bomb blast and particles for explosions,
+  fuses, welds, freezes, and hard prop impacts).
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
