@@ -11,11 +11,11 @@ extends Node3D
 const KINDS := ["ragdoll", "crate", "ball"]
 const MAX_PROPS := 40
 const SYNC_INTERVAL := 1.0 / 20.0
-const FOLLOW_SMOOTHING := 18.0 # how quickly copies glide to the host's positions
+const FOLLOW_SMOOTHING := 22.0 # how quickly copies glide to the host's positions
 
 # Grab feel
-const GRAB_STRENGTH := 10.0 # how hard the held point is pulled toward the crosshair
-const GRAB_MAX_SPEED := 25.0
+const GRAB_STRENGTH := 15.0 # how hard the held point is pulled toward the crosshair
+const GRAB_MAX_SPEED := 32.0
 const GRAB_TIMEOUT := 0.5 # drop it if the holder stops sending updates (e.g. disconnected)
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
