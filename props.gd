@@ -1,5 +1,7 @@
 extends Node3D
 
+signal model_import_result(error: String)
+signal model_download(id: String, label: String, loaded: int, total: int)
 signal prop_frozen(prop_name: String, holder: int)
 signal tool_received(tool_id: String) # the host handed us a tool we picked up (E)
 
@@ -7,6 +9,9 @@ const Car := preload("res://car.gd")
 const Items := preload("res://items.gd")
 const Donut := preload("res://donut.gd")
 const Sfx := preload("res://sfx.gd")
+const Obj := preload("res://obj_model.gd")
+const MAX_MODELS := 8
+const MODEL_CHUNK := 12 * 1024
 
 ## Physics objects you can spawn (Q menu) and grab (left mouse): crates, balls
 ## and a ragdoll dummy.
@@ -19,6 +24,7 @@ const Sfx := preload("res://sfx.gd")
 const KINDS := ["ragdoll", "crate", "ball", "resize_cube", "donut"]
 const IMPACT_SPEED := 3.0 # sudden speed loss (m/s in one physics frame) that makes a thud
 const MAX_PROPS := 40
+const WELD_RANGE := 20.0
 const SYNC_INTERVAL := 1.0 / 20.0
 const FOLLOW_SMOOTHING := 22.0 # how quickly copies glide to the host's positions
 
@@ -31,6 +37,10 @@ const MAX_PUSH_SPEED := 40.0 # fastest the Launcher can throw something (m/s)
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
+var _model_uploads := {}
+var _model_upload_times := {}
+var _model_downloads := {}
+var _welds := {} # ordered prop-name pair -> joint on the host, null on guests
 var _next_id := 1
 var _sync_timer := 0.0
 var _grabs := {} # authoritative grabs, by peer ID
@@ -43,6 +53,11 @@ var _drive_inputs := {} # (host only) car prop name -> [throttle, steer, brake, 
 func _ready() -> void:
 	multiplayer.peer_disconnected.connect(func(peer_id: int) -> void:
 		_grabs.erase(peer_id)
+		if _model_uploads.has(peer_id):
+			var upload: Dictionary = _model_uploads[peer_id]
+			model_download.emit("upload_%d" % peer_id, upload.label, -1, upload.total)
+		_model_uploads.erase(peer_id)
+		_model_upload_times.erase(peer_id)
 		if multiplayer.is_server():
 			for car in _drivers.keys():
 				if _drivers[car] == peer_id:
@@ -216,6 +231,258 @@ func request_spawn(kind: String, where: Transform3D) -> void:
 		_ask_host_to_spawn.rpc_id(1, kind, where)
 
 
+func request_import(data: PackedByteArray, options: Dictionary, where: Transform3D) -> void:
+	if multiplayer.is_server():
+		model_import_result.emit(_import_as_host(data, options, where, 1))
+		return
+	if data.is_empty() or data.size() > Obj.MAX_BYTES:
+		model_import_result.emit("Choose an OBJ up to 256 KB.")
+		return
+	_begin_model_upload.rpc_id(1, data.size(), options, where)
+	for offset in range(0, data.size(), MODEL_CHUNK):
+		_upload_model_chunk.rpc_id(1, data.slice(offset, offset + MODEL_CHUNK))
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _begin_model_upload(total: int, options: Dictionary, where: Transform3D) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer_id := multiplayer.get_remote_sender_id()
+	var now := Time.get_ticks_msec()
+	if _model_uploads.has(peer_id) or now < int(_model_upload_times.get(peer_id, 0)):
+		_model_import_reply.rpc_id(peer_id, "Wait a moment before importing another model.")
+		return
+	_model_upload_times[peer_id] = now + 700
+	var error := _import_error(total, options, where, peer_id)
+	if not error.is_empty():
+		_model_import_reply.rpc_id(peer_id, error)
+		return
+	var label := Obj.file_label(options.label)
+	_model_uploads[peer_id] = {"total": total, "options": options, "where": where, "data": PackedByteArray(), "label": label, "expires": now + 10000}
+	model_download.emit("upload_%d" % peer_id, label, 0, total)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _upload_model_chunk(chunk: PackedByteArray) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer_id := multiplayer.get_remote_sender_id()
+	if not _model_uploads.has(peer_id):
+		return
+	var upload: Dictionary = _model_uploads[peer_id]
+	var data: PackedByteArray = upload.data
+	var id := "upload_%d" % peer_id
+	if not _append_model_chunk(data, chunk, upload.total):
+		_model_uploads.erase(peer_id)
+		model_download.emit(id, upload.label, -1, upload.total)
+		_model_import_reply.rpc_id(peer_id, "Invalid model transfer.")
+		return
+	upload.data = data
+	if data.size() < upload.total:
+		model_download.emit(id, upload.label, data.size(), upload.total)
+		return
+	_model_uploads.erase(peer_id)
+	var error := _import_as_host(data, upload.options, upload.where, peer_id)
+	model_download.emit(id, upload.label, data.size() if error.is_empty() else -1, upload.total)
+	_model_import_reply.rpc_id(peer_id, error)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _model_import_reply(error: String) -> void:
+	model_import_result.emit(error)
+
+
+func _append_model_chunk(data: PackedByteArray, chunk: PackedByteArray, total: int) -> bool:
+	if chunk.is_empty() or chunk.size() != mini(MODEL_CHUNK, total - data.size()):
+		return false
+	data.append_array(chunk)
+	return true
+
+
+func _import_error(total: int, options: Dictionary, where: Transform3D, peer_id: int) -> String:
+	if total <= 0 or total > Obj.MAX_BYTES:
+		return "Choose an OBJ up to 256 KB."
+	if get_child_count() >= MAX_PROPS:
+		return "The session’s prop limit is full."
+	var models := 0
+	for prop in get_children():
+		if prop.get_meta("kind", "") == "obj":
+			models += 1
+	if models >= MAX_MODELS:
+		return "The session can hold 8 imported models. Remove one first."
+	if not _valid_model_options(options):
+		return "The size or physics values are out of range."
+	var player := get_node_or_null("../Players/%d" % peer_id) as Node3D
+	if not player or not where.is_finite() or player.global_position.distance_to(where.origin) > 23.0:
+		return "Choose a spawn point closer to your player."
+	return ""
+
+
+func _valid_model_options(options: Dictionary) -> bool:
+	if not options.get("label") is String or not options.get("size") is Vector3 or not options.get("physics") is Vector3:
+		return false
+	if not options.get("convex") is bool or not options.get("frozen") is bool:
+		return false
+	var dimensions: Vector3 = options.size
+	var values: Vector3 = options.physics
+	return dimensions.is_finite() and dimensions[dimensions.min_axis_index()] >= Obj.MIN_DIMENSION - 0.000001 \
+			and dimensions[dimensions.max_axis_index()] <= Obj.MAX_DIMENSION and values.is_finite() \
+			and values.x >= 0.5 and values.x <= 200.0 and values.y >= 0.0 and values.y <= 1.0 and values.z >= 0.0 and values.z <= 1.0
+
+
+func _import_as_host(data: PackedByteArray, options: Dictionary, where: Transform3D, creator: int) -> String:
+	var error := _import_error(data.size(), options, where, creator)
+	if not error.is_empty():
+		return error
+	data = Obj.geometry_bytes(data)
+	var model := Obj.parse(data)
+	if model.has("error"):
+		return model.error
+	var clean := {"label": Obj.file_label(options.label), "size": options.size, "physics": options.physics,
+			"convex": options.convex, "frozen": options.frozen}
+	var prop_name := "prop_%d" % _next_id
+	_next_id += 1
+	var facing := Basis(Vector3.UP, atan2(where.basis.z.x, where.basis.z.z))
+	var spawn := Transform3D(facing, where.origin)
+	_create(prop_name, "obj", spawn, true, model, clean)
+	var prop := get_node(prop_name)
+	prop.set_meta("creator", creator)
+	prop.set_meta("obj_data", data)
+	for id in multiplayer.get_peers():
+		_send_model(id, prop)
+	return ""
+
+
+func _send_model(peer_id: int, prop: Node3D) -> void:
+	var data: PackedByteArray = prop.get_meta("obj_data")
+	_begin_model_download.rpc_id(peer_id, prop.name, data.size(), prop.get_meta("obj_options"), _capture_prop_pose(prop))
+	for offset in range(0, data.size(), MODEL_CHUNK):
+		_download_model_chunk.rpc_id(peer_id, prop.name, data.slice(offset, offset + MODEL_CHUNK))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _begin_model_download(prop_name: String, total: int, options: Dictionary, pose: Array) -> void:
+	if not _valid_prop_name(prop_name) or has_node(prop_name) or total <= 0 or total > Obj.MAX_BYTES:
+		return
+	if not _valid_model_options(options) or pose.size() != 2:
+		return
+	_model_downloads[prop_name] = {"total": total, "options": options, "pose": pose, "data": PackedByteArray()}
+	model_download.emit(prop_name, options.label, 0, total)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _download_model_chunk(prop_name: String, chunk: PackedByteArray) -> void:
+	if not _model_downloads.has(prop_name):
+		return
+	var download: Dictionary = _model_downloads[prop_name]
+	var data: PackedByteArray = download.data
+	var options: Dictionary = download.options
+	if not _append_model_chunk(data, chunk, download.total):
+		_model_downloads.erase(prop_name)
+		model_download.emit(prop_name, options.label, -1, download.total)
+		return
+	download.data = data
+	if data.size() < download.total:
+		model_download.emit(prop_name, options.label, data.size(), download.total)
+		return
+	_model_downloads.erase(prop_name)
+	var model := Obj.parse(data)
+	if model.has("error"):
+		model_download.emit(prop_name, options.label, -1, download.total)
+		return
+	_create(prop_name, "obj", Transform3D.IDENTITY, false, model, options)
+	_update_prop_pose(get_node(prop_name), download.pose)
+	model_download.emit(prop_name, options.label, data.size(), download.total)
+
+
+func can_weld(prop_name: String) -> bool:
+	var kind := kind_of(prop_name)
+	return kind in ["crate", "resize_cube", "ball", "donut", "obj"] and is_instance_valid(get_prop_body(prop_name, 0))
+
+
+func request_weld(a: String, b := "") -> void:
+	if multiplayer.is_server():
+		_weld_as_host(1, a, b)
+	else:
+		_ask_host_to_weld.rpc_id(1, a, b)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ask_host_to_weld(a: String, b: String) -> void:
+	if multiplayer.is_server():
+		_weld_as_host(multiplayer.get_remote_sender_id(), a, b)
+
+
+func _weld_as_host(peer_id: int, a: String, b: String) -> void:
+	var player := get_node_or_null("../Players/%d" % peer_id) as Node3D
+	if not player or not _valid_prop_name(a) or not can_weld(a):
+		return
+	var body_a := get_prop_body(a, 0)
+	if player.global_position.distance_to(body_a.global_position) > WELD_RANGE + 8.0:
+		return
+	if b.is_empty():
+		_remove_welds_for(a)
+		_set_copy_weld.rpc(a, "", false)
+		return
+	if not _valid_prop_name(b) or not can_weld(b) or b in _weld_group(a):
+		return
+	var body_b := get_prop_body(b, 0)
+	if player.global_position.distance_to(body_b.global_position) > WELD_RANGE + 8.0:
+		return
+	var joint := Generic6DOFJoint3D.new()
+	for axis in 3:
+		for param in [Generic6DOFJoint3D.PARAM_LINEAR_LOWER_LIMIT, Generic6DOFJoint3D.PARAM_LINEAR_UPPER_LIMIT,
+				Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT]:
+			match axis:
+				0: joint.set_param_x(param, 0.0)
+				1: joint.set_param_y(param, 0.0)
+				2: joint.set_param_z(param, 0.0)
+	body_a.get_parent().add_child(joint)
+	joint.global_position = (body_a.global_position + body_b.global_position) * 0.5
+	joint.node_a = body_a.get_path()
+	joint.node_b = body_b.get_path()
+	_welds[[a, b]] = joint
+	_set_copy_weld.rpc(a, b, true)
+	_sound_as_host("zap", body_a.get_parent(), 0.6)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _set_copy_weld(a: String, b: String, linked: bool) -> void:
+	if linked:
+		_welds[[a, b]] = null
+	else:
+		_remove_welds_for(a)
+
+
+func _valid_prop_name(prop_name: String) -> bool:
+	return prop_name.begins_with("prop_") and prop_name.length() <= 16 and prop_name.substr(5).is_valid_int()
+
+
+func _weld_group(prop_name: String) -> Array[String]:
+	var group: Array[String] = [prop_name]
+	var index := 0
+	while index < group.size():
+		var current := group[index]
+		index += 1
+		for pair: Array in _welds:
+			if current in pair:
+				var other: String = pair[1] if pair[0] == current else pair[0]
+				if other not in group:
+					group.append(other)
+	return group
+
+
+func _remove_welds_for(prop_name: String) -> void:
+	for pair: Array in _welds.keys():
+		if prop_name not in pair:
+			continue
+		var joint: Joint3D = _welds[pair]
+		if is_instance_valid(joint):
+			joint.get_parent().remove_child(joint)
+			joint.queue_free()
+		_welds.erase(pair)
+
+
 func request_resize(prop_name: String, axis: int, side: int, size: float) -> void:
 	if multiplayer.is_server():
 		_resize_as_host(1, prop_name, axis, side, size)
@@ -337,6 +604,11 @@ func _push_as_host(prop_name: String, velocity_change: Vector3) -> void:
 
 
 func _set_frozen_as_host(prop_name: String, frozen: bool) -> void:
+	for member in _weld_group(prop_name):
+		_set_body_frozen_as_host(member, frozen)
+
+
+func _set_body_frozen_as_host(prop_name: String, frozen: bool) -> void:
 	var prop := get_node_or_null(prop_name)
 	if prop == null or prop.get_meta("frozen", false) == frozen:
 		return
@@ -401,9 +673,14 @@ func _clear_as_host() -> void:
 # A new player joined: send them everything that already exists.
 func send_everything_to(peer_id: int) -> void:
 	for prop in get_children():
-		_create_copy.rpc_id(peer_id, prop.name, prop.get_meta("kind"), prop.global_transform, _capture_prop_pose(prop))
+		if prop.get_meta("kind") == "obj":
+			_send_model(peer_id, prop)
+		else:
+			_create_copy.rpc_id(peer_id, prop.name, prop.get_meta("kind"), prop.global_transform, _capture_prop_pose(prop))
 	for car in _drivers:
 		_set_driver.rpc_id(peer_id, car, _drivers[car])
+	for pair: Array in _welds:
+		_set_copy_weld.rpc_id(peer_id, pair[0], pair[1], true)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -427,6 +704,9 @@ func _remove_copy(prop_name: String) -> void:
 
 # Used when leaving a game.
 func clear_local() -> void:
+	_model_uploads.clear()
+	_model_upload_times.clear()
+	_model_downloads.clear()
 	_remove_all()
 	_grabs.clear()
 
@@ -438,6 +718,7 @@ func _remove_all() -> void:
 
 
 func _remove(prop: Node) -> void:
+	_remove_welds_for(prop.name)
 	_drivers.erase(prop.name) # a deleted car throws its driver out
 	_drive_inputs.erase(prop.name)
 	for body in _bodies_of(prop):
@@ -625,6 +906,12 @@ func _physics_process(delta: float) -> void:
 	if not multiplayer.has_multiplayer_peer():
 		return
 	if multiplayer.is_server():
+		for peer_id in _model_uploads.keys():
+			var upload: Dictionary = _model_uploads[peer_id]
+			if Time.get_ticks_msec() >= upload.expires:
+				_model_uploads.erase(peer_id)
+				model_download.emit("upload_%d" % peer_id, upload.label, -1, upload.total)
+				_model_import_reply.rpc_id(peer_id, "Model transfer timed out.")
 		_apply_grabs(delta)
 		_drive_cars(delta)
 		_remove_fallen()
@@ -726,13 +1013,30 @@ func _bodies_of(prop: Node) -> Array:
 	return prop.get_meta("bodies", [])
 
 
-func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool) -> void:
+func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool,
+		model := {}, options := {}) -> void:
 	var prop := Node3D.new()
 	prop.name = prop_name
 	prop.set_meta("kind", kind)
 	add_child(prop)
 	var bodies := []
 	match kind:
+		"obj":
+			var dimensions: Vector3 = options.size
+			var values: Vector3 = options.physics
+			var shape := Obj.make_shape(model, dimensions, options.convex)
+			var mesh := Obj.make_mesh(model, dimensions)
+			var spawn := where.translated(Vector3.UP * dimensions.y * 0.5)
+			var body := _make_body(prop, "body", spawn, shape, mesh, Color("#9babbe"), values.x, simulate)
+			var material := PhysicsMaterial.new()
+			material.friction = values.y
+			material.bounce = values.z
+			body.physics_material_override = material
+			prop.set_meta("obj_options", options)
+			if simulate and options.frozen:
+				prop.set_meta("frozen", true)
+				body.freeze = true
+			bodies.append(body)
 		"resize_cube":
 			var size := Vector3.ONE
 			bodies.append(_make_body(prop, "body", where * Transform3D(Basis(), Vector3.UP * 0.5),
