@@ -6,6 +6,7 @@ extends CanvasLayer
 
 signal spawn_requested(kind: String, bomb_settings: Vector2)
 signal import_requested(restore_mouse: int)
+signal cached_model_requested(model_id: String)
 signal clear_requested
 
 const ITEMS := [
@@ -33,6 +34,7 @@ const FONT_SIZE := 14
 
 var _panel_root: PanelContainer
 var _bomb_options: VBoxContainer
+var _cached_models: MenuButton
 var _mouse_was_captured := false
 var _last_cursor := Vector2.INF
 var _opened_at_msec := 0
@@ -90,12 +92,32 @@ func _ready() -> void:
 	)
 	box.add_child(import_button)
 
+	_cached_models = MenuButton.new()
+	_cached_models.text = "Session models"
+	_cached_models.custom_minimum_size.y = BUTTON_HEIGHT
+	_cached_models.hide()
+	_cached_models.get_popup().index_pressed.connect(func(index: int) -> void:
+		cached_model_requested.emit(_cached_models.get_popup().get_item_metadata(index)))
+	box.add_child(_cached_models)
+
 	var clear_button := _small_button("Clear all")
 	clear_button.modulate.a = 0.75
 	clear_button.pressed.connect(clear_requested.emit)
 	box.add_child(clear_button)
 
 	visible = false
+
+
+func add_cached_model(model_id: String, label: String) -> void:
+	var list := _cached_models.get_popup()
+	list.add_item(label)
+	list.set_item_metadata(list.item_count - 1, model_id)
+	_cached_models.show()
+
+
+func clear_cached_models() -> void:
+	_cached_models.get_popup().clear()
+	_cached_models.hide()
 
 
 func _add_section(box: VBoxContainer, heading_text: String, items: Array) -> void:
@@ -159,7 +181,7 @@ func _input(event: InputEvent) -> void:
 		elif in_game and not settings.menu_open:
 			open()
 			_opened_at_msec = Time.get_ticks_msec()
-	elif visible and not _bomb_options.visible and Time.get_ticks_msec() - _opened_at_msec > 300:
+	elif visible and not _bomb_options.visible and not _cached_models.get_popup().visible and Time.get_ticks_msec() - _opened_at_msec > 300:
 		close() # Q was held down (Garry's Mod style), so letting go closes it
 
 

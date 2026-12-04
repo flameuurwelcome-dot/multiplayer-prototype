@@ -189,6 +189,8 @@ func _process(delta: float) -> void:
 		camera.fov = settings.fov
 		camera.far = settings.view_distance
 		var eye_height := CROUCH_EYE_HEIGHT if crouched else EYE_HEIGHT
+		if not driving_car.is_empty():
+			eye_height = Car.SEATED_EYE_HEIGHT
 		step_camera_offset *= exp(-18.0 * delta)
 		cam_yaw.position.y = move_toward(cam_yaw.position.y, eye_height + step_camera_offset, 5.0 * delta)
 		if settings.camera_first_person != first_person:

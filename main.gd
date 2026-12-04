@@ -108,6 +108,9 @@ func _ready() -> void:
 	spawn_menu.clear_requested.connect(_on_clear_requested)
 	spawn_menu.import_requested.connect(_open_obj_import)
 	add_child(spawn_menu)
+	spawn_menu.cached_model_requested.connect(_on_cached_model_requested)
+	props.model_cached.connect(spawn_menu.add_cached_model)
+	props.model_cache_cleared.connect(spawn_menu.clear_cached_models)
 
 	obj_menu = ObjMenu.new()
 	obj_menu.settings = settings
@@ -386,6 +389,12 @@ func _on_spawn_requested(kind: String, bomb_settings := Vector2.ZERO) -> void:
 		if kind == "car":
 			where.basis = where.basis.rotated(Vector3.UP, PI) # facing away from you, ready to drive
 		props.request_spawn(kind, where, bomb_settings)
+
+
+func _on_cached_model_requested(model_id: String) -> void:
+	var me = players_root.get_node_or_null(str(multiplayer.get_unique_id()))
+	if me and pause_menu.in_game:
+		props.request_cached_model(model_id, me.get_spawn_transform())
 
 
 func _open_obj_import(restore_mouse: int) -> void:
@@ -1130,7 +1139,7 @@ func _run_world_test() -> void:
 	menu.hide()
 	await get_tree().physics_frame
 	var space := get_world_3d().direct_space_state
-	for spot in [Vector2(0, 8), Vector2(60, 60), Vector2(150, 30), Vector2(-200, 100), Vector2(0, -320)]:
+	for spot in [Vector2(0, 8), Vector2(60, 60), Vector2(150, 30), Vector2(280, 0), Vector2(-200, 100), Vector2(0, -320)]:
 		var query := PhysicsRayQueryParameters3D.create(Vector3(spot.x, 300, spot.y), Vector3(spot.x, -50, spot.y))
 		var hit := space.intersect_ray(query)
 		var expected: float = $World.height_at(spot.x, spot.y)
@@ -1140,6 +1149,7 @@ func _run_world_test() -> void:
 		[Vector3(60, 30, 70), Vector3(150, 0, 0)],
 		[Vector3(120, 4, 30), Vector3(140, 2, -45)],
 		[Vector3(0, 60, 100), Vector3(0, 40, -300)],
+		[Vector3(221, 29, 34), Vector3(280, -7, 0)],
 	]
 	for i in views.size():
 		lobby_camera.h_offset = 0.0

@@ -41,12 +41,12 @@ and grab them. Keep this file current: when something here stops being true, fix
 |------|------------|
 | `boot.tscn` / `boot.gd` | Main scene. The auto-updater; changes to `main.tscn` when done |
 | `main.gd` | Main menu (one centered card; the Join box takes a room code or an IP), host/join, spawning players, notifications (top right), test modes |
-| `world.gd`, `industrial_yard.gd` | The map: chunked terrain and trees, industrial buildings and lights, test grid, mountains, sky and sun |
+| `world.gd`, `industrial_yard.gd` | The map: chunked terrain and trees, industrial buildings and lights, test grid and driving bowl, mountains, sky and sun |
 | `player.gd` | Movement, camera (F5 first/third person), animations, tools, VClip flight |
 | `player_stride.gd` | Holds the walking toes in place during contact and adjusts knee and pelvis poses for reach |
 | `inventory.gd` | Hotbar inventory (tools you own, keys 1-6 / scroll) and its HUD at the bottom center; local player only |
 | `items.gd` | Tool list (names, slots, colors) and the tool pickup props you press E on |
-| `car.gd` | The car: a VehicleBody3D on the host (sprung wheels, tire grip, rear-wheel drive), a frozen copy with animated wheels on guests; drive logic, self-righting |
+| `car.gd` | Sedan, host-side four-wheel suspension and tire forces, guest wheel animation and self-righting |
 | `props.gd` | Spawned physics props (ragdoll, crate, ball, car, bomb, tool pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, pickups, bomb blasts |
 | `spawn_menu.gd` | Q spawn menu: slim panel on the left edge, sections fold up when you click their heading |
 | `obj_import_menu.gd`, `obj_model.gd` | Import menu, spinning preview, bounded OBJ geometry, and rigid-body mesh/collision building |
@@ -81,7 +81,7 @@ Almost everything is built in code. The `.tscn` files are tiny.
 - Cars are props too (kind `car`). The host keeps who drives which car (`_drivers`, sent to
   everyone with `_set_driver`); the driver sends throttle/steer/brake every physics frame
   (`send_drive_input`) and the host turns them into engine force, brake and steering on
-  its VehicleBody3D (`Car.apply_drive`). Only the car body is synced; its steering angle and
+  its rigid chassis (`Car.apply_drive`). Only the car body is synced; its steering angle and
   wheel heights ride along at the end of the pose (`Car.wheel_state`), and guests spin
   their wheels from how fast the copy moves (`Car.animate_copy`). The driver's player sits
   at `Car.SEAT` with its collision off on every computer.
@@ -171,8 +171,9 @@ deletes a prop), 5 Cube Resizer, 6 Welder (click two props to link them; right c
 clear a selection or unlink the aimed prop).
 The Q menu opens Import OBJ. Choose a file, adjust dimensions and physics, then spawn
 it for everyone. Drag to spin the preview and scroll to zoom. The lobby background also
-orbits when dragged. OBJ imports share up to 2 MiB of geometry per model and remain
-in the current session.
+orbits when dragged. Session models in the Q menu respawn imports with their saved physics.
+The host shares up to 2 MiB of geometry once per model and sends the cache to late joiners.
+The cache stays available after Clear All and resets when you leave the session.
 Car: E to get in or out. W/S throttle and reverse (S brakes first when rolling forward),
 A/D steer (less at speed), Space brake. A car with nobody in it keeps its handbrake on. A
 car stuck on its roof flips back onto its wheels after 2.5 s.
@@ -180,7 +181,8 @@ Bomb (Q menu): smack it into something (drop it, slam it with the Gravity Gun, l
 a wall) and it blows everything nearby away.
 
 Map: spawn box at the center of a grassy clearing; the grey test grid (150 x 150 m, with
-ramps, stairs, cubes, a wall and a 20 m tower) is about 75 m east; mountains ring the
+ramps, stairs, cubes, a wall and a 20 m tower) is about 75 m east. Drive straight across
+the grid to the 104 m wide, 16.5 m deep bowl; mountains ring the
 edge and invisible walls stop walkers 330 m out. The industrial yard is northwest of spawn
 and contains two warehouses, a workshop and a site office. The photo the owner sent (`assets/sky_face.png`)
 hangs 500 m above the spawn at 4.5% opacity on purpose (`world.gd`); it is meant to be
@@ -203,7 +205,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 27 (the secret protogen look at the bottom of the Graphics
-  menu). Version 26 added the industrial yard, sourced textures, rendering optimizations,
-  open-ended sandbox settings and more than two players per session.
+- Published update: version 28 (104 m driving bowl, sedan with raycast suspension,
+  session OBJ cache, and the Protogen look from version 27).
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

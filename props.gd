@@ -1,6 +1,8 @@
 extends Node3D
 
 signal model_import_result(error: String)
+signal model_cached(model_id: String, label: String)
+signal model_cache_cleared
 signal model_download(id: String, label: String, loaded: int, total: int)
 signal prop_frozen(prop_name: String, holder: int)
 signal tool_received(tool_id: String) # the host handed us a tool we picked up (E)
@@ -47,6 +49,8 @@ var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var _outgoing_upload := PackedByteArray()
 var _outgoing_offset := 0
 var _outgoing_models := {}
+var _peer_models := {}
+var _model_cache := {}
 var _model_uploads := {}
 var _model_upload_times := {}
 var _model_downloads := {}
@@ -69,6 +73,7 @@ func _ready() -> void:
 		_model_uploads.erase(peer_id)
 		_model_upload_times.erase(peer_id)
 		_outgoing_models.erase(peer_id)
+		_peer_models.erase(peer_id)
 		if multiplayer.is_server():
 			for car in _drivers.keys():
 				if _drivers[car] == peer_id:
@@ -343,28 +348,71 @@ func _import_as_host(data: PackedByteArray, options: Dictionary, where: Transfor
 	if not error.is_empty():
 		return error
 	data = Obj.geometry_bytes(data)
-	var model := Obj.parse(data)
-	if model.has("error"):
-		return model.error
 	var clean := {"label": Obj.file_label(options.label), "size": options.size, "physics": options.physics,
 			"convex": options.convex, "frozen": options.frozen}
-	var prop_name := "prop_%d" % _next_id
-	_next_id += 1
-	var facing := Basis(Vector3.UP, atan2(where.basis.z.x, where.basis.z.z))
-	var spawn := Transform3D(facing, where.origin)
-	_create(prop_name, "obj", spawn, true, model, clean)
-	var prop := get_node(prop_name)
-	prop.set_meta("creator", creator)
-	prop.set_meta("obj_data", data)
-	for id in multiplayer.get_peers():
-		_send_model(id, prop)
+	var hash := HashingContext.new()
+	hash.start(HashingContext.HASH_SHA256)
+	hash.update(data)
+	hash.update(var_to_bytes(clean))
+	var model_id := hash.finish().hex_encode()
+	if not _model_cache.has(model_id):
+		error = _cache_model(model_id, data, clean)
+		if not error.is_empty():
+			return error
+	_spawn_cached_model(model_id, where, creator)
 	return ""
 
 
-func _send_model(peer_id: int, prop: Node3D) -> void:
-	if not _outgoing_models.has(peer_id):
-		_outgoing_models[peer_id] = []
-	_outgoing_models[peer_id].append({"name": String(prop.name), "offset": 0})
+func _cache_model(model_id: String, data: PackedByteArray, options: Dictionary) -> String:
+	var model := Obj.parse(data)
+	if model.has("error"):
+		return model.error
+	_model_cache[model_id] = {
+		"data": data, "options": options,
+		"mesh": Obj.make_mesh(model, options.size),
+		"shape": Obj.make_shape(model, options.size, options.convex),
+	}
+	model_cached.emit(model_id, options.label)
+	return ""
+
+
+func request_cached_model(model_id: String, where: Transform3D) -> void:
+	if multiplayer.is_server():
+		_spawn_cached_model(model_id, where, 1)
+	else:
+		_ask_host_for_cached_model.rpc_id(1, model_id, where)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ask_host_for_cached_model(model_id: String, where: Transform3D) -> void:
+	if multiplayer.is_server():
+		_spawn_cached_model(model_id, where, multiplayer.get_remote_sender_id())
+
+
+func _spawn_cached_model(model_id: String, where: Transform3D, creator: int) -> void:
+	if not _model_cache.has(model_id):
+		return
+	var asset: Dictionary = _model_cache[model_id]
+	if not _import_error(asset.data.size(), asset.options, where, creator).is_empty():
+		return
+	var prop_name := "prop_%d" % _next_id
+	_next_id += 1
+	var facing := Basis(Vector3.UP, atan2(where.basis.z.x, where.basis.z.z))
+	_create(prop_name, "obj", Transform3D(facing, where.origin), true, asset, asset.options)
+	var prop := get_node(prop_name)
+	prop.set_meta("creator", creator)
+	prop.set_meta("model_id", model_id)
+	for id in multiplayer.get_peers():
+		_queue_model_for(id, model_id)
+		_outgoing_models.get_or_add(id, []).append({"prop": prop_name})
+
+
+func _queue_model_for(peer_id: int, model_id: String) -> void:
+	var models: Dictionary = _peer_models.get_or_add(peer_id, {})
+	if models.has(model_id):
+		return
+	models[model_id] = true
+	_outgoing_models.get_or_add(peer_id, []).append({"model": model_id, "offset": 0})
 
 
 func _send_model_chunks() -> void:
@@ -381,14 +429,17 @@ func _send_model_chunks() -> void:
 			if queue.is_empty():
 				break
 			var job: Dictionary = queue.front()
-			var prop := get_node_or_null(job.name)
-			if not prop:
+			if job.has("prop"):
+				var prop := get_node_or_null(job.prop)
+				if prop:
+					_spawn_model_copy.rpc_id(peer_id, job.prop, prop.get_meta("model_id"), _capture_prop_pose(prop))
 				queue.pop_front()
 				continue
-			var data: PackedByteArray = prop.get_meta("obj_data")
+			var asset: Dictionary = _model_cache[job.model]
+			var data: PackedByteArray = asset.data
 			if job.offset == 0:
-				_begin_model_download.rpc_id(peer_id, job.name, data.size(), prop.get_meta("obj_options"), _capture_prop_pose(prop))
-			_download_model_chunk.rpc_id(peer_id, job.name, data.slice(job.offset, job.offset + MODEL_CHUNK))
+				_begin_model_download.rpc_id(peer_id, job.model, data.size(), asset.options)
+			_download_model_chunk.rpc_id(peer_id, job.model, data.slice(job.offset, job.offset + MODEL_CHUNK))
 			job.offset += MODEL_CHUNK
 			if job.offset >= data.size():
 				queue.pop_front()
@@ -397,38 +448,40 @@ func _send_model_chunks() -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _begin_model_download(prop_name: String, total: int, options: Dictionary, pose: Array) -> void:
-	if not _valid_prop_name(prop_name) or has_node(prop_name) or total <= 0 or total > Obj.MAX_BYTES:
+func _begin_model_download(model_id: String, total: int, options: Dictionary) -> void:
+	if _model_cache.has(model_id) or not _valid_model_options(options) or total <= 0 or total > Obj.MAX_BYTES:
 		return
-	if not _valid_model_options(options) or pose.size() != 2:
-		return
-	_model_downloads[prop_name] = {"total": total, "options": options, "pose": pose, "data": PackedByteArray()}
-	model_download.emit(prop_name, options.label, 0, total)
+	_model_downloads[model_id] = {"total": total, "options": options, "data": PackedByteArray()}
+	model_download.emit(model_id, options.label, 0, total)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _download_model_chunk(prop_name: String, chunk: PackedByteArray) -> void:
-	if not _model_downloads.has(prop_name):
+func _download_model_chunk(model_id: String, chunk: PackedByteArray) -> void:
+	if not _model_downloads.has(model_id):
 		return
-	var download: Dictionary = _model_downloads[prop_name]
+	var download: Dictionary = _model_downloads[model_id]
 	var data: PackedByteArray = download.data
 	var options: Dictionary = download.options
 	if not _append_model_chunk(data, chunk, download.total):
-		_model_downloads.erase(prop_name)
-		model_download.emit(prop_name, options.label, -1, download.total)
+		_model_downloads.erase(model_id)
+		model_download.emit(model_id, options.label, -1, download.total)
 		return
 	download.data = data
 	if data.size() < download.total:
-		model_download.emit(prop_name, options.label, data.size(), download.total)
+		model_download.emit(model_id, options.label, data.size(), download.total)
 		return
-	_model_downloads.erase(prop_name)
-	var model := Obj.parse(data)
-	if model.has("error"):
-		model_download.emit(prop_name, options.label, -1, download.total)
+	_model_downloads.erase(model_id)
+	var error := _cache_model(model_id, data, options)
+	model_download.emit(model_id, options.label, data.size() if error.is_empty() else -1, download.total)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _spawn_model_copy(prop_name: String, model_id: String, pose: Array) -> void:
+	if not _valid_prop_name(prop_name) or has_node(prop_name) or pose.size() != 2 or not _model_cache.has(model_id):
 		return
-	_create(prop_name, "obj", Transform3D.IDENTITY, false, model, options)
-	_update_prop_pose(get_node(prop_name), download.pose)
-	model_download.emit(prop_name, options.label, data.size(), download.total)
+	var asset: Dictionary = _model_cache[model_id]
+	_create(prop_name, "obj", Transform3D.IDENTITY, false, asset, asset.options)
+	_update_prop_pose(get_node(prop_name), pose)
 
 
 func can_weld(prop_name: String) -> bool:
@@ -719,9 +772,11 @@ func _clear_as_host() -> void:
 
 # A new player joined: send them everything that already exists.
 func send_everything_to(peer_id: int) -> void:
+	for model_id: String in _model_cache:
+		_queue_model_for(peer_id, model_id)
 	for prop in get_children():
 		if prop.get_meta("kind") == "obj":
-			_send_model(peer_id, prop)
+			_outgoing_models.get_or_add(peer_id, []).append({"prop": String(prop.name)})
 		else:
 			_create_copy.rpc_id(peer_id, prop.name, prop.get_meta("kind"), prop.global_transform,
 					_capture_prop_pose(prop), prop.get_meta("bomb_settings", Vector2.ZERO))
@@ -743,25 +798,15 @@ func _create_copy(prop_name: String, kind: String, where: Transform3D, pose: Arr
 
 @rpc("authority", "call_remote", "reliable")
 func _remove_all_copies() -> void:
-	for prop_name in _model_downloads.keys():
-		_cancel_model_download(prop_name)
 	_remove_all()
 
 
 @rpc("authority", "call_remote", "reliable")
 func _remove_copy(prop_name: String) -> void:
-	_cancel_model_download(prop_name)
 	_remove_welds_for(prop_name)
 	var prop := get_node_or_null(prop_name)
 	if prop:
 		_remove(prop)
-
-
-func _cancel_model_download(prop_name: String) -> void:
-	if _model_downloads.has(prop_name):
-		var download: Dictionary = _model_downloads[prop_name]
-		_model_downloads.erase(prop_name)
-		model_download.emit(prop_name, download.options.label, -1, download.total)
 
 
 # Used when leaving a game.
@@ -771,6 +816,9 @@ func clear_local() -> void:
 	_model_uploads.clear()
 	_model_upload_times.clear()
 	_model_downloads.clear()
+	_peer_models.clear()
+	_model_cache.clear()
+	model_cache_cleared.emit()
 	_remove_all()
 	_grabs.clear()
 
@@ -1188,10 +1236,8 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 		"obj":
 			var dimensions: Vector3 = options.size
 			var values: Vector3 = options.physics
-			var shape := Obj.make_shape(model, dimensions, options.convex)
-			var mesh := Obj.make_mesh(model, dimensions)
 			var spawn := where.translated(Vector3.UP * dimensions.y * 0.5)
-			var body := _make_body(prop, "body", spawn, shape, mesh, Color("#9babbe"), values.x, simulate)
+			var body := _make_body(prop, "body", spawn, model.shape, model.mesh, Color("#9babbe"), values.x, simulate)
 			var material := PhysicsMaterial.new()
 			material.friction = values.y
 			material.bounce = values.z
