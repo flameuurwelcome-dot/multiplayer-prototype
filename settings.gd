@@ -11,7 +11,7 @@ const NAMES := ["camera_first_person", "mouse_sensitivity", "invert_y", "fov",
 		"graphics_preset", "render_scale", "upscaler", "msaa", "screen_aa", "taa", "shadows",
 		"shadow_distance", "view_distance", "ambient_occlusion", "indirect_light", "reflections",
 		"global_illumination", "glow", "fog", "texture_filtering", "model_detail", "debanding",
-		"brightness", "contrast", "saturation"]
+		"brightness", "contrast", "saturation", "protogen"]
 
 var camera_first_person := false
 var mouse_sensitivity := 1.0 # multiplier: 1.0 = normal
@@ -45,6 +45,7 @@ var debanding := true
 var brightness := 1.0
 var contrast := 1.0
 var saturation := 1.0
+var protogen := false # secret: the faint switch at the very bottom of the Graphics menu
 
 # Not saved: true while the pause/settings menu is on screen (players ignore input then)
 var menu_open := false
