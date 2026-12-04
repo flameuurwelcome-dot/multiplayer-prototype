@@ -174,6 +174,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 17 (larger OBJ imports, foot-plant sounds, prop impacts,
-  and stronger gravity for players and props).
+- Published update: version 18 (alternate footstep recording). Version 17 raised the
+  OBJ limit and tuned footstep timing, prop impacts, and gravity.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

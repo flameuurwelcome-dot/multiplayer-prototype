@@ -6,7 +6,7 @@ const STREAMS := {
 	"whoosh": preload("res://assets/audio/whoosh.wav"),
 	"zap": preload("res://assets/audio/switch.wav"),
 	"pop": preload("res://assets/audio/click.wav"),
-	"step": preload("res://assets/audio/step-04.wav"),
+	"step": preload("res://assets/audio/step-03.wav"),
 }
 
 
