@@ -221,6 +221,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Update 41 lengthens the forward walking stride and holds the planted foot through
-  heel-to-toe roll. Update 40 separated walking and jogging.
+- Update 42 samples imported rigs during setup to calibrate gait distance and solves
+  ground contact on their own legs. Update 41 lengthened forward walking strides.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

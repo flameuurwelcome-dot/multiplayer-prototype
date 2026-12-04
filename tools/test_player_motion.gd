@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Motion := preload("res://player_motion.gd")
+const AvatarModel := preload("res://avatar_model.gd")
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -65,6 +66,37 @@ func _check_forward_plant(player: CharacterBody3D) -> void:
 			locked_samples[foot] += 1
 	assert(mini(locked_samples.x, locked_samples.y) > 25)
 	assert(cycles > 2.3 and cycles < 2.9, "Forward walking cadence drifted.")
+
+
+func _check_model_profiles(player: CharacterBody3D) -> void:
+	var rig := AvatarModel.parse(FileAccess.get_file_as_bytes("res://assets/mannequin.glb"))
+	assert(not rig.has("error"))
+	var asset := {"rig": rig, "options": {"turn": 0}}
+	player.set_avatar(asset)
+	assert(player.avatar and player.avatar.stride and not player.stride.active)
+	var normal: float = player.motion._profiles.walk_forward.distance
+	var short := rig.scene.instantiate() as Node3D
+	var skeleton := short.find_child("Skeleton3D", true, false) as Skeleton3D
+	for name in ["DEF-shin.L", "DEF-shin.R", "DEF-foot.L", "DEF-foot.R"]:
+		var bone: int = rig.bones[name]
+		var rest := skeleton.get_bone_rest(bone)
+		rest.origin *= 0.64
+		skeleton.set_bone_rest(bone, rest)
+	skeleton.reset_bone_poses()
+	var packed := PackedScene.new()
+	assert(packed.pack(short) == OK)
+	short.free()
+	var short_rig := rig.duplicate()
+	short_rig.erase("gait_profiles")
+	short_rig.scene = packed
+	player.set_avatar({"rig": short_rig, "options": asset.options})
+	assert(player.avatar and player.avatar.stride and not player.stride.active)
+	var shorter: float = player.motion._profiles.walk_forward.distance
+	assert(shorter > 0.25 and shorter < normal * 0.85, "Different models used the same forward stride.")
+	player.set_avatar(asset)
+	assert(is_equal_approx(player.motion._profiles.walk_forward.distance, normal))
+	player.set_avatar({})
+	assert(player.stride.active and player.motion._profiles == Motion.CLIPS.get_meta("profiles"))
 
 
 func run() -> void:
@@ -147,8 +179,9 @@ func run() -> void:
 	_key(KEY_W, false)
 	assert(player.position.y > 40.43, "The player missed the stair treads.")
 
+	_check_model_profiles(player)
 	await create_timer(0.45).timeout
 	game.queue_free()
 	await process_frame
-	print("Directional motions, deep crouch, airborne transitions and stair contacts passed.")
+	print("Directional motions, imported stride calibration, deep crouch, airborne transitions and stair contacts passed.")
 	quit()

@@ -7,9 +7,12 @@ const MAX_PELVIS_DROP := 0.075
 
 var motion: Motion
 var body: CharacterBody3D
+var avatar_bones := {}
+var body_frame: Node3D
 var _legs: Array[Vector4i] = []
 var _pelvis := -1
 var _heel: Array[Vector3] = []
+var _toe: Array[Vector3] = []
 var _foot_length: Array[float] = []
 var _anchors: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _anchor_span: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
@@ -22,20 +25,50 @@ var _pelvis_drop := 0.0
 
 func _ready() -> void:
 	var skeleton := get_skeleton()
+	var foot_frame := body_frame.global_transform.affine_inverse() * skeleton.global_transform if body_frame else Transform3D.IDENTITY
 	for side in [".L", ".R"]:
-		var leg := Vector4i(skeleton.find_bone("DEF-thigh" + side), skeleton.find_bone("DEF-shin" + side),
-			skeleton.find_bone("DEF-foot" + side), skeleton.find_bone("DEF-toe" + side))
-		if mini(mini(leg.x, leg.y), mini(leg.z, leg.w)) < 0:
+		var leg := Vector4i(_bone("DEF-thigh" + side), _bone("DEF-shin" + side),
+			_bone("DEF-foot" + side), _bone("DEF-toe" + side))
+		if mini(mini(leg.x, leg.y), leg.z) < 0:
 			set_active(false)
 			return
-		_legs.append(leg)
 		var ankle := skeleton.get_bone_global_rest(leg.z)
-		var toe := skeleton.get_bone_global_rest(leg.w).origin
-		var back := Vector3(ankle.origin.x - toe.x, 0.0, ankle.origin.z - toe.z).normalized()
-		var sole := Vector3(ankle.origin.x, SOLE_HEIGHT, ankle.origin.z) + back * 0.045
-		_heel.append(ankle.affine_inverse() * sole)
-		_foot_length.append(Vector2(toe.x - sole.x, toe.z - sole.z).length())
-	_pelvis = skeleton.get_bone_parent(_legs[0].x)
+		if not ankle.is_finite() or ankle.basis.determinant() == 0.0:
+			set_active(false)
+			return
+		var heel := foot_frame * ankle.origin
+		var tip := heel + Vector3.FORWARD * 0.13
+		var has_toe := leg.w >= 0
+		if has_toe:
+			tip = foot_frame * skeleton.get_bone_global_rest(leg.w).origin
+		else:
+			leg.w = leg.z
+		var back := (heel - tip).slide(Vector3.UP).normalized()
+		heel.y = SOLE_HEIGHT
+		heel += back * 0.045
+		_heel.append((foot_frame * ankle).affine_inverse() * heel)
+		if body_frame or not has_toe:
+			tip.y = SOLE_HEIGHT
+		var toe_rest := foot_frame * skeleton.get_bone_global_rest(leg.w)
+		if not toe_rest.is_finite() or toe_rest.basis.determinant() == 0.0:
+			set_active(false)
+			return
+		_toe.append(toe_rest.affine_inverse() * tip)
+		_foot_length.append((tip - heel).slide(Vector3.UP).length())
+		_legs.append(leg)
+	_pelvis = int(avatar_bones.get("DEF-hips", skeleton.get_bone_parent(_legs[0].x)))
+
+
+func _bone(name: String) -> int:
+	return int(avatar_bones.get(name, -1)) if body_frame else get_skeleton().find_bone(name)
+
+
+func foot_contact(foot: int, space: Transform3D) -> Vector3:
+	var leg := _legs[foot]
+	var skeleton := get_skeleton()
+	var heel := space * (skeleton.get_bone_global_pose(leg.z) * _heel[foot])
+	var tip := space * (skeleton.get_bone_global_pose(leg.w) * _toe[foot])
+	return heel.lerp(tip, smoothstep(-0.055, 0.055, heel.y - tip.y))
 
 
 func reset() -> void:
@@ -59,12 +92,16 @@ func _process_modification_with_delta(delta: float) -> void:
 	var drop := 0.0
 	var walk := motion.forward_walk
 	var direction: Vector2 = motion.direction.normalized()
-	var gait_forward := world.basis.orthonormalized() * Vector3(-direction.x, 0.0, direction.y)
+	var facing := body_frame.get_global_transform_interpolated().basis.orthonormalized() if body_frame else world.basis.orthonormalized() * Basis(Vector3.UP, PI)
+	var gait_forward := facing * Vector3(direction.x, 0.0, -direction.y)
+	var up := local.basis * Vector3.UP
+	var up_direction := up.normalized()
+	var forward := (local.basis * -facing.z).normalized()
 	for foot in 2:
 		var leg := _legs[foot]
 		var ankle := skeleton.get_bone_global_pose(leg.z)
 		var heel := world * (ankle * _heel[foot])
-		var toe := world * skeleton.get_bone_global_pose(leg.w).origin
+		var toe := world * (skeleton.get_bone_global_pose(leg.w) * _toe[foot])
 		var warp := gait_forward * float(motion.stride_offset[foot])
 		var toe_roll := smoothstep(-0.055, 0.055, heel.y - toe.y)
 		var sole := heel.lerp(toe, toe_roll) + warp
@@ -108,13 +145,14 @@ func _process_modification_with_delta(delta: float) -> void:
 			var knee := skeleton.get_bone_global_pose(leg.y).origin
 			var reach := hip.distance_to(knee) + knee.distance_to(ankle.origin) - 0.008
 			var down := hip - ankle.origin - _correction[foot]
-			var vertical := sqrt(maxf(reach * reach - Vector2(down.x, down.z).length_squared(), 0.0))
-			drop = maxf(drop, (down.y - vertical) * weight)
+			var height := down.dot(up_direction)
+			var vertical := sqrt(maxf(reach * reach - (down.length_squared() - height * height), 0.0))
+			drop = maxf(drop, (height - vertical) / up.length() * weight)
 
 	_pelvis_drop = lerpf(_pelvis_drop, minf(drop, MAX_PELVIS_DROP), smooth)
 	if _pelvis_drop > 0.001:
 		var pelvis := skeleton.get_bone_global_pose(_pelvis)
-		pelvis.origin.y -= _pelvis_drop
+		pelvis.origin -= up * _pelvis_drop
 		skeleton.set_bone_global_pose(_pelvis, pelvis)
 
 	for foot in 2:
@@ -122,8 +160,8 @@ func _process_modification_with_delta(delta: float) -> void:
 			continue
 		var world_rotation := Basis(Quaternion(Vector3.UP, _normal[foot]))
 		var basis := world.basis.orthonormalized()
-		_solve_leg(skeleton, _legs[foot], _correction[foot] + Vector3.UP * _pelvis_drop,
-			basis.inverse() * world_rotation * basis)
+		_solve_leg(skeleton, _legs[foot], _correction[foot] + up * _pelvis_drop,
+			basis.inverse() * world_rotation * basis, forward)
 
 
 func _ground_contact(point: Vector3) -> Dictionary:
@@ -133,7 +171,7 @@ func _ground_contact(point: Vector3) -> Dictionary:
 	return hit if not hit.is_empty() and hit.normal.y >= cos(body.floor_max_angle) else {}
 
 
-func _solve_leg(skeleton: Skeleton3D, leg: Vector4i, offset: Vector3, slope: Basis) -> void:
+func _solve_leg(skeleton: Skeleton3D, leg: Vector4i, offset: Vector3, slope: Basis, forward: Vector3) -> void:
 	var hip := skeleton.get_bone_global_pose(leg.x)
 	var knee := skeleton.get_bone_global_pose(leg.y)
 	var ankle := skeleton.get_bone_global_pose(leg.z)
@@ -146,7 +184,7 @@ func _solve_leg(skeleton: Skeleton3D, leg: Vector4i, offset: Vector3, slope: Bas
 	var axis := line.normalized()
 	var length := clampf(line.length(), absf(upper - lower) + 0.001, upper + lower - 0.001)
 	var knee_offset := (knee.origin - hip.origin).slide(axis)
-	var fallback := Vector3.BACK.slide(axis).normalized()
+	var fallback := forward.slide(axis).normalized()
 	var bend := knee_offset.normalized()
 	if knee_offset.length() < 0.07:
 		bend = fallback.lerp(bend, smoothstep(0.012, 0.07, knee_offset.length())).normalized()
