@@ -200,7 +200,7 @@ func _build_controls_screen() -> Control:
 			["WASD", "Walk"],
 			["Shift / Ctrl", "Sprint / crouch"],
 			["Space", "Jump"],
-			["V", "Fly (Space up, Ctrl down)"],
+			["V", "Fly along your aim (Space up, Ctrl down)"],
 			["F5", "First / third person"],
 		]],
 		["Tools", [

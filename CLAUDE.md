@@ -138,7 +138,8 @@ has in memory, not what's on disk.
 ## Controls
 
 WASD move (Shift sprint, Ctrl crouch), Space jump, click to capture the mouse, Q spawn
-menu, V VClip flight (Space up, Ctrl down), F5 camera, Esc pause menu.
+menu, V VClip flight along your aim (Space up, Ctrl down, Shift doubles speed),
+F5 camera, Esc pause menu.
 Hotbar: you start with only Hands. E picks up a tool lying in the world (two of each lie in
 front of the spawn box; the Q menu spawns more), G drops the one in your hand. 1–6 or
 scroll switches. 1 Hands (click shoves), 2 Gravity Gun (hold click to drag, scroll for
@@ -174,6 +175,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 18 (alternate footstep recording). Version 17 raised the
-  OBJ limit and tuned footstep timing, prop impacts, and gravity.
+- Published update: version 19 (continuous walk/jog/sprint transitions, a dedicated
+  walk pace, and aim-directed VClip). Version 18 switched the footstep recording.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
