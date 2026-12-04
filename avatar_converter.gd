@@ -25,6 +25,8 @@ static func find_blender() -> String:
 			if path.is_empty():
 				continue
 			var folder := path.path_join("Blender Foundation")
+			if not DirAccess.dir_exists_absolute(folder):
+				continue
 			var installs := DirAccess.get_directories_at(folder)
 			installs.sort()
 			installs.reverse()

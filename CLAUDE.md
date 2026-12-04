@@ -220,7 +220,8 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 33 sends changed prop poses in small packets, skips impact work
+- Published update: version 34 makes optional Blender discovery quiet on Windows.
+  Version 33 sends changed prop poses in small packets, skips impact work
   for settled props, and uses the supplied sedan's paint and materials. Version 32 adds
   Source player model conversion, the avatar preview, and multiplayer sharing.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
