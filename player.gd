@@ -4,8 +4,15 @@ extends CharacterBody3D
 ## Only the person who owns it (its "multiplayer authority") moves it with
 ## their keyboard. Everyone else just receives its position over the network
 ## and glides it there.
+##
+## Looks: a mannequin model (CC0, by Quaternius) with idle/walk/run/sprint/jump
+## animations. Grabbing: hold left mouse on a physics object (see props.gd).
 
-const SPEED := 6.0
+const MannequinScene := preload("res://assets/mannequin.glb")
+
+const RUN_SPEED := 5.5
+const SPRINT_SPEED := 8.5 # hold Shift
+const WALK_SPEED := 2.2 # hold Ctrl
 const JUMP_VELOCITY := 5.0
 const MOUSE_SENSITIVITY := 0.003 # multiplied by the "Mouse sensitivity" setting
 const REMOTE_SMOOTHING := 15.0 # higher = remote players snap faster to where they really are
@@ -15,19 +22,41 @@ const THIRD_PERSON_OFFSET := Vector3(0.0, 0.6, 5.0) # camera sits up and behind 
 const THIRD_PERSON_PITCH := Vector2(-1.2, 0.3) # how far down/up you can look
 const FIRST_PERSON_PITCH := Vector2(-1.5, 1.5)
 
+const GRAB_RANGE := 25.0
+const GRAB_MIN_DISTANCE := 1.0
+const GRAB_MAX_DISTANCE := 20.0
+
+# Animation names inside mannequin.glb (Godot drops the "_Loop" ending when importing).
+# Index numbers are what gets sent over the network.
+const ANIMATIONS := ["Idle", "Walk", "Jog_Fwd", "Sprint", "Jump", "Jump_Land"]
+const LOOPING_ANIMATIONS := ["Idle", "Walk", "Jog_Fwd", "Sprint", "Jump"]
+enum Anim { IDLE, WALK, RUN, SPRINT, AIR, LAND }
+
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var settings # shared settings object, set by main.gd before the player is added
+var props # the props manager (props.gd), set by main.gd before the player is added
 
 var body_pivot: Node3D # turns to face the way you walk (in third person)
-var body_mesh: MeshInstance3D
-var visor: MeshInstance3D
+var model: Node3D
+var model_meshes: Array[MeshInstance3D] = []
+var anim_player: AnimationPlayer
+var current_anim := -1
 var name_tag: Label3D
 var cam_yaw: Node3D
 var cam_pitch: Node3D
 var camera: Camera3D
 var first_person := false
+var was_on_floor := true
+var land_timer := 0.0
 
-# Latest position/facing we got over the network (only used for other people's players)
+# Grabbing (only used by the player who owns this body)
+var grabbing := false
+var grab_prop := ""
+var grab_part := 0
+var grab_local_point := Vector3.ZERO
+var grab_distance := 3.0
+
+# Latest position/facing/animation we got over the network (other people's players)
 var target_position := Vector3.ZERO
 var target_yaw := 0.0
 
@@ -38,6 +67,7 @@ func _ready() -> void:
 	if is_multiplayer_authority():
 		_build_camera()
 		_set_first_person(settings.camera_first_person)
+	_play_animation(Anim.IDLE)
 
 
 func _process(_delta: float) -> void:
@@ -52,8 +82,11 @@ func _process(_delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if is_multiplayer_authority():
 		_move_from_keyboard(delta)
+		var anim := _choose_animation(delta)
+		_play_animation(anim)
+		_update_grab()
 		# Tell everyone else where we are, every physics tick (60 times a second).
-		_receive_state.rpc(position, body_pivot.rotation.y)
+		_receive_state.rpc(position, body_pivot.rotation.y, anim)
 	else:
 		var t := clampf(delta * REMOTE_SMOOTHING, 0.0, 1.0)
 		position = position.lerp(target_position, t)
@@ -64,9 +97,10 @@ func _physics_process(delta: float) -> void:
 # "authority" = only this player's owner is allowed to send it.
 # "unreliable_ordered" = fast, and old/late updates get thrown away.
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _receive_state(new_position: Vector3, new_yaw: float) -> void:
+func _receive_state(new_position: Vector3, new_yaw: float, anim: int) -> void:
 	target_position = new_position
 	target_yaw = new_yaw
+	_play_animation(anim)
 
 
 func _move_from_keyboard(delta: float) -> void:
@@ -77,6 +111,7 @@ func _move_from_keyboard(delta: float) -> void:
 	# While the pause menu is open we ignore the keyboard (but still fall, etc.).
 	var input_dir := Vector2.ZERO
 	var jump := false
+	var speed := RUN_SPEED
 	if not settings.menu_open:
 		if Input.is_physical_key_pressed(KEY_W):
 			input_dir.y -= 1.0
@@ -87,6 +122,10 @@ func _move_from_keyboard(delta: float) -> void:
 		if Input.is_physical_key_pressed(KEY_D):
 			input_dir.x += 1.0
 		jump = Input.is_physical_key_pressed(KEY_SPACE)
+		if Input.is_key_pressed(KEY_SHIFT):
+			speed = SPRINT_SPEED
+		elif Input.is_key_pressed(KEY_CTRL):
+			speed = WALK_SPEED
 	input_dir = input_dir.normalized()
 
 	# Make "forward" mean the way the camera is looking.
@@ -95,11 +134,11 @@ func _move_from_keyboard(delta: float) -> void:
 	direction = direction.normalized()
 
 	if direction != Vector3.ZERO:
-		velocity.x = direction.x * SPEED
-		velocity.z = direction.z * SPEED
+		velocity.x = direction.x * speed
+		velocity.z = direction.z * speed
 	else:
-		velocity.x = move_toward(velocity.x, 0.0, SPEED)
-		velocity.z = move_toward(velocity.z, 0.0, SPEED)
+		velocity.x = move_toward(velocity.x, 0.0, speed)
+		velocity.z = move_toward(velocity.z, 0.0, speed)
 
 	# Which way the body faces (this is what the other player sees)
 	if first_person:
@@ -119,13 +158,64 @@ func _move_from_keyboard(delta: float) -> void:
 		velocity = Vector3.ZERO
 
 
+# ---------------------------------------------------------------------------
+# Animations
+# ---------------------------------------------------------------------------
+
+func _choose_animation(delta: float) -> int:
+	var on_floor := is_on_floor()
+	if on_floor and not was_on_floor:
+		land_timer = 0.35 # just landed: show the landing pose briefly
+	was_on_floor = on_floor
+	land_timer = maxf(land_timer - delta, 0.0)
+
+	var speed := Vector2(velocity.x, velocity.z).length()
+	if not on_floor:
+		return Anim.AIR
+	if speed < 0.2:
+		return Anim.LAND if land_timer > 0.0 else Anim.IDLE
+	if speed < 3.5:
+		return Anim.WALK
+	if speed < 7.0:
+		return Anim.RUN
+	return Anim.SPRINT
+
+
+func _play_animation(anim: int) -> void:
+	if anim == current_anim or anim_player == null or anim < 0 or anim >= ANIMATIONS.size():
+		return
+	current_anim = anim
+	anim_player.play(ANIMATIONS[anim], 0.2) # 0.2 s blend from the previous animation
+
+
+# ---------------------------------------------------------------------------
+# Input: mouse look, grabbing, F5 camera
+# ---------------------------------------------------------------------------
+
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_multiplayer_authority() or settings.menu_open:
+	if not is_multiplayer_authority():
+		return
+	if settings.menu_open or settings.spawn_menu_open:
+		_release_grab()
 		return
 
 	var click := event as InputEventMouseButton
-	if click and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if click and click.button_index == MOUSE_BUTTON_LEFT:
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			if click.pressed:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED # first click just grabs the mouse
+			return
+		if click.pressed:
+			_try_grab()
+		else:
+			_release_grab()
+		return
+	# Mouse wheel pulls/pushes whatever you're holding
+	if click and click.pressed and grabbing:
+		if click.button_index == MOUSE_BUTTON_WHEEL_UP:
+			grab_distance = minf(grab_distance + 0.5, GRAB_MAX_DISTANCE)
+		elif click.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			grab_distance = maxf(grab_distance - 0.5, GRAB_MIN_DISTANCE)
 		return
 
 	var key := event as InputEventKey
@@ -143,21 +233,74 @@ func _unhandled_input(event: InputEvent) -> void:
 		cam_pitch.rotation.x = clampf(cam_pitch.rotation.x - motion.relative.y * sensitivity * y_direction, limits.x, limits.y)
 
 
+# What's in the middle of the screen? Returns the ray hit (or {} if nothing).
+func _aim_ray(max_distance: float) -> Dictionary:
+	var from := camera.global_position
+	var forward := -camera.global_transform.basis.z
+	var query := PhysicsRayQueryParameters3D.create(from, from + forward * max_distance)
+	query.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.intersect_ray(query)
+
+
+func _try_grab() -> void:
+	var hit := _aim_ray(GRAB_RANGE)
+	if hit.is_empty() or not hit.collider.has_meta("prop_name"):
+		return
+	var body: Node3D = hit.collider
+	grab_prop = body.get_meta("prop_name")
+	grab_part = body.get_meta("part")
+	grab_local_point = body.to_local(hit.position) # the exact spot you clicked on
+	grab_distance = clampf(camera.global_position.distance_to(hit.position), GRAB_MIN_DISTANCE, GRAB_MAX_DISTANCE)
+	grabbing = true
+
+
+func _release_grab() -> void:
+	if grabbing:
+		grabbing = false
+		props.end_grab()
+
+
+# While holding: keep telling the host where we want the object to be.
+func _update_grab() -> void:
+	if not grabbing:
+		return
+	if not props.has_prop(grab_prop):
+		grabbing = false # it got removed
+		return
+	var target := camera.global_position - camera.global_transform.basis.z * grab_distance
+	props.update_grab(grab_prop, grab_part, grab_local_point, target)
+
+
+# Where to put something from the spawn menu: where you're aiming, facing you.
+func get_spawn_transform() -> Transform3D:
+	var hit := _aim_ray(15.0)
+	var point: Vector3
+	if hit.is_empty():
+		point = camera.global_position - camera.global_transform.basis.z * 4.0
+	else:
+		point = hit.position + hit.normal * 0.1
+	return Transform3D(Basis(Vector3.UP, cam_yaw.rotation.y + PI), point)
+
+
+# ---------------------------------------------------------------------------
+# Camera mode
+# ---------------------------------------------------------------------------
+
 # Switches between first and third person (F5, or the Settings menu).
 func _set_first_person(on: bool) -> void:
 	first_person = on
 	camera.position = Vector3.ZERO if on else THIRD_PERSON_OFFSET
 	# In first person your own body is invisible to you but still casts a shadow.
 	var shadow_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if on else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	body_mesh.cast_shadow = shadow_mode
-	visor.cast_shadow = shadow_mode
+	for mesh in model_meshes:
+		mesh.cast_shadow = shadow_mode
 	name_tag.visible = not on
 	var limits := FIRST_PERSON_PITCH if on else THIRD_PERSON_PITCH
 	cam_pitch.rotation.x = clampf(cam_pitch.rotation.x, limits.x, limits.y)
 
 
 # ---------------------------------------------------------------------------
-# Building the player out of simple shapes (no 3D model files needed yet)
+# Building the player
 # ---------------------------------------------------------------------------
 
 func _build_body() -> void:
@@ -173,30 +316,32 @@ func _build_body() -> void:
 	shape.position.y = 0.9 # so the player's origin is at their feet
 	add_child(shape)
 
-	# Visuals: a colored capsule with a dark visor on the front
+	# Visuals: the mannequin model, tinted with this player's color
 	body_pivot = Node3D.new()
 	add_child(body_pivot)
 
-	body_mesh = MeshInstance3D.new()
-	var capsule_mesh := CapsuleMesh.new()
-	capsule_mesh.radius = 0.4
-	capsule_mesh.height = 1.8
-	body_mesh.mesh = capsule_mesh
-	body_mesh.position.y = 0.9
+	model = MannequinScene.instantiate()
+	model.rotation.y = PI # the model faces +Z; Godot's "forward" is -Z
+	body_pivot.add_child(model)
+
 	var body_material := StandardMaterial3D.new()
 	body_material.albedo_color = _color_for(owner_id)
-	body_mesh.material_override = body_material
-	body_pivot.add_child(body_mesh)
+	body_material.roughness = 0.6
+	var joint_material := StandardMaterial3D.new()
+	joint_material.albedo_color = Color(0.12, 0.12, 0.14)
+	for node in model.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		model_meshes.append(mesh)
+		if mesh.get_surface_override_material_count() > 0:
+			mesh.set_surface_override_material(0, body_material) # body
+		if mesh.get_surface_override_material_count() > 1:
+			mesh.set_surface_override_material(1, joint_material) # joints
 
-	visor = MeshInstance3D.new()
-	var visor_box := BoxMesh.new()
-	visor_box.size = Vector3(0.5, 0.15, 0.2)
-	visor.mesh = visor_box
-	visor.position = Vector3(0.0, 1.45, -0.35) # -Z is "forward" in Godot
-	var visor_material := StandardMaterial3D.new()
-	visor_material.albedo_color = Color(0.08, 0.08, 0.1)
-	visor.material_override = visor_material
-	body_pivot.add_child(visor)
+	anim_player = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if anim_player:
+		for anim_name in ANIMATIONS:
+			if anim_player.has_animation(anim_name) and LOOPING_ANIMATIONS.has(anim_name):
+				anim_player.get_animation(anim_name).loop_mode = Animation.LOOP_LINEAR
 
 	# Name tag floating above the head, always facing the camera
 	name_tag = Label3D.new()

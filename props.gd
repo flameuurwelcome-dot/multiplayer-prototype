@@ -1,0 +1,390 @@
+extends Node3D
+
+## Physics objects you can spawn (Q menu) and grab (left mouse): crates, balls
+## and a ragdoll dummy.
+##
+## How it works in multiplayer: the HOST runs the real physics for every prop.
+## Everyone else gets copies that just follow the positions the host sends
+## (20 times a second). When a guest spawns or grabs something, their game asks
+## the host to do it. That way both screens always agree.
+
+const KINDS := ["ragdoll", "crate", "ball"]
+const MAX_PROPS := 40
+const SYNC_INTERVAL := 1.0 / 20.0
+const FOLLOW_SMOOTHING := 18.0 # how quickly copies glide to the host's positions
+
+# Grab feel
+const GRAB_STRENGTH := 10.0 # how hard the held point is pulled toward the crosshair
+const GRAB_MAX_SPEED := 25.0
+const GRAB_TIMEOUT := 0.5 # drop it if the holder stops sending updates (e.g. disconnected)
+
+var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+
+var _next_id := 1
+var _sync_timer := 0.0
+var _grabs := {} # peer id -> {"prop", "part", "local_point", "target", "age"}
+var _targets := {} # (guests only) body -> [position, rotation] received from the host
+
+
+# ---------------------------------------------------------------------------
+# Spawning and removing
+# ---------------------------------------------------------------------------
+
+func request_spawn(kind: String, where: Transform3D) -> void:
+	if multiplayer.is_server():
+		_spawn_as_host(kind, where)
+	else:
+		_ask_host_to_spawn.rpc_id(1, kind, where)
+
+
+func request_clear() -> void:
+	if multiplayer.is_server():
+		_clear_as_host()
+	else:
+		_ask_host_to_clear.rpc_id(1)
+
+
+func has_prop(prop_name: String) -> bool:
+	return has_node(prop_name)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ask_host_to_spawn(kind: String, where: Transform3D) -> void:
+	if multiplayer.is_server():
+		_spawn_as_host(kind, where)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ask_host_to_clear() -> void:
+	if multiplayer.is_server():
+		_clear_as_host()
+
+
+func _spawn_as_host(kind: String, where: Transform3D) -> void:
+	if not KINDS.has(kind) or get_child_count() >= MAX_PROPS:
+		return
+	var prop_name := "prop_%d" % _next_id
+	_next_id += 1
+	_create(prop_name, kind, where, true)
+	_create_copy.rpc(prop_name, kind, where)
+
+
+func _clear_as_host() -> void:
+	_remove_all()
+	_grabs.clear()
+	_remove_all_copies.rpc()
+
+
+# A new player joined: send them everything that already exists.
+func send_everything_to(peer_id: int) -> void:
+	for prop in get_children():
+		_create_copy.rpc_id(peer_id, prop.name, prop.get_meta("kind"), prop.global_transform)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _create_copy(prop_name: String, kind: String, where: Transform3D) -> void:
+	if not has_node(prop_name):
+		_create(prop_name, kind, where, false)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _remove_all_copies() -> void:
+	_remove_all()
+
+
+@rpc("authority", "call_remote", "reliable")
+func _remove_copy(prop_name: String) -> void:
+	var prop := get_node_or_null(prop_name)
+	if prop:
+		_remove(prop)
+
+
+# Used when leaving a game.
+func clear_local() -> void:
+	_remove_all()
+	_grabs.clear()
+
+
+func _remove_all() -> void:
+	for prop in get_children():
+		_remove(prop)
+	_targets.clear()
+
+
+func _remove(prop: Node) -> void:
+	for body in _bodies_of(prop):
+		_targets.erase(body)
+	remove_child(prop)
+	prop.queue_free()
+
+
+# ---------------------------------------------------------------------------
+# Grabbing (the player's script calls these)
+# ---------------------------------------------------------------------------
+
+func update_grab(prop_name: String, part: int, local_point: Vector3, target: Vector3) -> void:
+	if multiplayer.is_server():
+		_set_grab(1, prop_name, part, local_point, target)
+	else:
+		_grab_update.rpc_id(1, prop_name, part, local_point, target)
+
+
+func end_grab() -> void:
+	if multiplayer.is_server():
+		_grabs.erase(1)
+	else:
+		_grab_end.rpc_id(1)
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _grab_update(prop_name: String, part: int, local_point: Vector3, target: Vector3) -> void:
+	if multiplayer.is_server():
+		_set_grab(multiplayer.get_remote_sender_id(), prop_name, part, local_point, target)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _grab_end() -> void:
+	if multiplayer.is_server():
+		_grabs.erase(multiplayer.get_remote_sender_id())
+
+
+func _set_grab(peer_id: int, prop_name: String, part: int, local_point: Vector3, target: Vector3) -> void:
+	_grabs[peer_id] = {"prop": prop_name, "part": part, "local_point": local_point, "target": target, "age": 0.0}
+
+
+# Host only: pull every held object toward where its holder is aiming.
+func _apply_grabs(delta: float) -> void:
+	for peer_id in _grabs.keys():
+		var grab: Dictionary = _grabs[peer_id]
+		grab["age"] += delta
+		var prop := get_node_or_null(str(grab["prop"]))
+		var bodies := _bodies_of(prop) if prop else []
+		var part: int = grab["part"]
+		if grab["age"] > GRAB_TIMEOUT or part < 0 or part >= bodies.size():
+			_grabs.erase(peer_id)
+			continue
+		var body: RigidBody3D = bodies[part]
+		body.sleeping = false
+		# Hold up the weight of the whole thing (a ragdoll's other parts hang off this one),
+		# so it stays at the crosshair instead of sagging.
+		var total_mass := 0.0
+		for b in bodies:
+			total_mass += b.mass
+		body.apply_central_impulse(Vector3.UP * total_mass * _gravity * delta)
+		var offset: Vector3 = body.global_transform.basis * grab["local_point"]
+		var held_point := body.global_position + offset
+		var wanted_velocity: Vector3 = (grab["target"] - held_point) * GRAB_STRENGTH
+		wanted_velocity = wanted_velocity.limit_length(GRAB_MAX_SPEED)
+		var point_velocity := body.linear_velocity + body.angular_velocity.cross(offset)
+		# Push at the exact held point, so things swing naturally (ragdoll limbs dangle).
+		body.apply_impulse((wanted_velocity - point_velocity) * body.mass * 0.25, offset)
+		body.angular_velocity *= 0.9 # calm down spinning
+
+
+# ---------------------------------------------------------------------------
+# Keeping everyone's copies in sync
+# ---------------------------------------------------------------------------
+
+func _physics_process(delta: float) -> void:
+	if not multiplayer.has_multiplayer_peer():
+		return
+	if multiplayer.is_server():
+		_apply_grabs(delta)
+		_remove_fallen()
+		_sync_timer -= delta
+		if _sync_timer <= 0.0 and get_child_count() > 0:
+			_sync_timer = SYNC_INTERVAL
+			_send_positions()
+	else:
+		var t := clampf(delta * FOLLOW_SMOOTHING, 0.0, 1.0)
+		for body in _targets.keys():
+			if not is_instance_valid(body):
+				_targets.erase(body)
+				continue
+			var goal: Array = _targets[body]
+			body.global_position = body.global_position.lerp(goal[0], t)
+			body.quaternion = body.quaternion.slerp(goal[1], t)
+
+
+func _send_positions() -> void:
+	var states := []
+	for prop in get_children():
+		var parts := []
+		for body in _bodies_of(prop):
+			parts.append(body.global_position)
+			parts.append(body.global_transform.basis.get_rotation_quaternion())
+		states.append([prop.name, parts])
+	_receive_positions.rpc(states)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _receive_positions(states: Array) -> void:
+	for state in states:
+		var prop := get_node_or_null(str(state[0]))
+		if prop == null:
+			continue
+		var bodies := _bodies_of(prop)
+		var parts: Array = state[1]
+		for i in mini(bodies.size(), parts.size() >> 1): # 2 entries per body
+			var body: RigidBody3D = bodies[i]
+			var goal := [parts[i * 2], parts[i * 2 + 1]]
+			if not _targets.has(body):
+				# First update for this body: jump straight there instead of gliding.
+				body.global_position = goal[0]
+				body.quaternion = goal[1]
+			_targets[body] = goal
+
+
+func _remove_fallen() -> void:
+	for prop in get_children():
+		var bodies := _bodies_of(prop)
+		if bodies.size() > 0 and bodies[0].global_position.y < -50.0:
+			_remove(prop)
+			_remove_copy.rpc(prop.name)
+
+
+# ---------------------------------------------------------------------------
+# Building props
+# ---------------------------------------------------------------------------
+
+# Every prop keeps a list of its physics bodies (1 for a crate, 11 for a ragdoll).
+func _bodies_of(prop: Node) -> Array:
+	return prop.get_meta("bodies", [])
+
+
+func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool) -> void:
+	var prop := Node3D.new()
+	prop.name = prop_name
+	prop.set_meta("kind", kind)
+	add_child(prop)
+	var bodies := []
+	match kind:
+		"crate":
+			bodies.append(_make_body(prop, "body", where * Transform3D(Basis(), Vector3(0, 0.4, 0)),
+					_box_shape(Vector3(0.8, 0.8, 0.8)), _box_mesh(Vector3(0.8, 0.8, 0.8)),
+					Color(0.62, 0.45, 0.26), 10.0, simulate))
+		"ball":
+			var sphere_shape := SphereShape3D.new()
+			sphere_shape.radius = 0.35
+			var sphere_mesh := SphereMesh.new()
+			sphere_mesh.radius = 0.35
+			sphere_mesh.height = 0.7
+			var ball := _make_body(prop, "body", where * Transform3D(Basis(), Vector3(0, 0.35, 0)),
+					sphere_shape, sphere_mesh, Color(0.9, 0.2, 0.2), 3.0, simulate)
+			var bouncy := PhysicsMaterial.new()
+			bouncy.bounce = 0.6
+			ball.physics_material_override = bouncy
+			bodies.append(ball)
+		"ragdoll":
+			bodies = _build_ragdoll(prop, where, simulate)
+	for i in bodies.size():
+		bodies[i].set_meta("prop_name", prop_name)
+		bodies[i].set_meta("part", i)
+	prop.set_meta("bodies", bodies)
+
+
+func _make_body(prop: Node3D, part_name: String, where: Transform3D, shape: Shape3D, mesh: Mesh,
+		color: Color, mass: float, simulate: bool) -> RigidBody3D:
+	var body := RigidBody3D.new()
+	body.name = part_name
+	body.mass = mass
+	if not simulate:
+		# Guests' copies don't run physics; they just follow the host.
+		body.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		body.freeze = true
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	body.add_child(collision)
+	var visual := MeshInstance3D.new()
+	visual.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	visual.material_override = material
+	body.add_child(visual)
+	prop.add_child(body)
+	body.global_transform = where
+	return body
+
+
+func _box_shape(size: Vector3) -> BoxShape3D:
+	var shape := BoxShape3D.new()
+	shape.size = size
+	return shape
+
+
+func _box_mesh(size: Vector3) -> BoxMesh:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	return mesh
+
+
+func _capsule(radius: float, height: float) -> Array:
+	var shape := CapsuleShape3D.new()
+	shape.radius = radius
+	shape.height = height
+	var mesh := CapsuleMesh.new()
+	mesh.radius = radius
+	mesh.height = height
+	return [shape, mesh]
+
+
+# A crash-test-style dummy made of 11 simple shapes held together by joints.
+# Positions are in meters, measured from the feet, standing upright.
+func _build_ragdoll(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
+	var skin := Color(0.93, 0.79, 0.35) # crash test dummy yellow
+	var dark := Color(0.15, 0.15, 0.17)
+	var parts := {}
+
+	var add := func(part_name: String, center: Vector3, shape: Shape3D, mesh: Mesh, color: Color, mass: float) -> void:
+		parts[part_name] = _make_body(prop, part_name, where * Transform3D(Basis(), center), shape, mesh, color, mass, simulate)
+
+	add.call("pelvis", Vector3(0, 0.95, 0), _box_shape(Vector3(0.32, 0.18, 0.2)), _box_mesh(Vector3(0.32, 0.18, 0.2)), dark, 8.0)
+	add.call("chest", Vector3(0, 1.3, 0), _box_shape(Vector3(0.38, 0.45, 0.22)), _box_mesh(Vector3(0.38, 0.45, 0.22)), skin, 12.0)
+	var head_shape := SphereShape3D.new()
+	head_shape.radius = 0.12
+	var head_mesh := SphereMesh.new()
+	head_mesh.radius = 0.12
+	head_mesh.height = 0.24
+	add.call("head", Vector3(0, 1.67, 0), head_shape, head_mesh, skin, 4.0)
+	for side in [-1.0, 1.0]:
+		var s := "L" if side < 0.0 else "R"
+		var upper_arm := _capsule(0.06, 0.32)
+		add.call("upper_arm_" + s, Vector3(0.26 * side, 1.36, 0), upper_arm[0], upper_arm[1], skin, 3.0)
+		var lower_arm := _capsule(0.05, 0.30)
+		add.call("lower_arm_" + s, Vector3(0.26 * side, 1.05, 0), lower_arm[0], lower_arm[1], dark, 2.0)
+		var upper_leg := _capsule(0.08, 0.45)
+		add.call("upper_leg_" + s, Vector3(0.1 * side, 0.66, 0), upper_leg[0], upper_leg[1], skin, 6.0)
+		var lower_leg := _capsule(0.065, 0.42)
+		add.call("lower_leg_" + s, Vector3(0.1 * side, 0.22, 0), lower_leg[0], lower_leg[1], dark, 4.0)
+
+	if simulate:
+		# Joints: where two parts connect and how far they can bend (degrees).
+		# The joint's X axis points along the limb; the "swing" is the cone it can move in.
+		var up := Basis(Vector3.BACK, PI / 2.0) # X axis pointing up
+		var down := Basis(Vector3.BACK, -PI / 2.0) # X axis pointing down
+		_joint(prop, parts["pelvis"], parts["chest"], where * Transform3D(up, Vector3(0, 1.06, 0)), 25.0, 20.0)
+		_joint(prop, parts["chest"], parts["head"], where * Transform3D(up, Vector3(0, 1.54, 0)), 40.0, 40.0)
+		for s in ["L", "R"]:
+			var side := -1.0 if s == "L" else 1.0
+			_joint(prop, parts["chest"], parts["upper_arm_" + s], where * Transform3D(down, Vector3(0.26 * side, 1.52, 0)), 85.0, 30.0)
+			_joint(prop, parts["upper_arm_" + s], parts["lower_arm_" + s], where * Transform3D(down, Vector3(0.26 * side, 1.2, 0)), 70.0, 10.0)
+			_joint(prop, parts["pelvis"], parts["upper_leg_" + s], where * Transform3D(down, Vector3(0.1 * side, 0.88, 0)), 60.0, 15.0)
+			_joint(prop, parts["upper_leg_" + s], parts["lower_leg_" + s], where * Transform3D(down, Vector3(0.1 * side, 0.43, 0)), 70.0, 5.0)
+
+	# Fixed order, so the host and the guests agree on which part is which.
+	var order := ["pelvis", "chest", "head", "upper_arm_L", "lower_arm_L", "upper_leg_L", "lower_leg_L",
+			"upper_arm_R", "lower_arm_R", "upper_leg_R", "lower_leg_R"]
+	var bodies := []
+	for part_name in order:
+		bodies.append(parts[part_name])
+	return bodies
+
+
+func _joint(prop: Node3D, a: RigidBody3D, b: RigidBody3D, where: Transform3D, swing_degrees: float, twist_degrees: float) -> void:
+	var joint := ConeTwistJoint3D.new()
+	prop.add_child(joint)
+	joint.global_transform = where
+	joint.set_param(ConeTwistJoint3D.PARAM_SWING_SPAN, deg_to_rad(swing_degrees))
+	joint.set_param(ConeTwistJoint3D.PARAM_TWIST_SPAN, deg_to_rad(twist_degrees))
+	joint.node_a = joint.get_path_to(a)
+	joint.node_b = joint.get_path_to(b)

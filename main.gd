@@ -23,6 +23,8 @@ const PlayerScript := preload("res://player.gd")
 const SettingsScript := preload("res://settings.gd")
 const PauseMenuScript := preload("res://pause_menu.gd")
 const OnlineScript := preload("res://online.gd")
+const PropsScript := preload("res://props.gd")
+const SpawnMenuScript := preload("res://spawn_menu.gd")
 
 # A simple checkerboard floor so you can actually see yourself moving.
 const CHECKER_SHADER := """
@@ -49,6 +51,8 @@ void fragment() {
 var players_root: Node3D
 var settings # shared by the players and the pause menu (see settings.gd)
 var online # room codes + NAT traversal (see online.gd)
+var props # physics props: crates, balls, ragdolls (see props.gd)
+var spawn_menu # the Q menu (see spawn_menu.gd)
 
 # UI
 var menu: Control
@@ -62,6 +66,7 @@ var hud: Control
 var hud_label: Label
 var hud_header := ""
 var fps_label: Label
+var crosshair: Label
 var pause_menu # the Esc menu (see pause_menu.gd)
 
 
@@ -86,6 +91,16 @@ func _ready() -> void:
 	pause_menu.leave_requested.connect(_on_leave_requested)
 	add_child(pause_menu)
 
+	props = PropsScript.new()
+	props.name = "Props" # same name on every computer, so network messages find it
+	add_child(props)
+
+	spawn_menu = SpawnMenuScript.new()
+	spawn_menu.settings = settings
+	spawn_menu.spawn_requested.connect(_on_spawn_requested)
+	spawn_menu.clear_requested.connect(_on_clear_requested)
+	add_child(spawn_menu)
+
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
@@ -96,6 +111,7 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	crosshair.visible = hud.visible and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	fps_label.visible = settings.show_fps
 	if settings.show_fps:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
@@ -108,6 +124,10 @@ func _handle_launch_args() -> void:
 	var args := OS.get_cmdline_user_args()
 	if "--host" in args:
 		_host.call_deferred()
+	if "--test-props" in args:
+		_run_props_test.call_deferred()
+	if "--test-client" in args:
+		_run_client_test.call_deferred()
 	var join_index := args.find("--join")
 	if join_index != -1:
 		if join_index + 1 < args.size():
@@ -176,6 +196,8 @@ func _join() -> void:
 
 
 func _leave_game(message: String) -> void:
+	props.clear_local()
+	spawn_menu.in_game = false
 	online.close()
 	pause_menu.in_game = false
 	pause_menu.close_all()
@@ -198,6 +220,8 @@ func _leave_game(message: String) -> void:
 # (on the joining player it also runs once for the host, ID 1).
 func _on_peer_connected(id: int) -> void:
 	_spawn_player(id)
+	if multiplayer.is_server():
+		props.send_everything_to(id) # show the newcomer what's already been spawned
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -233,6 +257,17 @@ func _on_leave_requested() -> void:
 	_leave_game("You left the game.")
 
 
+# Spawn menu: put the chosen thing where the local player is aiming.
+func _on_spawn_requested(kind: String) -> void:
+	var me = players_root.get_node_or_null(str(multiplayer.get_unique_id()))
+	if me:
+		props.request_spawn(kind, me.get_spawn_transform())
+
+
+func _on_clear_requested() -> void:
+	props.request_clear()
+
+
 # ---------------------------------------------------------------------------
 # Players
 # ---------------------------------------------------------------------------
@@ -244,6 +279,7 @@ func _spawn_player(id: int) -> void:
 	player.name = str(id) # same name on every computer, so network messages find it
 	player.set_multiplayer_authority(id) # only this person controls it
 	player.settings = settings
+	player.props = props
 	player.position = Vector3(-3.0 if id == 1 else 3.0, SPAWN_HEIGHT, 0.0) # on top of the white box
 	players_root.add_child(player)
 	_update_hud()
@@ -434,6 +470,19 @@ func _build_ui() -> void:
 	hud_label = Label.new()
 	hud_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	hud_label.add_theme_constant_override("outline_size", 6)
+
+	# Small dot in the middle of the screen, so you can see what you'll grab
+	crosshair = Label.new()
+	crosshair.text = "+"
+	crosshair.add_theme_font_size_override("font_size", 22)
+	crosshair.add_theme_color_override("font_outline_color", Color.BLACK)
+	crosshair.add_theme_constant_override("outline_size", 5)
+	crosshair.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	crosshair.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	crosshair.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	crosshair.visible = false
+	layer.add_child(crosshair)
 	hud.add_child(hud_label)
 
 	# --- FPS counter (top-right, turned on in Settings) ---
@@ -463,6 +512,7 @@ func _enter_game(header: String) -> void:
 	menu.visible = false
 	hud.visible = true
 	pause_menu.in_game = true
+	spawn_menu.in_game = true
 	get_viewport().gui_release_focus()
 	_set_status("")
 	_update_hud()
@@ -471,7 +521,7 @@ func _enter_game(header: String) -> void:
 func _update_hud() -> void:
 	if hud_label == null:
 		return
-	hud_label.text = "%s\nPlayers in game: %d\n\nWASD move  |  Space jump  |  F5 camera  |  Click to look around  |  Esc menu" % [
+	hud_label.text = "%s\nPlayers in game: %d\n\nWASD move  |  Shift sprint  |  Ctrl walk  |  Space jump  |  F5 camera  |  Esc menu\nQ spawn menu  |  Hold left mouse to grab  |  Scroll while holding = closer/further" % [
 		hud_header, players_root.get_child_count()]
 
 
@@ -503,3 +553,66 @@ func _local_ip() -> String:
 		if fallback.is_empty():
 			fallback = address
 	return fallback if not fallback.is_empty() else "(couldn't find it - check your network settings)"
+
+
+# Developer test (run with  -- --host --test-props): spawns one of everything,
+# lets physics run, then prints where things ended up and quits.
+func _run_props_test() -> void:
+	while hud_header.is_empty():
+		await get_tree().process_frame
+	props.request_spawn("ragdoll", Transform3D(Basis(), Vector3(0, 2.0, -6)))
+	props.request_spawn("crate", Transform3D(Basis(), Vector3(2, 3.0, -6)))
+	props.request_spawn("ball", Transform3D(Basis(), Vector3(-2, 4.0, -6)))
+	await get_tree().create_timer(4.0).timeout
+	for prop in props.get_children():
+		var positions := []
+		for body in prop.get_meta("bodies"):
+			positions.append("%s(%.2f, %.2f, %.2f)" % [body.name, body.global_position.x, body.global_position.y, body.global_position.z])
+		print("PROPS TEST ", prop.name, " ", prop.get_meta("kind"), ": ", ", ".join(positions))
+	# Grab the ragdoll's head and lift it 2 m above the box for 2 seconds
+	props.update_grab("prop_1", 2, Vector3.ZERO, Vector3(0, 5.0, -6))
+	for i in 120:
+		props.update_grab("prop_1", 2, Vector3.ZERO, Vector3(0, 5.0, -6))
+		await get_tree().physics_frame
+	var head: Node3D = props.get_node("prop_1").get_meta("bodies")[2]
+	var lowest := 99.0
+	var highest := -99.0
+	var feet: Node3D = props.get_node("prop_1").get_meta("bodies")[6]
+	for i in 240: # four more seconds: does it settle and hold steady?
+		props.update_grab("prop_1", 2, Vector3.ZERO, Vector3(0, 5.0, -6))
+		await get_tree().physics_frame
+		if i % 30 == 0:
+			print("PROPS TEST t=%.1fs head y %.2f, left foot y %.2f" % [2.0 + i / 60.0, head.global_position.y, feet.global_position.y])
+		if i >= 180:
+			lowest = minf(lowest, head.global_position.y)
+			highest = maxf(highest, head.global_position.y)
+	print("PROPS TEST grabbed head at (%.2f, %.2f, %.2f), wanted (0, 5, -6); height range over last second %.2f..%.2f" % [head.global_position.x, head.global_position.y, head.global_position.z, lowest, highest])
+	print("PROPS TEST dangling left foot at height %.2f" % feet.global_position.y)
+	for prop in props.get_children():
+		var b: Node3D = prop.get_meta("bodies")[0]
+		print("PROPS TEST final ", prop.name, " ", prop.get_meta("kind"), " first part at (%.2f, %.2f, %.2f)" % [b.global_position.x, b.global_position.y, b.global_position.z])
+	var me = players_root.get_node_or_null("1")
+	if me:
+		print("PROPS TEST player animation: ", me.anim_player.current_animation if me.anim_player else "NO ANIMATION PLAYER")
+		if me.anim_player:
+			print("PROPS TEST animations available: ", me.anim_player.get_animation_list(), " libraries: ", me.anim_player.get_animation_library_list())
+	get_tree().quit()
+
+
+# Developer test for the joining side (run with  -- --join 127.0.0.1 --test-client):
+# checks that spawned things show up, and that grabbing works from a guest.
+func _run_client_test() -> void:
+	while not hud.visible:
+		await get_tree().process_frame
+	await get_tree().create_timer(2.0).timeout
+	print("CLIENT TEST sees ", props.get_child_count(), " props: ", props.get_children().map(func(p): return "%s=%s" % [p.name, p.get_meta("kind")]))
+	for i in 120: # hold the ball 3 m up for 2 seconds
+		props.update_grab("prop_3", 0, Vector3.ZERO, Vector3(-2, 3.0, -6))
+		await get_tree().physics_frame
+	for prop in props.get_children():
+		var b: Node3D = prop.get_meta("bodies")[0]
+		print("CLIENT TEST copy of ", prop.name, " first part at (%.2f, %.2f, %.2f)" % [b.global_position.x, b.global_position.y, b.global_position.z])
+	var host_player = players_root.get_node_or_null("1")
+	if host_player:
+		print("CLIENT TEST host player animation as seen here: ", host_player.anim_player.current_animation)
+	get_tree().quit()

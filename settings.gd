@@ -19,6 +19,8 @@ var show_fps := false
 
 # Not saved: true while the pause/settings menu is on screen (players ignore input then)
 var menu_open := false
+# Not saved: true while the Q spawn menu is held open (you can still walk, but not look/grab)
+var spawn_menu_open := false
 
 
 func load_from_disk() -> void:
