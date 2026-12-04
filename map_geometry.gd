@@ -5,6 +5,17 @@ extends Node3D
 var _walls: Dictionary
 var _body: StaticBody3D
 var _gable_surface: SurfaceTool
+var _planar_materials: Dictionary[Material, StandardMaterial3D]
+var _occluders: Array[OccluderInstance3D] = []
+var _occlusion_areas: Array[AABB] = []
+var _first_occluder := 0
+var _last_camera := Vector3.INF
+var _occlusion_active := false
+
+
+func _enter_tree() -> void:
+	process_priority = 80
+	set_process(DisplayServer.get_name() != "headless")
 
 
 func _begin(label: String, position: Vector3) -> void:
@@ -14,6 +25,7 @@ func _begin(label: String, position: Vector3) -> void:
 	add_child(_body)
 	_walls = {}
 	_gable_surface = null
+	_first_occluder = _occluders.size()
 
 
 func _box(at: Vector3, size: Vector3, material: Material, solid := true, orientation := Basis.IDENTITY) -> void:
@@ -33,18 +45,101 @@ func _box(at: Vector3, size: Vector3, material: Material, solid := true, orienta
 		collision.shape = shape
 		collision.transform = pose
 		_body.add_child(collision)
+		if material is StandardMaterial3D and material.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED \
+				and minf(size.x, minf(size.y, size.z)) > 0.02 \
+				and (size.x * size.y >= 24.0 or size.y * size.z >= 24.0 or size.x * size.z >= 48.0):
+			var blocker := BoxOccluder3D.new()
+			blocker.size = size - Vector3.ONE * 0.02
+			var occluder := OccluderInstance3D.new()
+			occluder.occluder = blocker
+			occluder.transform = pose
+			_body.add_child(occluder)
+			_occluders.append(occluder)
 
 
 func _finish() -> void:
 	var mesh := ArrayMesh.new()
-	for tool: SurfaceTool in _walls.values():
+	for material: Material in _walls:
+		var tool: SurfaceTool = _walls[material]
 		tool.index()
-		tool.commit(mesh)
+		var arrays := tool.commit_to_arrays()
+		if material is StandardMaterial3D and material.uv1_triplanar and material.uv1_world_triplanar and _project_uvs(arrays, material):
+			if not _planar_materials.has(material):
+				var planar := material.duplicate() as StandardMaterial3D
+				planar.uv1_triplanar = false
+				planar.uv1_world_triplanar = false
+				planar.uv1_scale = Vector3.ONE
+				planar.uv1_offset = Vector3.ZERO
+				_planar_materials[material] = planar
+			material = _planar_materials[material]
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, material)
 	if _gable_surface:
 		_gable_surface.commit(mesh)
 	var visual := MeshInstance3D.new()
 	visual.mesh = mesh
 	_body.add_child(visual)
+	if _occluders.size() > _first_occluder and mesh.get_aabb().size.y >= 2.0:
+		_occlusion_areas.append((_body.global_transform * mesh.get_aabb()).grow(1.0))
+
+
+func _process(_delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if not camera or camera.global_position == _last_camera:
+		return
+	_last_camera = camera.global_position
+	var enabled := false
+	for area in _occlusion_areas:
+		if area.has_point(_last_camera):
+			enabled = true
+			break
+	if enabled:
+		# VClip can put the camera inside a wall that is back-face culled.
+		for occluder in _occluders:
+			var size: Vector3 = occluder.occluder.size
+			if AABB(-size * 0.5, size).grow(camera.near * 2.0).has_point(occluder.to_local(_last_camera)):
+				enabled = false
+				break
+	if enabled != _occlusion_active:
+		_occlusion_active = enabled
+		RenderingServer.viewport_set_use_occlusion_culling(get_viewport().get_viewport_rid(), enabled)
+
+
+func _exit_tree() -> void:
+	if _occlusion_active:
+		RenderingServer.viewport_set_use_occlusion_culling(get_viewport().get_viewport_rid(), false)
+
+
+# Axis-aligned faces already use just one of the three world projections.
+func _project_uvs(arrays: Array, material: StandardMaterial3D) -> bool:
+	if not _body.global_basis.is_equal_approx(Basis.IDENTITY):
+		return false
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var uvs := PackedVector2Array()
+	var tangents := PackedFloat32Array()
+	uvs.resize(vertices.size())
+	tangents.resize(vertices.size() * 4)
+	var origin := _body.global_position
+	for i in vertices.size():
+		var normal := normals[i]
+		var axis := normal.abs().max_axis_index()
+		if absf(normal[axis]) < 0.99999:
+			return false
+		var p := (origin + vertices[i]) * material.uv1_scale + material.uv1_offset
+		var tangent := Vector3.FORWARD if axis == Vector3.AXIS_X else Vector3.RIGHT
+		var bitangent := Vector3.FORWARD if axis == Vector3.AXIS_Y else Vector3.UP
+		match axis:
+			Vector3.AXIS_X: uvs[i] = Vector2(-p.z, -p.y)
+			Vector3.AXIS_Y: uvs[i] = Vector2(p.x, p.z)
+			Vector3.AXIS_Z: uvs[i] = Vector2(p.x, -p.y)
+		tangents[i * 4] = tangent.x
+		tangents[i * 4 + 1] = tangent.y
+		tangents[i * 4 + 2] = tangent.z
+		tangents[i * 4 + 3] = signf(normal.cross(tangent).dot(bitangent))
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TANGENT] = tangents
+	return true
 
 
 func _sign(text: String, at: Vector3, pixel_size: float) -> Label3D:

@@ -8,13 +8,18 @@ const MID_REACH := [26.0, 34.0, 43.0, 50.0]
 const TIER_CELL := [6.0, 14.0]
 const TIER_GRID := [5, 7]
 const TIER_ROWS := [27, 29]
+const CAMERA_STEP := 0.5
+const BLADES_EXTENT := 0.65
 
 var terrain: Node3D
 var _detail := 2
 var _emitters: Array[GPUParticles3D] = []
-var _snapped := [Vector2.INF, Vector2.INF]
+var _tiles: Array[Vector2i] = []
+var _bounds: Array[AABB] = []
+var _last_camera := Vector3.INF
 var _leaf: ShaderMaterial
 var _ground: Object
+var _vertex_spacing: float
 
 
 func _ready() -> void:
@@ -23,13 +28,14 @@ func _ready() -> void:
 	_leaf.shader = LEAF
 	_leaf.set_shader_parameter("blade_texture", BLADE)
 	_ground = terrain.get("data")
+	_vertex_spacing = terrain.get("vertex_spacing")
 	var map_size: int = terrain.get("region_size")
 	for tier in 2:
 		var material := ShaderMaterial.new()
 		material.shader = PLANT
 		material.set_shader_parameter("region_size", map_size)
 		material.set_shader_parameter("region_map", _ground.get_region_map())
-		material.set_shader_parameter("vertex_spacing", terrain.get("vertex_spacing"))
+		material.set_shader_parameter("vertex_spacing", _vertex_spacing)
 		var rid := material.get_rid()
 		RenderingServer.material_set_param(rid, "height_maps", _ground.get_height_maps_rid())
 		RenderingServer.material_set_param(rid, "control_maps", _ground.get_control_maps_rid())
@@ -50,14 +56,18 @@ func _ready() -> void:
 			tuft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			tuft.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 			tuft.emitting = false
+			tuft.hide()
 			add_child(tuft)
 			_emitters.append(tuft)
+			_tiles.append(Vector2i(2147483647, 2147483647))
+			_bounds.append(AABB())
 	_apply_ranges()
 
 
 func set_detail(detail: int) -> void:
 	if detail != _detail:
 		_detail = detail
+		_last_camera = Vector3.INF
 		_apply_ranges()
 
 
@@ -70,30 +80,66 @@ func _process(_delta: float) -> void:
 	if not camera:
 		return
 	var cam := camera.global_position
+	if cam.distance_squared_to(_last_camera) < CAMERA_STEP * CAMERA_STEP:
+		return
+	_last_camera = cam
 	var offset := 0
 	for tier in 2:
 		var cell: float = TIER_CELL[tier]
 		var grid: int = TIER_GRID[tier]
-		var snapped := (Vector2(cam.x, cam.z) / cell).round() * cell
-		if snapped != _snapped[tier]:
-			_snapped[tier] = snapped
-			for i in grid * grid:
-				var shift := Vector2(i % grid - (grid >> 1), (i / grid) - (grid >> 1)) * cell
-				var center := snapped + shift
-				var emitter := _emitters[offset + i]
+		var snapped := Vector2i((Vector2(cam.x, cam.z) / cell).round())
+		var reach: float = (NEAR_REACH[_detail] if tier == 0 else MID_REACH[_detail]) + CAMERA_STEP
+		var near_cutoff: float = 0.0 if tier == 0 else NEAR_REACH[_detail] * 0.34 - CAMERA_STEP
+		for i in grid * grid:
+			var tile := snapped + Vector2i(i % grid - (grid >> 1), i / grid - (grid >> 1))
+			# Keep overlapping tiles in their existing slots when the camera crosses a cell edge.
+			var slot := offset + posmod(tile.y, grid) * grid + posmod(tile.x, grid)
+			var emitter := _emitters[slot]
+			var changed := _tiles[slot] != tile
+			if changed:
+				_tiles[slot] = tile
+				var center := Vector2(tile) * cell
 				var position := Vector3(center.x, 0.0, center.y)
-				var height: float = _ground.get_height(position)
-				emitter.visible = is_finite(height) and height < 57.0
-				if not emitter.visible:
-					continue
-				var extent := cell * 0.5 + 0.63
-				var margin := extent * 0.92
-				emitter.visibility_aabb = AABB(Vector3(-extent, height - margin, -extent),
-					Vector3(extent * 2.0, margin * 2.0 + 0.6, extent * 2.0))
+				_bounds[slot] = _tile_bounds(center, cell)
 				emitter.global_position = position
 				emitter.reset_physics_interpolation()
+				emitter.visibility_aabb = AABB(_bounds[slot].position - position, _bounds[slot].size)
+			var bounds := _bounds[slot]
+			var farthest := (cam - bounds.position).abs().max((cam - bounds.end).abs())
+			var visible := bounds.has_volume() and cam.distance_squared_to(cam.clamp(bounds.position, bounds.end)) < reach * reach
+			visible = visible and farthest.length_squared() > near_cutoff * near_cutoff
+			if visible and (changed or not emitter.visible):
 				emitter.restart(true)
+			emitter.visible = visible
 		offset += grid * grid
+
+
+func _tile_bounds(center: Vector2, cell: float) -> AABB:
+	var half_cell := Vector2.ONE * (cell * 0.5)
+	var first := Vector2i(((center - half_cell) / _vertex_spacing).floor())
+	var last := Vector2i(((center + half_cell) / _vertex_spacing).ceil())
+	var low := INF
+	var high := -INF
+	var can_grow := false
+	for z in range(first.y, last.y + 1):
+		for x in range(first.x, last.x + 1):
+			var point := Vector3(x, 0.0, z) * _vertex_spacing
+			var height: float = _ground.get_height(point)
+			if not is_finite(height):
+				continue
+			low = minf(low, height)
+			high = maxf(high, height)
+			if not can_grow:
+				var control: int = _ground.get_control(point)
+				var base := (control >> 27) & 31
+				var overlay := (control >> 22) & 31
+				var blend := (control >> 14) & 255
+				can_grow = (control & 4) == 0 and ((base == 0 and blend < 255) or (overlay == 0 and blend > 0))
+	if not can_grow or low >= 47.0:
+		return AABB()
+	var extent := cell * 0.5 + BLADES_EXTENT
+	return AABB(Vector3(center.x - extent, low - 0.50, center.y - extent),
+		Vector3(extent * 2.0, minf(high, 47.0) - low + 1.45, extent * 2.0))
 
 
 func _tuft_mesh(close: bool) -> ArrayMesh:
