@@ -9,6 +9,7 @@ const Car := preload("res://car.gd")
 const Items := preload("res://items.gd")
 const Donut := preload("res://donut.gd")
 const Sfx := preload("res://sfx.gd")
+const PropEffects := preload("res://prop_effects.gd")
 const Obj := preload("res://obj_model.gd")
 const MAX_MODELS := 8
 const MODEL_CHUNK := 12 * 1024
@@ -484,7 +485,7 @@ func _weld_as_host(peer_id: int, a: String, b: String) -> void:
 	joint.node_b = body_b.get_path()
 	_welds[[a, b]] = joint
 	_set_copy_weld.rpc(a, b, true)
-	_sound_as_host("zap", body_a.get_parent(), 0.6)
+	_play_sound.rpc("weld", body_a.global_position.lerp(body_b.global_position, 0.5), 0.6)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -872,6 +873,7 @@ func _end_grab(peer_id: int, serial: int, freeze_prop: bool) -> void:
 @rpc("authority", "call_local", "reliable")
 func _notify_prop_frozen(prop_name: String, holder: int, point: Vector3) -> void:
 	prop_frozen.emit(prop_name, holder)
+	PropEffects.burst(self, point, 24, [Color("#e1f8ff"), Color("#69bbff"), Color("#3d8dff00")])
 	var prop := get_node_or_null(prop_name)
 	if not prop:
 		return
@@ -1105,33 +1107,7 @@ func _explode_as_host(bomb: Node) -> void:
 @rpc("authority", "call_local", "reliable")
 func _play_explosion(where: Vector3) -> void:
 	Sfx.play(self, "boom", where, 1.0)
-	# A fireball that swells and fades, and a flash of light. Not under Props (props only).
-	var effect := Node3D.new()
-	get_tree().root.add_child(effect)
-	effect.global_position = where
-	var ball := MeshInstance3D.new()
-	var mesh := SphereMesh.new()
-	mesh.radius = 1.0
-	mesh.height = 2.0
-	ball.mesh = mesh
-	var fire := StandardMaterial3D.new()
-	fire.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fire.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fire.albedo_color = Color(1.0, 0.62, 0.2, 0.95)
-	ball.material_override = fire
-	ball.scale = Vector3.ONE * 0.3
-	effect.add_child(ball)
-	var light := OmniLight3D.new()
-	light.light_color = Color(1.0, 0.7, 0.35)
-	light.light_energy = 12.0
-	light.omni_range = BLAST_RADIUS * 1.5
-	effect.add_child(light)
-	var tween := effect.create_tween().set_parallel()
-	tween.tween_property(ball, "scale", Vector3.ONE * BLAST_RADIUS * 0.35, 0.35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
-	tween.tween_property(fire, "albedo_color", Color(0.35, 0.3, 0.28, 0.0), 0.6)
-	tween.tween_property(light, "light_energy", 0.0, 0.5)
-	tween.chain().tween_callback(effect.queue_free)
-
+	PropEffects.blast(self, where)
 
 func _sound_as_host(sound: String, prop: Node, strength: float) -> void:
 	var bodies := _bodies_of(prop)
@@ -1141,7 +1117,14 @@ func _sound_as_host(sound: String, prop: Node, strength: float) -> void:
 
 @rpc("authority", "call_local", "unreliable")
 func _play_sound(sound: String, where: Vector3, strength: float) -> void:
-	Sfx.play(self, sound, where, strength)
+	if sound == "weld":
+		Sfx.play(self, "zap", where, strength)
+		PropEffects.burst(self, where, 18, [Color("#fff0b1"), Color("#ffad47"), Color("#ff873100")])
+	else:
+		Sfx.play(self, sound, where, strength)
+		if sound == "impact" and strength >= 0.45:
+			PropEffects.burst(self, where, roundi(9.0 * strength) + 4,
+					[Color("#c1af947f"), Color("#9e907775"), Color("#978d7e00")], true)
 
 
 func _remove_fallen() -> void:
@@ -1298,6 +1281,7 @@ func _build_bomb(prop: Node3D, where: Transform3D, simulate: bool) -> RigidBody3
 	glow.albedo_color = Color(1.0, 0.55, 0.15)
 	spark.material_override = glow
 	bomb.add_child(spark)
+	PropEffects.fuse(bomb, spark.position)
 	if simulate:
 		bomb.contact_monitor = true # it only goes off when it hits something
 		bomb.max_contacts_reported = 4
