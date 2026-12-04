@@ -115,7 +115,7 @@ func _move_from_keyboard(delta: float) -> void:
 
 	# Walked off the edge of the world? Put them back in the middle.
 	if position.y < -30.0:
-		position = Vector3(0.0, 2.0, 0.0)
+		position = Vector3(0.0, 3.0, 0.0) # back on top of the white spawn box
 		velocity = Vector3.ZERO
 
 
