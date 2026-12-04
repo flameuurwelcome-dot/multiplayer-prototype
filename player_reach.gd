@@ -1,0 +1,114 @@
+extends TwoBoneIK3D
+
+var hand: BoneAttachment3D
+var _aim_targets: Array[Node3D] = []
+var _view_arms: Array[MeshInstance3D] = []
+
+
+func _ready() -> void:
+	var skeleton := get_skeleton()
+	setting_count = 2
+	for i in setting_count:
+		var suffix := ".R" if i == 0 else ".L"
+		set_root_bone_name(i, "DEF-upper_arm" + suffix)
+		set_middle_bone_name(i, "DEF-forearm" + suffix)
+		set_end_bone_name(i, "DEF-hand" + suffix)
+
+		var target := Node3D.new()
+		var pole := Node3D.new()
+		skeleton.add_child.call_deferred(target)
+		skeleton.add_child.call_deferred(pole)
+		_aim_targets.append(target)
+		_aim_targets.append(pole)
+		_connect_targets.call_deferred(i, target, pole)
+
+	hand = BoneAttachment3D.new()
+	hand.bone_name = "DEF-hand.R"
+	skeleton.add_child.call_deferred(hand)
+	influence = 0.0
+
+
+func _connect_targets(index: int, target: Node3D, pole: Node3D) -> void:
+	set_target_node(index, get_path_to(target))
+	set_pole_node(index, get_path_to(pole))
+
+
+func update_pose(eye: Vector3, aim: Basis, holding: bool, first_person: bool, delta: float) -> void:
+	influence = move_toward(influence, 1.0 if holding else 0.0, delta * 9.0)
+	for mesh in _view_arms:
+		mesh.visible = holding and first_person
+	if influence <= 0.0:
+		return
+
+	for i in setting_count:
+		var side := 1.0 if i == 0 else -1.0
+		var hand_offset := Vector3(side * (0.25 if i == 0 else 0.29), -0.25 if i == 0 else -0.31, -0.52 if i == 0 else -0.42)
+		_aim_targets[i * 2].global_position = eye + aim * hand_offset
+		_aim_targets[i * 2 + 1].global_position = eye + aim * Vector3(side * 0.65, -0.73, -0.12)
+
+
+# Reuse the mannequin's skinned arm triangles so first-person hands match the world model.
+func build_view_arms(sources: Array[MeshInstance3D]) -> void:
+	var skeleton := get_skeleton()
+	var upper_right := skeleton.find_bone("DEF-upper_arm.R")
+	var upper_left := skeleton.find_bone("DEF-upper_arm.L")
+	for source in sources:
+		if not source.mesh or not source.skin:
+			continue
+		var arm_binds := PackedByteArray()
+		arm_binds.resize(source.skin.get_bind_count())
+		for bind_index in arm_binds.size():
+			var bone := source.skin.get_bind_bone(bind_index)
+			if bone < 0:
+				bone = skeleton.find_bone(source.skin.get_bind_name(bind_index))
+			while bone >= 0:
+				if bone == upper_right or bone == upper_left:
+					arm_binds[bind_index] = 1
+					break
+				bone = skeleton.get_bone_parent(bone)
+
+		var arms := ArrayMesh.new()
+		var materials: Array[Material] = []
+		for surface in source.mesh.get_surface_count():
+			var arrays := source.mesh.surface_get_arrays(surface)
+			var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+			var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+			if indices.is_empty() or bones.is_empty():
+				continue
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var influences := bones.size() / vertices.size()
+			var arm_vertices := PackedByteArray()
+			arm_vertices.resize(vertices.size())
+			for vertex in vertices.size():
+				var weight := 0.0
+				for i in influences:
+					var offset := vertex * influences + i
+					weight += weights[offset] * arm_binds[bones[offset]]
+				arm_vertices[vertex] = int(weight > 0.5)
+			var triangles := PackedInt32Array()
+			for i in range(0, indices.size(), 3):
+				if arm_vertices[indices[i]] + arm_vertices[indices[i + 1]] + arm_vertices[indices[i + 2]] >= 2:
+					triangles.append(indices[i])
+					triangles.append(indices[i + 1])
+					triangles.append(indices[i + 2])
+			if triangles.is_empty():
+				continue
+			arrays[Mesh.ARRAY_INDEX] = triangles
+			var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if influences == 8 else 0
+			arms.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
+			var material := source.get_surface_override_material(surface)
+			materials.append(material if material else source.mesh.surface_get_material(surface))
+
+		if arms.get_surface_count() > 0:
+			var view := MeshInstance3D.new()
+			view.mesh = arms
+			view.skin = source.skin
+			view.transform = source.transform
+			view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			view.hide()
+			source.get_parent().add_child(view)
+			view.skeleton = view.get_path_to(skeleton)
+			for surface in materials.size():
+				view.set_surface_override_material(surface, materials[surface])
+			_view_arms.append(view)

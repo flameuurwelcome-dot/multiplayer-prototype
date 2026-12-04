@@ -16,6 +16,7 @@ const FOLLOW_SMOOTHING := 22.0 # how quickly copies glide to the host's position
 # Grab feel
 const GRAB_STRENGTH := 15.0 # how hard the held point is pulled toward the crosshair
 const GRAB_MAX_SPEED := 32.0
+const GRAB_ROTATION_SPEED := 12.0
 const GRAB_TIMEOUT := 0.5 # drop it if the holder stops sending updates (e.g. disconnected)
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
@@ -122,11 +123,11 @@ func _remove(prop: Node) -> void:
 # Grabbing (the player's script calls these)
 # ---------------------------------------------------------------------------
 
-func update_grab(prop_name: String, part: int, local_point: Vector3, target: Vector3) -> void:
+func update_grab(prop_name: String, part: int, local_point: Vector3, target: Vector3, rotation := Quaternion(0, 0, 0, 0)) -> void:
 	if multiplayer.is_server():
-		_set_grab(1, prop_name, part, local_point, target)
+		_set_grab(1, prop_name, part, local_point, target, rotation)
 	else:
-		_grab_update.rpc_id(1, prop_name, part, local_point, target)
+		_grab_update.rpc_id(1, prop_name, part, local_point, target, rotation)
 
 
 func end_grab() -> void:
@@ -137,9 +138,9 @@ func end_grab() -> void:
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _grab_update(prop_name: String, part: int, local_point: Vector3, target: Vector3) -> void:
+func _grab_update(prop_name: String, part: int, local_point: Vector3, target: Vector3, rotation: Quaternion) -> void:
 	if multiplayer.is_server():
-		_set_grab(multiplayer.get_remote_sender_id(), prop_name, part, local_point, target)
+		_set_grab(multiplayer.get_remote_sender_id(), prop_name, part, local_point, target, rotation)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -148,8 +149,10 @@ func _grab_end() -> void:
 		_grabs.erase(multiplayer.get_remote_sender_id())
 
 
-func _set_grab(peer_id: int, prop_name: String, part: int, local_point: Vector3, target: Vector3) -> void:
-	_grabs[peer_id] = {"prop": prop_name, "part": part, "local_point": local_point, "target": target, "age": 0.0}
+func _set_grab(peer_id: int, prop_name: String, part: int, local_point: Vector3, target: Vector3, rotation: Quaternion) -> void:
+	if not local_point.is_finite() or not target.is_finite() or not rotation.is_finite():
+		return
+	_grabs[peer_id] = {"prop": prop_name, "part": part, "local_point": local_point, "target": target, "rotation": rotation, "age": 0.0}
 
 
 # Host only: pull every held object toward where its holder is aiming.
@@ -178,7 +181,15 @@ func _apply_grabs(delta: float) -> void:
 		var point_velocity := body.linear_velocity + body.angular_velocity.cross(offset)
 		# Push at the exact held point, so things swing naturally (ragdoll limbs dangle).
 		body.apply_impulse((wanted_velocity - point_velocity) * body.mass * 0.25, offset)
-		body.angular_velocity *= 0.9 # calm down spinning
+		var rotation: Quaternion = grab["rotation"]
+		if rotation.is_normalized():
+			var error := (rotation * body.global_basis.get_rotation_quaternion().inverse()).normalized()
+			if error.w < 0.0:
+				error = -error
+			var angle := error.get_angle()
+			body.angular_velocity = error.get_axis() * minf(angle * GRAB_ROTATION_SPEED, GRAB_ROTATION_SPEED) if angle > 0.001 else Vector3.ZERO
+		else:
+			body.angular_velocity *= 0.9 # calm down spinning
 
 
 # ---------------------------------------------------------------------------
