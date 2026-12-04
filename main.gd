@@ -62,10 +62,9 @@ var ip_input: LineEdit
 var code_input: LineEdit
 var join_code_button: Button
 var status_label: Label
-var hud: Control
-var hud_title: Label
-var hud_details: Label
-var hud_count: Label
+var notification: PanelContainer
+var notification_label: Label
+var notification_tween: Tween
 var fps_label: Label
 var pause_menu # the Esc menu (see pause_menu.gd)
 
@@ -148,13 +147,17 @@ func _host() -> void:
 	var code: String = await online.open_room(peer, PORT, public_address)
 	if multiplayer.multiplayer_peer != peer:
 		return # left the game while that was happening
+	var title := "Room code unavailable"
+	var details := "Same Wi-Fi IP: %s" % _local_ip()
 	if code.is_empty():
-		hud_details.text = "Room codes unavailable (%s).\nJoin on the same Wi-Fi by IP: %s" % [online.last_error, _local_ip()]
+		details += "\n%s" % online.last_error
 	else:
-		hud_title.text = "Room code   %s" % code
-		hud_details.text = "Share the code, or join on the same Wi-Fi by IP: %s" % _local_ip()
+		title = "Room code: %s" % code
 	if public_address.is_empty():
-		hud_details.text += "\nPublic address unavailable. Try joining on the same Wi-Fi."
+		details += "\nPublic address unavailable. Try joining on the same Wi-Fi."
+	pause_menu.match_connection.text = "%s\n%s" % [title, details]
+	_notify(title, "Esc → Match Info")
+
 
 
 func _join_with_code() -> void:
@@ -194,7 +197,7 @@ func _leave_game(message: String) -> void:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	hud.visible = false
+	_clear_notification()
 	menu.visible = true
 	lobby_content.show()
 	_set_buttons_disabled(false)
@@ -210,6 +213,8 @@ func _leave_game(message: String) -> void:
 # (on the joining player it also runs once for the host, ID 1).
 func _on_peer_connected(id: int) -> void:
 	_spawn_player(id)
+	if pause_menu.in_game:
+		_notify("A player joined")
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -217,7 +222,9 @@ func _on_peer_disconnected(id: int) -> void:
 	if player:
 		players_root.remove_child(player)
 		player.queue_free()
-	_update_hud()
+	_update_player_count()
+	if pause_menu.in_game:
+		_notify("A player left")
 
 
 # Joining player only: we made it in.
@@ -258,7 +265,7 @@ func _spawn_player(id: int) -> void:
 	player.settings = settings
 	player.position = Vector3(-3.0 if id == 1 else 3.0, SPAWN_HEIGHT, 0.0) # on top of the white box
 	players_root.add_child(player)
-	_update_hud()
+	_update_player_count()
 
 
 func _remove_all_players() -> void:
@@ -364,7 +371,7 @@ func _build_ui() -> void:
 	lobby_content.add_child(layout)
 	_build_lobby_identity(layout)
 	_build_lobby_actions(layout)
-	_build_hud(layer)
+	_build_notification(layer)
 
 	fps_label = Label.new()
 	fps_label.theme = InterfaceTheme
@@ -511,53 +518,39 @@ func _build_lobby_actions(layout: HBoxContainer) -> void:
 	bottom_row.add_child(quit_button)
 
 
-func _build_hud(layer: CanvasLayer) -> void:
-	hud = Control.new()
-	hud.theme = InterfaceTheme
-	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	hud.hide()
-	layer.add_child(hud)
+func _build_notification(layer: CanvasLayer) -> void:
+	notification = PanelContainer.new()
+	notification.theme = InterfaceTheme
+	notification.theme_type_variation = &"OverlayPanel"
+	notification.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notification.custom_minimum_size.x = 280
+	notification.hide()
+	layer.add_child(notification)
 
-	var card := PanelContainer.new()
-	card.theme_type_variation = &"OverlayPanel"
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.position = Vector2(24, 24)
-	card.custom_minimum_size.x = 410
-	hud.add_child(card)
+	notification_label = Label.new()
+	notification_label.theme_type_variation = &"AccentLabel"
+	notification.add_child(notification_label)
 
-	var status := VBoxContainer.new()
-	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(status)
 
-	hud_title = Label.new()
-	hud_title.theme_type_variation = &"AccentLabel"
-	hud_title.add_theme_font_size_override("font_size", 22)
-	status.add_child(hud_title)
+func _notify(title: String, detail := "") -> void:
+	_clear_notification()
+	notification_label.text = title if detail.is_empty() else "%s\n%s" % [title, detail]
+	notification.reset_size()
+	var offscreen := Vector2(-notification.get_combined_minimum_size().x - 12, 24)
+	notification.position = offscreen
+	notification.show()
 
-	hud_details = Label.new()
-	hud_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status.add_child(hud_details)
+	notification_tween = create_tween().set_trans(Tween.TRANS_CUBIC)
+	notification_tween.tween_property(notification, "position:x", 24.0, 0.24).set_ease(Tween.EASE_OUT)
+	notification_tween.tween_interval(4.0)
+	notification_tween.tween_property(notification, "position:x", offscreen.x, 0.2).set_ease(Tween.EASE_IN)
+	notification_tween.tween_callback(notification.hide)
 
-	hud_count = Label.new()
-	hud_count.theme_type_variation = &"MutedLabel"
-	status.add_child(hud_count)
 
-	var help_position := CenterContainer.new()
-	help_position.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	help_position.offset_top = -70
-	help_position.offset_bottom = -16
-	help_position.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(help_position)
-
-	var help_card := PanelContainer.new()
-	help_card.theme_type_variation = &"OverlayPanel"
-	help_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	help_position.add_child(help_card)
-
-	var help := Label.new()
-	help.text = "WASD  Move     •     Space  Jump     •     Click  Look     •     F5  Camera     •     Esc  Menu"
-	help_card.add_child(help)
+func _clear_notification() -> void:
+	if notification_tween:
+		notification_tween.kill()
+	notification.hide()
 
 
 func _on_main_menu_settings_pressed() -> void:
@@ -571,20 +564,18 @@ func _show_lobby_actions() -> void:
 
 
 func _enter_game(title: String, details := "") -> void:
-	hud_title.text = title
-	hud_details.text = details
-	hud_details.visible = not details.is_empty()
+	pause_menu.match_connection.text = title if details.is_empty() else "%s\n%s" % [title, details]
 	menu.hide()
-	hud.show()
 	pause_menu.close_all()
 	pause_menu.in_game = true
 	get_viewport().gui_release_focus()
 	_set_status("")
-	_update_hud()
+	_update_player_count()
+	_notify(title, "Esc → Match Info")
 
 
-func _update_hud() -> void:
-	hud_count.text = "%d / %d players" % [players_root.get_child_count(), MAX_CLIENTS + 1]
+func _update_player_count() -> void:
+	pause_menu.match_players.text = "%d / %d players" % [players_root.get_child_count(), MAX_CLIENTS + 1]
 
 
 func _set_status(text: String) -> void:
