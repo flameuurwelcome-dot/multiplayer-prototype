@@ -1,7 +1,5 @@
 extends CharacterBody3D
 
-signal vclip_changed(enabled: bool)
-
 var vclip := false
 var vclip_start := Vector3.ZERO
 
@@ -259,7 +257,6 @@ func _toggle_vclip() -> void:
 		vclip_start = global_position
 	elif global_position.y < -30.0 or test_move(global_transform, Vector3.ZERO, null, safe_margin, true):
 		global_position = vclip_start
-	vclip_changed.emit(vclip)
 
 
 # What's in the middle of the screen? Returns the ray hit (or {} if nothing).

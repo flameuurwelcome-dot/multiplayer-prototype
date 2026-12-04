@@ -18,7 +18,7 @@ const InterfaceTheme := preload("res://interface_theme.tres")
 var settings # shared settings object, handed to us by main.gd
 var in_game := false # main.gd sets this
 
-var _panel_root: Control
+var _panel_root: PanelContainer
 var _mouse_was_captured := false
 var _opened_at_msec := 0
 var _open_tween: Tween
@@ -26,22 +26,15 @@ var _open_tween: Tween
 
 func _ready() -> void:
 	layer = 5 # above the HUD, below the pause menu
-	_panel_root = CenterContainer.new()
+	_panel_root = PanelContainer.new()
 	_panel_root.theme = InterfaceTheme
-	_panel_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_panel_root.use_top_left = true
-	_panel_root.offset_left = 36
-	_panel_root.offset_top = 106
-	_panel_root.mouse_filter = Control.MOUSE_FILTER_IGNORE # only the panel itself takes clicks
+	_panel_root.position = Vector2(36, 106)
 	add_child(_panel_root)
-
-	var panel := PanelContainer.new() # styled by interface_theme.tres
-	_panel_root.add_child(panel)
 
 	var box := VBoxContainer.new()
 	box.custom_minimum_size = Vector2(220, 0)
 	box.add_theme_constant_override("separation", 12)
-	panel.add_child(box)
+	_panel_root.add_child(box)
 
 	var title := Label.new()
 	title.text = "Spawn menu"
@@ -94,9 +87,9 @@ func open() -> void:
 	visible = true
 	if _open_tween:
 		_open_tween.kill()
-	_panel_root.offset_left = 20
+	_panel_root.position.x = 20
 	_open_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_open_tween.tween_property(_panel_root, "offset_left", 36.0, 0.16)
+	_open_tween.tween_property(_panel_root, "position:x", 36.0, 0.16)
 	settings.spawn_menu_open = true
 	_mouse_was_captured = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
