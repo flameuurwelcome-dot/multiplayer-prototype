@@ -104,12 +104,6 @@ static func _debris_mesh() -> SphereMesh:
 	return _cinder_mesh
 
 
-static func fuse(parent: Node3D, tip: Vector3) -> void:
-	var emitter := _emit(parent, 16, 0.38, 56.0, Vector2(0.25, 1.25), Vector3.DOWN * 0.9,
-			Vector2(0.014, 0.052), [Color("#fff2aa"), Color("#ff8b2d"), Color("#ff3d1600")], 0.25, 0.015, false)
-	emitter.position = tip
-
-
 static func burst(parent: Node, where: Vector3, count: int, colors: Array[Color], dust := false) -> void:
 	var camera := parent.get_viewport().get_camera_3d()
 	if camera and camera.global_position.distance_squared_to(where) > 70.0 * 70.0:
@@ -137,16 +131,15 @@ static func _effect_at(parent: Node, where: Vector3) -> Node3D:
 
 
 static func _emit(parent: Node3D, count: int, duration: float, spread: float, speed: Vector2,
-		gravity: Vector3, sizes: Vector2, colors: Array[Color], damping: float, radius: float,
-		one_shot := true) -> GPUParticles3D:
+		gravity: Vector3, sizes: Vector2, colors: Array[Color], damping: float, radius: float) -> GPUParticles3D:
 	var particles := GPUParticles3D.new()
 	particles.emitting = false
 	particles.amount = count
 	particles.lifetime = duration
-	particles.one_shot = one_shot
-	particles.explosiveness = 0.93 if one_shot else 0.0
-	particles.fixed_fps = 60 if one_shot else 30
-	particles.visibility_aabb = AABB(Vector3.ONE * -14.0, Vector3.ONE * 28.0) if one_shot else AABB(Vector3.ONE * -1.5, Vector3.ONE * 3.0)
+	particles.one_shot = true
+	particles.explosiveness = 0.93
+	particles.fixed_fps = 60
+	particles.visibility_aabb = AABB(Vector3.ONE * -14.0, Vector3.ONE * 28.0)
 	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	particles.draw_order = GPUParticles3D.DRAW_ORDER_VIEW_DEPTH
 	particles.draw_pass_1 = _billboard_quad()

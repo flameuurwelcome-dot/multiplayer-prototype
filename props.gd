@@ -1281,7 +1281,6 @@ func _build_bomb(prop: Node3D, where: Transform3D, simulate: bool) -> RigidBody3
 	glow.albedo_color = Color(1.0, 0.55, 0.15)
 	spark.material_override = glow
 	bomb.add_child(spark)
-	PropEffects.fuse(bomb, spark.position)
 	if simulate:
 		bomb.contact_monitor = true # it only goes off when it hits something
 		bomb.max_contacts_reported = 4
