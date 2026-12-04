@@ -14,7 +14,7 @@ const Items := preload("res://items.gd")
 ## (20 times a second). When a guest spawns or grabs something, their game asks
 ## the host to do it. That way both screens always agree.
 
-const KINDS := ["ragdoll", "crate", "ball"]
+const KINDS := ["ragdoll", "crate", "ball", "resize_cube"]
 const MAX_PROPS := 40
 const SYNC_INTERVAL := 1.0 / 20.0
 const FOLLOW_SMOOTHING := 22.0 # how quickly copies glide to the host's positions
@@ -210,6 +210,49 @@ func request_spawn(kind: String, where: Transform3D) -> void:
 		_spawn_as_host(kind, where, 1)
 	else:
 		_ask_host_to_spawn.rpc_id(1, kind, where)
+
+
+func request_resize(prop_name: String, axis: int, side: int, size: float) -> void:
+	if multiplayer.is_server():
+		_resize_as_host(1, prop_name, axis, side, size)
+	else:
+		_ask_host_to_resize.rpc_id(1, prop_name, axis, side, size)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ask_host_to_resize(prop_name: String, axis: int, side: int, size: float) -> void:
+	if multiplayer.is_server():
+		_resize_as_host(multiplayer.get_remote_sender_id(), prop_name, axis, side, size)
+
+
+func _resize_as_host(peer_id: int, prop_name: String, axis: int, side: int, size: float) -> void:
+	if axis < 0 or axis > 2 or absi(side) != 1 or not is_finite(size) or kind_of(prop_name) != "resize_cube":
+		return
+	var body := get_prop_body(prop_name, 0)
+	var player := get_parent().get_node_or_null("Players/%d" % peer_id) as Node3D
+	if not player or not body or player.global_position.distance_squared_to(body.global_position) > 26.0 * 26.0:
+		return
+	var dimensions := _cube_size(body)
+	var next_size := clampf(size, 0.25, 8.0)
+	if is_equal_approx(dimensions[axis], next_size):
+		return
+	var offset := body.global_basis[axis] * side * (next_size - dimensions[axis]) * 0.5
+	dimensions[axis] = next_size
+	var transform_before := body.global_transform
+	transform_before.origin += offset
+	_set_cube_size(body, dimensions)
+	body.global_transform = transform_before
+	PhysicsServer3D.body_set_state(body.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, transform_before)
+	body.reset_physics_interpolation()
+
+
+func _cube_size(body: RigidBody3D) -> Vector3:
+	return ((body.get_child(0) as CollisionShape3D).shape as BoxShape3D).size
+
+
+func _set_cube_size(body: RigidBody3D, dimensions: Vector3) -> void:
+	((body.get_child(0) as CollisionShape3D).shape as BoxShape3D).size = dimensions
+	((body.get_child(1) as MeshInstance3D).mesh as BoxMesh).size = dimensions
 
 
 func request_undo() -> void:
@@ -531,24 +574,39 @@ func _apply_grabs(delta: float) -> void:
 		body.sleeping = false
 		# Hold up the weight of the whole thing (a ragdoll's other parts hang off this one),
 		# so it stays at the crosshair instead of sagging.
-		var total_mass := 0.0
-		for b in bodies:
-			total_mass += b.mass
-		body.apply_central_impulse(Vector3.UP * total_mass * _gravity * delta)
+		var ragdoll: bool = prop.get_meta("kind") == "ragdoll"
+		var lift_per_kg := Vector3.UP * _gravity * delta
+		if ragdoll:
+			# Support the limbs directly so the head joint isn't carrying the whole weight.
+			var remaining_mass := 0.0
+			for limb: RigidBody3D in bodies:
+				limb.apply_central_impulse(lift_per_kg * limb.mass * 0.75)
+				remaining_mass += limb.mass * 0.25
+			body.apply_central_impulse(lift_per_kg * remaining_mass)
+		else:
+			var total_mass := 0.0
+			for part_body: RigidBody3D in bodies:
+				total_mass += part_body.mass
+			body.apply_central_impulse(lift_per_kg * total_mass)
 		var offset: Vector3 = body.global_transform.basis * grab["local_point"]
 		var held_point := body.global_position + offset
-		var wanted_velocity: Vector3 = (grab["target"] - held_point) * GRAB_STRENGTH
-		wanted_velocity = wanted_velocity.limit_length(GRAB_MAX_SPEED)
+		var strength := 10.0 if ragdoll else GRAB_STRENGTH
+		var wanted_velocity: Vector3 = (grab["target"] - held_point) * strength
+		wanted_velocity = wanted_velocity.limit_length(18.0 if ragdoll else GRAB_MAX_SPEED)
 		var point_velocity := body.linear_velocity + body.angular_velocity.cross(offset)
 		# Push at the exact held point, so things swing naturally (ragdoll limbs dangle).
-		body.apply_impulse((wanted_velocity - point_velocity) * body.mass * 0.25, offset)
+		var velocity_error := wanted_velocity - point_velocity
+		if ragdoll:
+			velocity_error = velocity_error.limit_length(9.0)
+		body.apply_impulse(velocity_error * body.mass * 0.25, offset)
 		var rotation: Quaternion = grab["rotation"]
 		if rotation.is_normalized():
 			var error := (rotation * body.global_basis.get_rotation_quaternion().inverse()).normalized()
 			if error.w < 0.0:
 				error = -error
 			var angle := error.get_angle()
-			body.angular_velocity = error.get_axis() * minf(angle * GRAB_ROTATION_SPEED, GRAB_ROTATION_SPEED) if angle > 0.001 else Vector3.ZERO
+			var angular_target := error.get_axis() * minf(angle * GRAB_ROTATION_SPEED, GRAB_ROTATION_SPEED) if angle > 0.001 else Vector3.ZERO
+			body.angular_velocity = body.angular_velocity.lerp(angular_target, 1.0 - exp(-9.0 * delta)) if ragdoll else angular_target
 		else:
 			body.angular_velocity *= 0.9 # calm down spinning
 
@@ -584,6 +642,8 @@ func _capture_prop_pose(prop: Node) -> Array:
 	for body: RigidBody3D in _bodies_of(prop):
 		pose.append(body.global_position)
 		pose.append(body.global_basis.get_rotation_quaternion())
+	if prop.get_meta("kind", "") == "resize_cube":
+		pose.append(_cube_size(_bodies_of(prop)[0]))
 	return pose
 
 
@@ -604,10 +664,13 @@ func _receive_positions(states: Array) -> void:
 
 func _update_prop_pose(prop: Node, pose: Array) -> void:
 	var bodies := _bodies_of(prop)
+	var resized: bool = prop.get_meta("kind", "") == "resize_cube" and pose.size() == 3 and _cube_size(bodies[0]) != pose[2]
+	if resized:
+		_set_cube_size(bodies[0], pose[2])
 	for i in mini(bodies.size(), pose.size() >> 1):
 		var body: RigidBody3D = bodies[i]
 		var goal := [pose[i * 2], pose[i * 2 + 1]]
-		if not _targets.has(body):
+		if resized or not _targets.has(body):
 			body.global_position = goal[0]
 			body.quaternion = goal[1]
 			body.reset_physics_interpolation()
@@ -638,6 +701,10 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 	add_child(prop)
 	var bodies := []
 	match kind:
+		"resize_cube":
+			var size := Vector3.ONE
+			bodies.append(_make_body(prop, "body", where * Transform3D(Basis(), Vector3.UP * 0.5),
+					_box_shape(size), _box_mesh(size), Color("#327e87"), 10.0, simulate))
 		"crate":
 			bodies.append(_make_body(prop, "body", where * Transform3D(Basis(), Vector3(0, 0.4, 0)),
 					_box_shape(Vector3(0.8, 0.8, 0.8)), _box_mesh(Vector3(0.8, 0.8, 0.8)),
@@ -662,6 +729,7 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 			if Items.pickup_kinds().has(kind):
 				bodies = Items.build_pickup(prop, kind, where, simulate, _make_body)
 	for i in bodies.size():
+		bodies[i].set_meta("prop_kind", kind)
 		bodies[i].set_meta("prop_name", prop_name)
 		bodies[i].set_meta("part", i)
 	prop.set_meta("bodies", bodies)
@@ -764,6 +832,13 @@ func _build_ragdoll(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
 	var bodies := []
 	for part_name in order:
 		bodies.append(parts[part_name])
+	# Keep world collisions, but let joints move without the dummy's parts fighting each other.
+	for i in bodies.size():
+		var limb: RigidBody3D = bodies[i]
+		limb.angular_damp = 1.15
+		for j in range(i):
+			limb.add_collision_exception_with(bodies[j])
+			bodies[j].add_collision_exception_with(limb)
 	return bodies
 
 

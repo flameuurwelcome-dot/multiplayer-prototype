@@ -14,6 +14,7 @@ var vclip_start := Vector3.ZERO
 const MannequinScene := preload("res://assets/mannequin.glb")
 const PlayerLook := preload("res://player_look.gd")
 const PlayerReach := preload("res://player_reach.gd")
+const PlayerGrip := preload("res://player_grip.gd")
 const GrabBeam := preload("res://grab_beam.gdshader")
 
 const RUN_SPEED := 5.5
@@ -39,9 +40,9 @@ const GRAB_SNAP := PI / 4.0
 
 # Animation names inside mannequin.glb (Godot drops the "_Loop" ending when importing).
 # Index numbers are what gets sent over the network.
-const ANIMATIONS := ["Idle", "Walk", "Jog_Fwd", "Sprint", "Jump", "Jump_Land", "Crouch_Idle", "Crouch_Fwd", "Fly"]
+const ANIMATIONS := ["Idle", "Walk", "Jog_Fwd", "Sprint", "Jump", "Jump_Land", "Crouch_Idle", "Crouch_Fwd", "Fly", "Jump_Start"]
 const LOOPING_ANIMATIONS := ["Idle", "Walk", "Jog_Fwd", "Sprint", "Jump", "Crouch_Idle", "Crouch_Fwd", "Fly"]
-enum Anim { IDLE, WALK, RUN, SPRINT, AIR, LAND, CROUCH_IDLE, CROUCH_MOVE, FLY }
+enum Anim { IDLE, WALK, RUN, SPRINT, AIR, LAND, CROUCH_IDLE, CROUCH_MOVE, FLY, TAKEOFF }
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var settings # shared settings object, set by main.gd before the player is added
@@ -54,6 +55,7 @@ var anim_player: AnimationPlayer
 var current_anim := -1
 var look_modifier: SkeletonModifier3D
 var reach: PlayerReach
+var grab_pose: PlayerGrip
 var view_arms: Skeleton3D
 var remote_holding := false
 var walking_backwards := false
@@ -66,6 +68,8 @@ var camera: Camera3D
 var first_person := false
 var was_on_floor := true
 var land_timer := 0.0
+var takeoff_timer := 0.0
+var target_jump_tuck := 0.0
 var capsule_node: CollisionShape3D
 var standing_capsule: CapsuleShape3D
 var crouching_capsule: CapsuleShape3D
@@ -74,6 +78,8 @@ var crouched := false
 # Grabbing and beam rendering
 const GrabOutline := preload("res://grab_outline.gd")
 const Inventory := preload("res://inventory.gd")
+const ResizeTool := preload("res://resize_tool.gd")
+var resizer: ResizeTool
 const GRAB_BEAM_EDGE := Vector3(1.0, 0.48, 0.14) # same as grab_beam.gdshader's defaults
 const GRAB_BEAM_CORE := Vector3(1.0, 0.88, 0.62)
 const LAUNCH_BEAM := [Vector3(0.15, 0.55, 1.0), Vector3(0.70, 0.90, 1.0)] # edge, core
@@ -113,8 +119,8 @@ func _ready() -> void:
 	spawn_position = position
 	target_position = position
 	_build_grab_line()
-	if reach:
-		reach.modification_processed.connect(_on_reach_pose)
+	if grab_pose:
+		grab_pose.modification_processed.connect(_on_reach_pose)
 	if is_multiplayer_authority():
 		_build_camera()
 		if reach:
@@ -127,6 +133,8 @@ func _ready() -> void:
 		inventory.settings = settings
 		inventory.tool_changed.connect(_on_tool_changed)
 		add_child(inventory)
+		resizer = ResizeTool.new()
+		add_child(resizer)
 		_set_first_person(settings.camera_first_person)
 	_play_animation(Anim.IDLE)
 
@@ -149,6 +157,9 @@ func _process(delta: float) -> void:
 	if reach:
 		var aim := Basis.from_euler(Vector3(look.y, look.x, 0.0))
 		reach.update_pose(aim, grabbing if is_multiplayer_authority() else remote_holding, delta)
+		grab_pose.aim = aim
+		grab_pose.target = grab_body.to_global(grab_local_point) if is_instance_valid(grab_body) else Vector3.INF
+		grab_pose.influence = reach.influence
 	if view_arms:
 		view_arms.visible = grabbing and first_person
 
@@ -158,6 +169,7 @@ func _process(delta: float) -> void:
 		look_modifier.facing = body_basis
 		look_modifier.yaw = angle_difference(body_basis.get_euler().y, look.x)
 		look_modifier.pitch = look.y
+		look_modifier.jump_tuck = lerpf(look_modifier.jump_tuck, target_jump_tuck, 1.0 - exp(-16.0 * delta))
 
 
 func _on_reach_pose() -> void:
@@ -168,7 +180,7 @@ func _on_reach_pose() -> void:
 	var grip := skeleton.global_transform * (hand_pose * Vector3(0.0, 0.08, 0.0))
 	if first_person:
 		var tuck := smoothstep(0.35, 1.3, absf(cam_pitch.rotation.x))
-		var framing := Vector3(0.0, lerpf(0.38, -0.05, tuck), lerpf(-0.17, 0.10, tuck))
+		var framing := Vector3(0.0, lerpf(0.30, -0.05, tuck), lerpf(-0.17, 0.10, tuck))
 		view_arms.transform = camera.global_transform.affine_inverse() * skeleton.global_transform
 		view_arms.position += framing
 		for bone in skeleton.get_bone_count():
@@ -194,12 +206,20 @@ func _physics_process(delta: float) -> void:
 		else:
 			_move_from_keyboard(delta)
 		var anim := _choose_animation(delta)
+		target_jump_tuck = 0.0
+		if anim == Anim.TAKEOFF or anim == Anim.AIR:
+			target_jump_tuck = 0.35 + 0.65 * (1.0 - smoothstep(0.15, 4.6, absf(velocity.y)))
 		var playback := _locomotion_playback(anim)
 		_play_animation(anim, playback)
 		_update_grab()
+		if inventory.current_tool() == "resizer" and driving_car.is_empty() and not settings.menu_open and not settings.spawn_menu_open:
+			resizer.aim(_aim_ray(ResizeTool.RANGE))
+			resizer.send_size(props)
+		else:
+			resizer.clear()
 		var look := Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
 		var held_prop := grab_prop if grabbing else ""
-		_receive_state.rpc(position, body_pivot.rotation.y, anim, playback, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision)
+		_receive_state.rpc(position, body_pivot.rotation.y, anim, playback, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, target_jump_tuck)
 	else:
 		var t := clampf(delta * REMOTE_SMOOTHING, 0.0, 1.0)
 		position = position.lerp(target_position, t)
@@ -208,10 +228,11 @@ func _physics_process(delta: float) -> void:
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _receive_state(new_position: Vector3, new_yaw: float, anim: int, playback: float, look: Vector2,
-		new_crouched: bool, held_prop: String, held_part: int, held_point: Vector3, revision: int) -> void:
+		new_crouched: bool, held_prop: String, held_part: int, held_point: Vector3, revision: int, jump_tuck: float) -> void:
 	target_position = new_position
 	target_yaw = new_yaw
 	target_look = look
+	target_jump_tuck = clampf(jump_tuck, 0.0, 1.0) if is_finite(jump_tuck) else 0.0
 	if spawn_revision != revision:
 		spawn_revision = revision
 		position = new_position
@@ -241,6 +262,7 @@ func respawn() -> void:
 	vclip = false
 	velocity = Vector3.ZERO
 	land_timer = 0.0
+	takeoff_timer = 0.0
 	position = spawn_position
 	spawn_revision += 1
 	reset_physics_interpolation()
@@ -309,6 +331,7 @@ func _move_from_keyboard(delta: float) -> void:
 
 	if jump and is_on_floor():
 		velocity.y = JUMP_VELOCITY
+		takeoff_timer = 0.18
 
 	move_and_slide()
 
@@ -355,17 +378,20 @@ func _choose_animation(delta: float) -> int:
 		return Anim.FLY
 	var on_floor := is_on_floor()
 	if on_floor and not was_on_floor:
-		land_timer = 0.35 # just landed: show the landing pose briefly
+		land_timer = 0.19
 	was_on_floor = on_floor
 	land_timer = maxf(land_timer - delta, 0.0)
+	takeoff_timer = maxf(takeoff_timer - delta, 0.0)
 
 	var speed := _ground_speed()
 	if not on_floor:
-		return Anim.AIR
+		return Anim.TAKEOFF if takeoff_timer > 0.0 else Anim.AIR
+	if land_timer > 0.0 and not crouched:
+		return Anim.LAND
 	if crouched:
 		return Anim.CROUCH_MOVE if speed >= 0.2 else Anim.CROUCH_IDLE
 	if speed < 0.2:
-		return Anim.LAND if land_timer > 0.0 else Anim.IDLE
+		return Anim.IDLE
 	if speed < 3.5:
 		return Anim.WALK
 	if speed < 7.0 or walking_backwards:
@@ -381,6 +407,8 @@ func _ground_speed() -> float:
 func _locomotion_playback(anim: int) -> float:
 	var pace: float
 	match anim:
+		Anim.TAKEOFF, Anim.LAND:
+			return 2.8
 		Anim.FLY:
 			return 0.5
 		Anim.WALK, Anim.CROUCH_MOVE:
@@ -399,7 +427,8 @@ func _play_animation(anim: int, playback := 1.0) -> void:
 		return
 	if anim != current_anim:
 		current_anim = anim
-		anim_player.play(ANIMATIONS[anim], 0.18, 1.0, playback < 0.0)
+		var blend_time := 0.075 if anim in [Anim.TAKEOFF, Anim.AIR, Anim.LAND] else 0.16
+		anim_player.play(ANIMATIONS[anim], blend_time, 1.0, playback < 0.0)
 	anim_player.speed_scale = playback
 
 
@@ -464,6 +493,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	var motion := event as InputEventMouseMotion
 	if motion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if resizer.dragging:
+			resizer.drag(motion.relative)
+			return
 		if _wants_grab_rotation():
 			_begin_grab_rotation()
 			grab_rotation_input -= motion.relative * GRAB_ROTATE_SENSITIVITY
@@ -513,6 +545,13 @@ func _use_tool(pressed: bool) -> void:
 	if driving_car != "":
 		return # hands on the wheel
 	var tool_id: String = inventory.current_tool()
+	if tool_id == "resizer":
+		if pressed:
+			resizer.aim(_aim_ray(ResizeTool.RANGE))
+			resizer.begin(camera)
+		else:
+			resizer.finish(props)
+		return
 	if tool_id == "gravity":
 		# Gravity Gun: hold to drag things around (scroll = distance, R = rotate).
 		if pressed:
@@ -644,6 +683,8 @@ func _set_beam_colors(edge: Vector3, core: Vector3) -> void:
 
 func _on_tool_changed(_tool: String) -> void:
 	_release_grab()
+	if resizer:
+		resizer.clear()
 
 
 func _aim_at_prop(max_distance: float) -> Dictionary:
@@ -923,6 +964,8 @@ func _build_body() -> void:
 		skeleton.add_child(look_modifier)
 		reach = PlayerReach.new()
 		skeleton.add_child(reach)
+		grab_pose = PlayerGrip.new()
+		skeleton.add_child(grab_pose)
 
 	# Name tag floating above the head, always facing the camera
 	name_tag = Label3D.new()

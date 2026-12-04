@@ -10,11 +10,13 @@ signal clear_requested
 const ITEMS := [
 	["Ragdoll Dummy", "ragdoll"],
 	["Crate", "crate"],
+	["Resize Cube", "resize_cube"],
 	["Ball", "ball"],
 	["Car", "car"],
 	["Gravity Gun", "pickup_gravity"],
 	["Launcher", "pickup_launcher"],
 	["Remover", "pickup_remover"],
+	["Cube Resizer", "pickup_resizer"],
 ]
 
 const InterfaceTheme := preload("res://interface_theme.tres")
