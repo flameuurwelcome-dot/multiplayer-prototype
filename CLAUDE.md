@@ -203,7 +203,7 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 26 (industrial yard, sourced textures, rendering optimizations,
-  open-ended sandbox settings and more than two players per session).
-- Not yet published: the secret protogen look.
+- Published update: version 27 (the secret protogen look at the bottom of the Graphics
+  menu). Version 26 added the industrial yard, sourced textures, rendering optimizations,
+  open-ended sandbox settings and more than two players per session.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
