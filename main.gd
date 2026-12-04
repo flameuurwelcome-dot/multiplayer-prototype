@@ -377,13 +377,13 @@ func _on_respawn_requested() -> void:
 
 
 # Spawn menu: put the chosen thing where the local player is aiming.
-func _on_spawn_requested(kind: String) -> void:
+func _on_spawn_requested(kind: String, bomb_settings := Vector2.ZERO) -> void:
 	var me = players_root.get_node_or_null(str(multiplayer.get_unique_id()))
 	if me:
 		var where: Transform3D = me.get_spawn_transform()
 		if kind == "car":
 			where.basis = where.basis.rotated(Vector3.UP, PI) # facing away from you, ready to drive
-		props.request_spawn(kind, where)
+		props.request_spawn(kind, where, bomb_settings)
 
 
 func _open_obj_import(restore_mouse: int) -> void:

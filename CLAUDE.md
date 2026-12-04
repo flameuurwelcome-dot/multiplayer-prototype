@@ -198,6 +198,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 24 (sharper blast recording and no looping fuse particles).
-  The bomb audio is licensed CC BY-NC 4.0.
+- Published update: version 25 (custom bombs, player knockback, heavier blast audio,
+  blended ground movement, and foot placement on uneven ground).
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
