@@ -12,8 +12,9 @@ const TOOLS := {
 	"launcher": {"name": "Launcher", "slot": 2, "color": Color(0.2, 0.6, 1.0)},
 	"resizer": {"name": "Cube Resizer", "slot": 4, "color": Color(0.20, 0.90, 0.72)},
 	"remover": {"name": "Remover", "slot": 3, "color": Color(0.95, 0.25, 0.25)},
+	"welder": {"name": "Welder", "slot": 5, "color": Color(0.98, 0.8, 0.28)},
 }
-const DROPPABLE := ["gravity", "launcher", "remover", "resizer"] # Hands can't be dropped
+const DROPPABLE := ["gravity", "launcher", "remover", "resizer", "welder"] # Hands can't be dropped
 const PICKUP_PREFIX := "pickup_"
 
 

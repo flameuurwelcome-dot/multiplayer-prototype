@@ -43,11 +43,12 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `main.gd` | Main menu (one centered card; the Join box takes a room code or an IP), host/join, spawning players, notifications (top right), test modes |
 | `world.gd` | The map: grass terrain, trees, test grid area, mountain border, sky/sun |
 | `player.gd` | Movement, camera (F5 first/third person), animations, tools, VClip flight |
-| `inventory.gd` | Hotbar inventory (tools you own, keys 1-5 / scroll) and its HUD at the bottom center; local player only |
+| `inventory.gd` | Hotbar inventory (tools you own, keys 1-6 / scroll) and its HUD at the bottom center; local player only |
 | `items.gd` | Tool list (names, slots, colors) and the tool pickup props you press E on |
 | `car.gd` | The car: a VehicleBody3D on the host (sprung wheels, tire grip, rear-wheel drive), a frozen copy with animated wheels on guests; drive logic, self-righting |
-| `props.gd` | Spawned physics props (ragdoll, crate, ball, car, bomb, tool pickups; no limit on how many), syncing, grab/push/freeze/remove, car drivers, pickups, bomb blasts |
+| `props.gd` | Spawned physics props (ragdoll, crate, ball, car, bomb, tool pickups, OBJ imports; no limit on how many, but at most 8 imported models), syncing, grab/push/freeze/remove, welds, car drivers, pickups, bomb blasts |
 | `spawn_menu.gd` | Q spawn menu: slim panel on the left edge, sections fold up when you click their heading |
+| `obj_import_menu.gd`, `obj_model.gd` | Import menu, spinning preview, bounded OBJ geometry, and rigid-body mesh/collision building |
 | `grab_outline.gd`, `grab_outline.gdshader` | Outline drawn on props you can grab |
 | `pause_menu.gd` | Esc menu (room code and players at the top), Settings, Graphics, Controls, a small Credits link (picture: `assets/credits_picture.webp`). Centered panels using `interface_theme.tres` |
 | `graphics.gd` | Graphics presets (Low/Medium/High/Max) and options; the Graphics menu is built from its `OPTIONS` list and `apply()` hands the saved values (`settings.gd`) to the engine |
@@ -56,7 +57,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `interface_theme.tres` | Shared UI theme (FlimLick's). Use its type variations for new UI |
 | `assets/` | Mannequin model (Quaternius, CC0), Space Mono font (OFL), credits, the sky photo |
 | `donut.gd` | The very detailed donut prop (kind `donut`): mesh built once in code from a fixed seed |
-| `sfx.gd` | Quiet sound effects generated in code (impact, whoosh, zap, pop, boom). The host detects prop impacts and pushes/removes and plays them for everyone (`_play_sound` in `props.gd`) |
+| `sfx.gd` | Recorded positional sounds, plus the bomb's "boom" generated in code. The host plays prop impacts and tool effects for everyone. Sources are in `assets/audio/SOURCES.md`. |
 | `tools/make_update.py` | Builds `dist/update-N.zip` + `dist/version.json` |
 | `export_presets.cfg` | Windows and Linux export presets (output in `builds/`) |
 
@@ -153,14 +154,20 @@ has in memory, not what's on disk.
 ## Controls
 
 WASD move (Shift sprint, Ctrl crouch), Space jump, click to capture the mouse, Q spawn
-menu, V VClip flight (Space up, Ctrl down), F5 camera, Esc pause menu.
+menu, V VClip flight along your aim (Space up, Ctrl down, Shift doubles speed),
+F5 camera, Esc pause menu.
 Hotbar: you start with only Hands. E picks up a tool lying in the world (two of each lie in
-front of the spawn box; the Q menu spawns more), G drops the one in your hand. 1-4 or
+front of the spawn box; the Q menu spawns more), G drops the one in your hand. 1–6 or
 scroll switches. 1 Hands (click shoves), 2 Gravity Gun (hold click to drag, scroll for
 distance, hold R to rotate, R + Ctrl snaps 45 degrees, right click freezes it in place;
 grabbing again unfreezes), 3 Launcher (right click picks a prop up and holds it in front of
 you, click fires it; click without holding punts what you aim at), 4 Remover (click
-deletes a prop).
+deletes a prop), 5 Cube Resizer, 6 Welder (click two props to link them; right click to
+clear a selection or unlink the aimed prop).
+The Q menu opens Import OBJ. Choose a file, adjust dimensions and physics, then spawn
+it for everyone. Drag to spin the preview and scroll to zoom. The lobby background also
+orbits when dragged. OBJ imports share up to 2 MiB of geometry per model and remain
+in the current session.
 Car: E to get in or out. W/S throttle and reverse (S brakes first when rolling forward),
 A/D steer (less at speed), Space brake. A car with nobody in it keeps its handbrake on. A
 car stuck on its roof flips back onto its wheels after 2.5 s.
@@ -182,16 +189,16 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 - Movement reads physical keys. Q, V and F5 accept keycodes too. Tool number keys are physical.
 - Ground collision must be the trimesh (`create_trimesh_shape`). A HeightMapShape3D was
   tried and ragdoll shins got stuck inside it, which broke grabbing ragdolls.
-- The player can't climb steps taller than about 0.12 m (no step-up logic), so the test
-  area's stairs use 0.12 m steps.
+- On-foot movement uses ground acceleration and friction, directional air acceleration,
+  and a 0.28 m step height for static geometry.
 - Fullscreen is a borderless window the size of the screen (`settings.apply_display`), not
   Godot's fullscreen modes. On the owner's PC both Godot fullscreen modes (even in an empty
   project) dropped to ~250 FPS with a 50 ms freeze every second while the window had focus.
 
 ## Status (keep this short and current)
 
-- Published update: version 15 (graphics menu with presets, slim left spawn menu,
-  pop-ups top right, credits screen). Version 14 centered and simplified the menus.
+- Published update: version 19 (continuous walk/jog/sprint transitions, a dedicated
+  walk pace, and aim-directed VClip). Version 18 switched the footstep recording.
 - Not yet published: bomb, no prop limit, VehicleBody3D car, picture-only credits,
   smooth fullscreen.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

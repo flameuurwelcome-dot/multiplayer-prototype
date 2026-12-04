@@ -14,7 +14,7 @@ signal tool_changed(tool_id: String)
 const InterfaceTheme := preload("res://interface_theme.tres")
 const Items := preload("res://items.gd")
 
-const SLOT_COUNT := 5
+const SLOT_COUNT := 6
 const SHOW_TIME := 1.6 # seconds the slot row stays up after switching
 
 var settings # shared settings object, set by player.gd
