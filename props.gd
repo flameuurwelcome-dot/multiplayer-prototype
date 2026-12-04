@@ -1,5 +1,7 @@
 extends Node3D
 
+signal prop_frozen(prop_name: String, holder: int)
+
 ## Physics objects you can spawn (Q menu) and grab (left mouse): crates, balls
 ## and a ragdoll dummy.
 ##
@@ -17,16 +19,20 @@ const FOLLOW_SMOOTHING := 22.0 # how quickly copies glide to the host's position
 const GRAB_STRENGTH := 15.0 # how hard the held point is pulled toward the crosshair
 const GRAB_MAX_SPEED := 32.0
 const GRAB_ROTATION_SPEED := 12.0
-const GRAB_TIMEOUT := 0.5 # drop it if the holder stops sending updates (e.g. disconnected)
+const GRAB_TIMEOUT := 0.5 # stop pulling while updates are missing
 const MAX_PUSH_SPEED := 40.0 # fastest the Launcher can throw something (m/s)
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
 var _next_id := 1
 var _sync_timer := 0.0
-var _grabs := {} # peer id -> {"prop", "part", "local_point", "target", "age"}
-var _ignore_grabs := {} # peer id -> [prop name, until msec] (see _freeze_for)
+var _grabs := {} # authoritative grabs, by peer ID
+var _grab_serial := 0
 var _targets := {} # (guests only) body -> [position, rotation] received from the host
+
+
+func _ready() -> void:
+	multiplayer.peer_disconnected.connect(func(peer_id: int) -> void: _grabs.erase(peer_id))
 
 
 # ---------------------------------------------------------------------------
@@ -69,14 +75,6 @@ func request_push(prop_name: String, velocity_change: Vector3) -> void:
 		_ask_host_to_push.rpc_id(1, prop_name, velocity_change)
 
 
-# Grabber right click: pin a prop in place (grabbing it again lets it go).
-func request_freeze(prop_name: String) -> void:
-	if multiplayer.is_server():
-		_freeze_for(1, prop_name)
-	else:
-		_ask_host_to_freeze.rpc_id(1, prop_name)
-
-
 @rpc("any_peer", "call_remote", "reliable")
 func _ask_host_to_remove(prop_name: String) -> void:
 	if multiplayer.is_server():
@@ -87,20 +85,6 @@ func _ask_host_to_remove(prop_name: String) -> void:
 func _ask_host_to_push(prop_name: String, velocity_change: Vector3) -> void:
 	if multiplayer.is_server():
 		_push_as_host(prop_name, velocity_change)
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _ask_host_to_freeze(prop_name: String) -> void:
-	if multiplayer.is_server():
-		_freeze_for(multiplayer.get_remote_sender_id(), prop_name)
-
-
-# Grab updates travel separately from the freeze request, so a few of them can arrive
-# just after it. Ignore those for a moment, or they would grab the prop and unfreeze it.
-func _freeze_for(peer_id: int, prop_name: String) -> void:
-	_set_frozen_as_host(prop_name, true)
-	_grabs.erase(peer_id)
-	_ignore_grabs[peer_id] = [prop_name, Time.get_ticks_msec() + 400]
 
 
 func _remove_as_host(prop_name: String) -> void:
@@ -127,11 +111,14 @@ func _set_frozen_as_host(prop_name: String, frozen: bool) -> void:
 	if prop == null or prop.get_meta("frozen", false) == frozen:
 		return
 	prop.set_meta("frozen", frozen)
-	for body in _bodies_of(prop):
+	for body: RigidBody3D in _bodies_of(prop):
+		var pose := body.global_transform
 		body.freeze = frozen
 		if frozen:
 			body.linear_velocity = Vector3.ZERO
 			body.angular_velocity = Vector3.ZERO
+			PhysicsServer3D.body_set_state(body.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, pose)
+			body.reset_physics_interpolation()
 	if frozen:
 		for peer_id in _grabs.keys():
 			if _grabs[peer_id]["prop"] == prop_name:
@@ -212,41 +199,83 @@ func _remove(prop: Node) -> void:
 # Grabbing (the player's script calls these)
 # ---------------------------------------------------------------------------
 
-func update_grab(prop_name: String, part: int, local_point: Vector3, target: Vector3, rotation := Quaternion(0, 0, 0, 0)) -> void:
+func begin_grab(prop_name: String, part: int, local_point: Vector3, target: Vector3) -> void:
+	_grab_serial += 1
 	if multiplayer.is_server():
-		_set_grab(1, prop_name, part, local_point, target, rotation)
+		_begin_grab(1, _grab_serial, prop_name, part, local_point, target)
 	else:
-		_grab_update.rpc_id(1, prop_name, part, local_point, target, rotation)
+		_grab_begin.rpc_id(1, _grab_serial, prop_name, part, local_point, target)
 
 
-func end_grab() -> void:
+func update_grab(target: Vector3, rotation := Quaternion(0, 0, 0, 0)) -> void:
 	if multiplayer.is_server():
-		_grabs.erase(1)
+		_set_grab_target(1, _grab_serial, target, rotation)
 	else:
-		_grab_end.rpc_id(1)
+		_grab_update.rpc_id(1, _grab_serial, target, rotation)
 
 
-@rpc("any_peer", "call_remote", "unreliable_ordered")
-func _grab_update(prop_name: String, part: int, local_point: Vector3, target: Vector3, rotation: Quaternion) -> void:
+func end_grab(freeze_prop := false) -> void:
 	if multiplayer.is_server():
-		_set_grab(multiplayer.get_remote_sender_id(), prop_name, part, local_point, target, rotation)
+		_end_grab(1, _grab_serial, freeze_prop)
+	else:
+		_grab_end.rpc_id(1, _grab_serial, freeze_prop)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _grab_end() -> void:
+func _grab_begin(serial: int, prop_name: String, part: int, local_point: Vector3, target: Vector3) -> void:
 	if multiplayer.is_server():
-		_grabs.erase(multiplayer.get_remote_sender_id())
+		_begin_grab(multiplayer.get_remote_sender_id(), serial, prop_name, part, local_point, target)
 
 
-func _set_grab(peer_id: int, prop_name: String, part: int, local_point: Vector3, target: Vector3, rotation: Quaternion) -> void:
-	if not local_point.is_finite() or not target.is_finite() or not rotation.is_finite():
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _grab_update(serial: int, target: Vector3, rotation: Quaternion) -> void:
+	if multiplayer.is_server():
+		_set_grab_target(multiplayer.get_remote_sender_id(), serial, target, rotation)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _grab_end(serial: int, freeze_prop: bool) -> void:
+	if multiplayer.is_server():
+		_end_grab(multiplayer.get_remote_sender_id(), serial, freeze_prop)
+
+
+func _begin_grab(peer_id: int, serial: int, prop_name: String, part: int, local_point: Vector3, target: Vector3) -> void:
+	var prop := get_node_or_null(prop_name)
+	if not prop or prop.get_parent() != self or not local_point.is_finite() or not target.is_finite():
 		return
-	var ignore: Array = _ignore_grabs.get(peer_id, [])
-	if not ignore.is_empty() and ignore[0] == prop_name and Time.get_ticks_msec() < ignore[1]:
+	var bodies := _bodies_of(prop)
+	if part < 0 or part >= bodies.size():
 		return
-	if not _grabs.has(peer_id) or _grabs[peer_id]["prop"] != prop_name:
-		_set_frozen_as_host(prop_name, false) # grabbing a frozen prop lets it move again
-	_grabs[peer_id] = {"prop": prop_name, "part": part, "local_point": local_point, "target": target, "rotation": rotation, "age": 0.0}
+	_set_frozen_as_host(prop_name, false)
+	_grabs[peer_id] = {
+		"serial": serial, "prop": prop_name, "part": part, "local_point": local_point,
+		"target": target, "rotation": Quaternion(0, 0, 0, 0), "age": 0.0,
+	}
+
+
+func _set_grab_target(peer_id: int, serial: int, target: Vector3, rotation: Quaternion) -> void:
+	var grab: Dictionary = _grabs.get(peer_id, {})
+	if grab.get("serial") != serial or not target.is_finite() or not rotation.is_finite():
+		return
+	grab["target"] = target
+	grab["rotation"] = rotation
+	grab["age"] = 0.0
+
+
+func _end_grab(peer_id: int, serial: int, freeze_prop: bool) -> void:
+	var grab: Dictionary = _grabs.get(peer_id, {})
+	if grab.get("serial") != serial:
+		return
+	_grabs.erase(peer_id)
+	if not freeze_prop:
+		return
+	_set_frozen_as_host(grab["prop"], true)
+	_notify_prop_frozen.rpc(grab["prop"], peer_id)
+
+
+@rpc("authority", "call_local", "reliable")
+func _notify_prop_frozen(prop_name: String, holder: int) -> void:
+	prop_frozen.emit(prop_name, holder)
 
 
 # Host only: pull every held object toward where its holder is aiming.
@@ -257,8 +286,10 @@ func _apply_grabs(delta: float) -> void:
 		var prop := get_node_or_null(str(grab["prop"]))
 		var bodies := _bodies_of(prop) if prop else []
 		var part: int = grab["part"]
-		if grab["age"] > GRAB_TIMEOUT or part < 0 or part >= bodies.size():
+		if part < 0 or part >= bodies.size():
 			_grabs.erase(peer_id)
+			continue
+		if grab["age"] > GRAB_TIMEOUT:
 			continue
 		var body: RigidBody3D = bodies[part]
 		body.sleeping = false

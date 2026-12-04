@@ -33,18 +33,20 @@ func _connect_targets(index: int, target: Node3D, pole: Node3D) -> void:
 	set_pole_node(index, get_path_to(pole))
 
 
-func update_pose(eye: Vector3, aim: Basis, holding: bool, first_person: bool, delta: float) -> void:
+func update_pose(aim: Basis, holding: bool, first_person: bool, delta: float) -> void:
 	influence = move_toward(influence, 1.0 if holding else 0.0, delta * 9.0)
 	for mesh in _view_arms:
 		mesh.visible = holding and first_person
 	if influence <= 0.0:
 		return
 
+	var skeleton := get_skeleton()
 	for i in setting_count:
 		var side := 1.0 if i == 0 else -1.0
-		var hand_offset := Vector3(side * (0.25 if i == 0 else 0.29), -0.25 if i == 0 else -0.31, -0.52 if i == 0 else -0.42)
-		_aim_targets[i * 2].global_position = eye + aim * hand_offset
-		_aim_targets[i * 2 + 1].global_position = eye + aim * Vector3(side * 0.65, -0.73, -0.12)
+		var shoulder := skeleton.to_global(skeleton.get_bone_global_pose(get_root_bone(i)).origin)
+		var hand_offset := Vector3(side * 0.03, -0.10 if i == 0 else -0.16, -0.49 if i == 0 else -0.40)
+		_aim_targets[i * 2].global_position = shoulder + aim * hand_offset
+		_aim_targets[i * 2 + 1].global_position = shoulder + aim * Vector3(side * 0.40, -0.55, -0.12)
 
 
 # Reuse the mannequin's skinned arm triangles so first-person hands match the world model.

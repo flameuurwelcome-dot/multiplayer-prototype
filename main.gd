@@ -626,16 +626,16 @@ func _run_props_test() -> void:
 			positions.append("%s(%.2f, %.2f, %.2f)" % [body.name, body.global_position.x, body.global_position.y, body.global_position.z])
 		print("PROPS TEST ", prop.name, " ", prop.get_meta("kind"), ": ", ", ".join(positions))
 	# Grab the ragdoll's head and lift it 2 m above the box for 2 seconds
-	props.update_grab("prop_1", 2, Vector3.ZERO, Vector3(0, 5.0, -6))
+	props.begin_grab("prop_1", 2, Vector3.ZERO, Vector3(0, 5.0, -6))
 	for i in 120:
-		props.update_grab("prop_1", 2, Vector3.ZERO, Vector3(0, 5.0, -6))
+		props.update_grab(Vector3(0, 5.0, -6))
 		await get_tree().physics_frame
 	var head: Node3D = props.get_node("prop_1").get_meta("bodies")[2]
 	var lowest := 99.0
 	var highest := -99.0
 	var feet: Node3D = props.get_node("prop_1").get_meta("bodies")[6]
 	for i in 240: # four more seconds: does it settle and hold steady?
-		props.update_grab("prop_1", 2, Vector3.ZERO, Vector3(0, 5.0, -6))
+		props.update_grab(Vector3(0, 5.0, -6))
 		await get_tree().physics_frame
 		if i % 30 == 0:
 			print("PROPS TEST t=%.1fs head y %.2f, left foot y %.2f" % [2.0 + i / 60.0, head.global_position.y, feet.global_position.y])
@@ -704,8 +704,9 @@ func _run_client_test() -> void:
 		await get_tree().process_frame
 	await get_tree().create_timer(2.0).timeout
 	print("CLIENT TEST sees ", props.get_child_count(), " props: ", props.get_children().map(func(p): return "%s=%s" % [p.name, p.get_meta("kind")]))
+	props.begin_grab("prop_3", 0, Vector3.ZERO, Vector3(-2, 3.0, -6))
 	for i in 120: # hold the ball 3 m up for 2 seconds
-		props.update_grab("prop_3", 0, Vector3.ZERO, Vector3(-2, 3.0, -6))
+		props.update_grab(Vector3(-2, 3.0, -6))
 		await get_tree().physics_frame
 	for prop in props.get_children():
 		var b: Node3D = prop.get_meta("bodies")[0]

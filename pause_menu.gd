@@ -181,7 +181,7 @@ func _build_match_screen() -> Control:
 		["Shift / Ctrl", "Sprint / crouch"],
 		["Space", "Jump"],
 		["Click / hold", "Capture mouse / use tool"],
-		["Right click", "Tool's second action"],
+		["Right click", "Freeze (Grabber) / pull (Launcher)"],
 		["1 - 4 / Scroll", "Switch tool"],
 		["Scroll (holding)", "Adjust grab distance"],
 		["Hold R", "Rotate held prop with mouse"],
