@@ -75,10 +75,10 @@ func _ready() -> void:
 	grid.add_theme_constant_override("v_separation", 6)
 	form.add_child(grid)
 	for axis in ["Width (X)", "Height (Y)", "Depth (Z)"]:
-		var field := _field(grid, axis, Obj.MIN_DIMENSION, Obj.MAX_DIMENSION, 0.01, 1.0, "m")
+		var field := _field(grid, axis, Obj.MIN_DIMENSION, INF, 0.01, 1.0, "m")
 		field.value_changed.connect(func(_value: float) -> void: _update_dimensions())
 		_dimension_fields.append(field)
-	_mass = _field(grid, "Mass", 0.5, 200.0, 0.5, 10.0, "kg")
+	_mass = _field(grid, "Mass", 0.001, INF, 0.001, 10.0, "kg")
 	_friction = _field(grid, "Friction", 0.0, 1.0, 0.05, 0.65)
 	_bounce = _field(grid, "Bounce", 0.0, 1.0, 0.05, 0.0)
 	_label(grid, "Collision")
@@ -242,10 +242,13 @@ func _dimensions() -> Vector3:
 func _update_dimensions() -> void:
 	if not _model.has("points") or _updating_dimensions:
 		return
-	_preview_model.mesh = Obj.make_mesh(_model, _dimensions())
-	var distance := _dimensions().length() * 1.65
-	_preview_camera.position = Vector3(0.0, 0.0, distance * _zoom)
-	_preview_camera.look_at(Vector3.ZERO)
+	var dimensions := _dimensions()
+	if not dimensions.is_finite():
+		return
+	# Fit even map-sized imports in the same preview camera.
+	var proportions := dimensions / dimensions[dimensions.max_axis_index()]
+	_preview_model.mesh = Obj.make_mesh(_model, proportions)
+	_preview_camera.position.z = 2.25 * _zoom
 
 
 func _process(delta: float) -> void:
@@ -264,7 +267,7 @@ func _preview_input(event: InputEvent) -> void:
 			_dragging = event.pressed
 		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			_zoom = clampf(_zoom * (0.90 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.11), 0.55, 2.0)
-			_preview_camera.position.z = _dimensions().length() * 1.65 * _zoom
+			_preview_camera.position.z = 2.25 * _zoom
 	elif event is InputEventMouseMotion and _dragging:
 		_yaw = wrapf(_yaw + event.relative.x * 0.012, -PI, PI)
 		_pitch = clampf(_pitch + event.relative.y * 0.012, -1.2, 1.2)
@@ -286,7 +289,10 @@ func _field(parent: Control, text: String, minimum: float, maximum: float, step:
 	_label(parent, text)
 	var field := SpinBox.new()
 	field.min_value = minimum
-	field.max_value = maximum
+	if is_finite(maximum):
+		field.max_value = maximum
+	else:
+		field.allow_greater = true
 	field.step = step
 	field.value = initial
 	field.suffix = unit

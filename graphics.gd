@@ -36,7 +36,7 @@ const OPTIONS := [
 		["show_fps", "Show FPS counter"],
 	]],
 	["Sharpness", [
-		["render_scale", "Render resolution", Vector3(0.5, 1.0, 0.01), "percent"],
+		["render_scale", "Render resolution", Vector3(0.1, 2.0, 0.01), "×"],
 		["upscaler", "Upscaling", ["Plain", "AMD FSR 1", "AMD FSR 2"]],
 		["msaa", "Anti-aliasing (MSAA)", ["Off", "2x", "4x", "8x"]],
 		["screen_aa", "Edge smoothing", ["Off", "FXAA", "SMAA"]],
@@ -46,7 +46,7 @@ const OPTIONS := [
 	]],
 	["Lighting", [
 		["shadows", "Shadows", ["Off", "Low", "Medium", "High", "Ultra"]],
-		["shadow_distance", "Shadow distance", Vector3(30.0, 400.0, 10.0), "meters"],
+		["shadow_distance", "Shadow distance", Vector3(1.0, INF, 1.0), "m"],
 		["ambient_occlusion", "Ambient occlusion"],
 		["indirect_light", "Indirect lighting (SSIL)"],
 		["global_illumination", "Global illumination (SDFGI)"],
@@ -55,13 +55,13 @@ const OPTIONS := [
 		["fog", "Distance haze"],
 	]],
 	["Detail", [
-		["view_distance", "View distance", Vector3(300.0, 3000.0, 50.0), "meters"],
+		["view_distance", "View distance", Vector3(1.0, INF, 1.0), "m"],
 		["model_detail", "Model detail", ["Low", "Medium", "High", "Max"]],
 	]],
 	["Picture", [
-		["brightness", "Brightness", Vector3(0.5, 1.5, 0.01), "percent"],
-		["contrast", "Contrast", Vector3(0.5, 1.5, 0.01), "percent"],
-		["saturation", "Saturation", Vector3(0.0, 2.0, 0.01), "percent"],
+		["brightness", "Brightness", Vector3(0.0, INF, 0.01), "×"],
+		["contrast", "Contrast", Vector3(0.0, INF, 0.01), "×"],
+		["saturation", "Saturation", Vector3(0.0, INF, 0.01), "×"],
 	]],
 ]
 
@@ -90,6 +90,8 @@ static func apply(s, viewport: Viewport) -> void:
 	for sun in viewport.get_tree().get_nodes_in_group("sun"):
 		sun.shadow_enabled = s.shadows > 0
 		sun.directional_shadow_max_distance = s.shadow_distance
+	for lamp: Light3D in viewport.get_tree().get_nodes_in_group("industrial_lights"):
+		lamp.shadow_enabled = s.shadows > 1
 
 	for world_env in viewport.get_tree().get_nodes_in_group("world_environment"):
 		var env: Environment = world_env.environment

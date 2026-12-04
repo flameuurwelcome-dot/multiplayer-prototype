@@ -8,6 +8,8 @@ const SOLE_HEIGHT := 0.018
 var animation: AnimationPlayer
 var body: CharacterBody3D
 var walking := false
+var standing := false
+var _walk_blend := 0.0
 
 var _legs: Array[Vector4i] = []
 var _pelvis := -1
@@ -32,6 +34,7 @@ func _ready() -> void:
 func reset() -> void:
 	_locked.fill(false)
 	_weights = Vector2.ZERO
+	_walk_blend = 0.0
 	_last_origin = Vector3.INF
 
 
@@ -46,6 +49,7 @@ func _process_modification_with_delta(delta: float) -> void:
 		previous = world.origin
 	_last_origin = world.origin
 
+	_walk_blend = move_toward(_walk_blend, 1.0 if walking else 0.0, delta * 7.0)
 	if walking:
 		var backwards := animation.get_playing_speed() < 0.0
 		var motion := (world.origin - previous) / maxf(delta, 0.001)
@@ -65,10 +69,17 @@ func _process_modification_with_delta(delta: float) -> void:
 				_anchors[foot] = _ground_contact(toe + motion.normalized() * lead)
 				_locked[foot] = true
 			var weight := smoothstep(0.0, 0.065, stance) * (1.0 - smoothstep(0.36, STANCE_END, stance))
-			_weights[foot] = move_toward(_weights[foot], weight, delta * 22.0)
+			_weights[foot] = move_toward(_weights[foot], weight * _walk_blend, delta * 14.0)
+	elif standing:
+		_locked.fill(false)
+		for foot in 2:
+			var toe := world * skeleton.get_bone_global_pose(_legs[foot].w).origin
+			var ground := _ground_contact(toe)
+			_anchors[foot] = ground if _weights[foot] < 0.01 else _anchors[foot].lerp(ground, 1.0 - exp(-20.0 * delta))
+			_weights[foot] = move_toward(_weights[foot], 1.0, delta * 8.0)
 	else:
 		_locked.fill(false)
-		_weights = _weights.move_toward(Vector2.ZERO, delta * 25.0)
+		_weights = _weights.move_toward(Vector2.ZERO, delta * 10.0)
 
 	if _weights == Vector2.ZERO:
 		return
