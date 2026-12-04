@@ -144,6 +144,7 @@ func _process(delta: float) -> void:
 	var look: Vector2
 	if is_multiplayer_authority():
 		camera.fov = settings.fov
+		camera.far = settings.view_distance
 		var eye_height := CROUCH_EYE_HEIGHT if crouched else EYE_HEIGHT
 		cam_yaw.position.y = move_toward(cam_yaw.position.y, eye_height, 5.0 * delta)
 		if settings.camera_first_person != first_person:
