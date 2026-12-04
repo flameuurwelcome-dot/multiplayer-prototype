@@ -43,6 +43,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `main.gd` | Main menu (one centered card; the Join box takes a room code or an IP), host/join, spawning players, notifications (top right), test modes |
 | `world.gd` | The map: grass terrain, trees, test grid area, mountain border, sky/sun |
 | `player.gd` | Movement, camera (F5 first/third person), animations, tools, VClip flight |
+| `player_stride.gd` | Holds the walking toes in place during contact and adjusts knee and pelvis poses for reach |
 | `inventory.gd` | Hotbar inventory (tools you own, keys 1-6 / scroll) and its HUD at the bottom center; local player only |
 | `items.gd` | Tool list (names, slots, colors) and the tool pickup props you press E on |
 | `car.gd` | The car: chassis, two axles, four wheels on hinge motors; host-side drive logic |
@@ -175,6 +176,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 19 (continuous walk/jog/sprint transitions, a dedicated
-  walk pace, and aim-directed VClip). Version 18 switched the footstep recording.
+- Published update: version 20 (faster walking and planted feet). Version 19 added
+  continuous gait transitions and aim-directed VClip.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
