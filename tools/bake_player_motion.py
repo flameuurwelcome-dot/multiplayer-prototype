@@ -627,6 +627,31 @@ def ual_at(root, name, target, start, end, duration, ground=False, impact=None):
     return local, base, duration, 0.0, [0.0, 0.0]
 
 
+def limit_sprint_ankle_twist(target, local, positions):
+    world, points = forward(target, local, positions)
+    rest, bind = forward(target, target.rotations, target.offsets)
+    limit = np.deg2rad(12)
+    for side, _, _ in SIDE:
+        shin, foot, toe = (
+            target.i("DEF-" + bone + side) for bone in ("shin", "foot", "toe")
+        )
+        axis = unit(points[:, toe] - points[:, foot])
+        lateral = unit(np.cross([0, 1, 0], bind[toe] - bind[foot]))
+        foot_side = (world[:, foot] @ rest[foot].T) @ lateral
+        shin_side = (world[:, shin] @ rest[shin].T) @ lateral
+        aligned = unit(shin_side - np.sum(shin_side * axis, axis=1)[:, None] * axis)
+        twist = np.arctan2(
+            np.sum(axis * np.cross(foot_side, aligned), axis=1),
+            np.sum(foot_side * aligned, axis=1),
+        )
+        # Correct rotation around the foot's length so the sprint keeps its toe-off.
+        excess = twist - np.clip(twist, -limit, limit)
+        correction = gaussian_filter1d(excess[:-1], 1.25, mode="wrap")
+        correction = np.r_[correction, correction[0]]
+        turn = Rotation.from_rotvec(axis * correction[:, None]).as_matrix()
+        local[:, foot] = world[:, target.parent[foot]].transpose(0, 2, 1) @ turn @ world[:, foot]
+
+
 def sprint_at(root, target):
     skeleton, world, points, _ = glb_motion(root / "Run_sprint.glb", count=121)
     ref, ref_rot, ref_points, _ = glb_motion(root / "Idle_relaxed.glb", count=2)
@@ -635,27 +660,35 @@ def sprint_at(root, target):
     pelvis = skeleton.i("pelvis")
     travel = points[-1, pelvis] - points[0, pelvis]
     yaw = -np.arctan2(travel[0], travel[2])
-    # The source left heel lands at the seam, with the right heel down at frame 65.
-    samples = np.rint(
-        np.interp(np.linspace(0, 1, 49), [0, 0.5, 1], [0, 65, 120])
-    ).astype(int)
+    # Begin each half-cycle where the advancing foot slows into ground contact.
+    left, right, left_off, right_off = 7, 77, 26, 90
+    cycle = len(points) - 1
+    samples = (
+        np.rint(np.interp(np.linspace(0, 1, 49), [0, 0.5, 1], [left, right, left + cycle]))
+        .astype(int) % cycle
+    )
     local, base, scale = retarget(
         skeleton,
-        world[samples],
-        points[samples],
+        world,
+        points,
         (ref_rot[0, ids], ref_points[0, ids]),
         target,
         "ual",
         yaw,
         ref_heading,
     )
+    close_loop(local, base)
+    limit_sprint_ankle_twist(target, local, base)
+    local, base = local[samples], base[samples]
     phase = np.linspace(0, 1, len(base))
-    stance = [0.29, 0.25]
+    stance = [
+        0.5 * (left_off - left) / (right - left),
+        0.5 * (right_off - right) / (left + cycle - right),
+    ]
     contact = np.column_stack(
         (phase < stance[0], (phase >= 0.5) & (phase < 0.5 + stance[1]))
     )
     ground_height(target, local, base, contact)
-    close_loop(local, base)
     return local, base, 1.0, np.linalg.norm(travel[[0, 2]]) * scale, stance
 
 

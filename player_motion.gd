@@ -163,7 +163,9 @@ func update(state: int, travel: Vector2, low: bool, delta: float) -> void:
 		var since := fposmod(phase - float(foot) * 0.5, 1.0)
 		var stance: float = gait[foot + 1]
 		planted[foot] = int(grounded and since < stance)
-		var support := smoothstep(0.0, 0.055, since) * (1.0 - smoothstep(stance - 0.11, stance, since))
+		var engage := minf(0.055, stance * 0.25)
+		var release := minf(0.11, stance * 0.34)
+		var support := smoothstep(0.0, engage, since) * (1.0 - smoothstep(stance - release, stance, since))
 		contacts[foot] = lerpf(1.0, support, moving) if grounded else 0.0
 		var reach := 0.5 - since / stance if since < stance else smoothstep(stance, 1.0, since) - 0.5
 		stride_offset[foot] = clampf(reach * extra_stride * stance, -warp_limit, warp_limit) * moving

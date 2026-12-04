@@ -68,6 +68,30 @@ func _check_forward_plant(player: CharacterBody3D) -> void:
 	assert(cycles > 2.3 and cycles < 2.9, "Forward walking cadence drifted.")
 
 
+func _check_sprint_feet(player: CharacterBody3D) -> void:
+	var skeleton: Skeleton3D = player.footstep_skeleton
+	var contacts := Vector2i.ZERO
+	for frame in 85:
+		await physics_frame
+		await process_frame
+		for foot in 2:
+			var leg: Vector4i = player.stride._legs[foot]
+			var ankle := skeleton.get_bone_global_pose(leg.z)
+			var toe := skeleton.get_bone_global_pose(leg.w).origin
+			var shin := skeleton.get_bone_global_pose(leg.y)
+			var ankle_rest := skeleton.get_bone_global_rest(leg.z)
+			var shin_rest := skeleton.get_bone_global_rest(leg.y)
+			var lateral := Vector3.UP.cross(skeleton.get_bone_global_rest(leg.w).origin - ankle_rest.origin).normalized()
+			var toe_axis := (toe - ankle.origin).normalized()
+			var foot_side := (ankle.basis * ankle_rest.basis.inverse() * lateral).slide(toe_axis).normalized()
+			var shin_side := (shin.basis * shin_rest.basis.inverse() * lateral).slide(toe_axis).normalized()
+			assert(foot_side.dot(shin_side) > cos(deg_to_rad(17.0)), "Sprint ankle twists away from the shin.")
+			if player.motion.contacts[foot] > 0.85:
+				assert(skeleton.to_global(toe).y - player.position.y < 0.075, "Sprint foot locked while still swinging.")
+				contacts[foot] += 1
+	assert(mini(contacts.x, contacts.y) >= 4, "Both sprint feet should take weight.")
+
+
 func _check_model_profiles(player: CharacterBody3D) -> void:
 	var rig := AvatarModel.parse(FileAccess.get_file_as_bytes("res://assets/mannequin.glb"))
 	assert(not rig.has("error"))
@@ -129,6 +153,7 @@ func run() -> void:
 		previous_phase = phase
 		blended = blended or (player.motion._jog > 0.12 and player.motion._jog < 0.88)
 	assert(blended and player.motion._sprint > 0.97)
+	await _check_sprint_feet(player)
 	_key(KEY_SHIFT, false)
 	await _sample(player, 55)
 	assert(absf(player.motion_velocity.y - Motion.WALK_FORWARD_SPEED) < 0.04)

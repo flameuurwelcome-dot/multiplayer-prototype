@@ -221,6 +221,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Updates 42 and 43 measure imported rigs' travel per gait cycle, including rotated models,
-  and solve ground contact on their own legs. Update 41 lengthened forward walking strides.
+- Update 44 aligns sprint foot locks to touchdown and reduces excess ankle twist.
+  Updates 42 and 43 added stride calibration and foot IK for imported rigs.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
