@@ -40,16 +40,16 @@ and grab them. Keep this file current: when something here stops being true, fix
 | File | What it is |
 |------|------------|
 | `boot.tscn` / `boot.gd` | Main scene. The auto-updater; changes to `main.tscn` when done |
-| `main.gd` | Lobby UI, host/join, spawning players, notifications, test modes |
+| `main.gd` | Main menu (one centered card; the Join box takes a room code or an IP), host/join, spawning players, notifications (top center), test modes |
 | `world.gd` | The map: grass terrain, trees, test grid area, mountain border, sky/sun |
 | `player.gd` | Movement, camera (F5 first/third person), animations, tools, VClip flight |
-| `inventory.gd` | Hotbar inventory (tools you own, keys 1-4 / scroll) and its HUD; local player only |
+| `inventory.gd` | Hotbar inventory (tools you own, keys 1-5 / scroll) and its HUD at the bottom center; local player only |
 | `items.gd` | Tool list (names, slots, colors) and the tool pickup props you press E on |
 | `car.gd` | The car: chassis, two axles, four wheels on hinge motors; host-side drive logic |
 | `props.gd` | Spawned physics props (ragdoll, crate, ball, car, tool pickups), syncing, grab/push/freeze/remove, car drivers, pickups |
-| `spawn_menu.gd` | Q spawn menu |
+| `spawn_menu.gd` | Q spawn menu (centered grid: Things, Tools) |
 | `grab_outline.gd`, `grab_outline.gdshader` | Outline drawn on props you can grab |
-| `pause_menu.gd` | Esc menu: settings, Match Info (room code, players, controls) |
+| `pause_menu.gd` | Esc menu (room code and players at the top), Settings, Controls. All menus are centered panels using `interface_theme.tres` |
 | `settings.gd` | Saved settings plus runtime flags `menu_open` / `spawn_menu_open` |
 | `online.gd`, `mqtt_client.gd` | Room codes: STUN, MQTT signaling, UDP hole punching |
 | `interface_theme.tres` | Shared UI theme (FlimLick's). Use its type variations for new UI |
@@ -128,6 +128,8 @@ has in memory, not what's on disk.
 - `--test-world` (not headless, e.g. `--path . --resolution 1280x720 -- --test-world`)
   checks ground collision and saves screenshots of the map and the tool HUD as
   `world_test_*.png` in `%APPDATA%\Godot\app_userdata\Multiplayer Prototype\`.
+- `--test-ui` (not headless, same as above) saves `ui_test_*.png` of every menu (main menu,
+  settings, HUD, spawn menu, pause, controls). Doesn't open the network port.
 - Read the output for `SCRIPT ERROR` / `ERROR` lines.
 - Windows shows a firewall prompt the first time a new exe hosts. The owner has to click Allow.
 
