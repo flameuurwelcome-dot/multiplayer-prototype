@@ -44,6 +44,8 @@ const GRAB_ROTATION_SPEED := 12.0
 const GRAB_TIMEOUT := 0.5 # stop pulling while updates are missing
 const MAX_PUSH_SPEED := 40.0 # fastest the Launcher can throw something (m/s)
 
+var session_rules := preload("res://session_rules.gd").DEFAULTS.duplicate()
+
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
 var _outgoing_upload := PackedByteArray()
@@ -240,6 +242,14 @@ func spawn_starting_items() -> void:
 # Spawning and removing
 # ---------------------------------------------------------------------------
 
+func can_spawn(peer_id: int) -> bool:
+	return peer_id == 1 or session_rules.guest_spawn
+
+
+func can_clear(peer_id: int) -> bool:
+	return peer_id == 1 or session_rules.guest_clear
+
+
 func request_spawn(kind: String, where: Transform3D, bomb_settings := Vector2.ZERO) -> void:
 	if multiplayer.is_server():
 		_spawn_as_host(kind, where, 1, bomb_settings)
@@ -321,6 +331,8 @@ func _append_model_chunk(data: PackedByteArray, chunk: PackedByteArray, total: i
 
 
 func _import_error(total: int, options: Dictionary, where: Transform3D, peer_id: int) -> String:
+	if not can_spawn(peer_id):
+		return "Only the host can import or spawn props in this match."
 	if total <= 0 or total > Obj.MAX_BYTES:
 		return Obj.FILE_SIZE_ERROR
 	if not _valid_model_options(options):
@@ -737,12 +749,12 @@ func _ask_host_to_undo() -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _ask_host_to_clear() -> void:
-	if multiplayer.is_server():
+	if multiplayer.is_server() and can_clear(multiplayer.get_remote_sender_id()):
 		_clear_as_host()
 
 
 func _spawn_as_host(kind: String, where: Transform3D, creator: int, bomb_settings := Vector2.ZERO) -> void:
-	if not _is_known_kind(kind) or not where.is_finite(): # no limit on how many
+	if not can_spawn(creator) or not _is_known_kind(kind) or not where.is_finite():
 		return
 	var prop_name := "prop_%d" % _next_id
 	_next_id += 1

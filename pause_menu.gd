@@ -213,6 +213,7 @@ func _build_controls_screen() -> Control:
 			["G", "Drop your tool"],
 			["Q", "Spawn menu"],
 			["Z", "Undo your last spawn"],
+			["`", "Sandbox console"],
 		]],
 		["In a car", [
 			["W / S", "Drive / reverse"],

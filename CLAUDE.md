@@ -42,6 +42,10 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `boot.tscn` / `boot.gd` | Main scene. The auto-updater; changes to `main.tscn` when done |
 | `main.gd` | Main menu (one centered card; the Join box takes a room code or an IP), host/join, spawning players, notifications (top right), test modes |
 | `world.gd`, `industrial_yard.gd` | The map: chunked terrain and trees, industrial buildings and lights, test grid and driving bowl, mountains, sky and sun |
+| `market_world.gd`, `map_geometry.gd` | Wide Awake Market, with shared structure batching for the market and warehouses |
+| `host_setup.gd`, `session_rules.gd`, `sandbox_console.gd` | Map and server setup, validated join rules, and the backtick console |
+| `atmosphere.gd`, `atmosphere.gdshader`, `clouds.gdshader` | Sun and moon clock, analytic atmospheric scattering, stars, and a separate drifting cloud layer |
+| `forest.gd`, `tools/generate_trees.py` | Chunked Sapling firs with imported LODs, shared trunk collisions, and short-range grass |
 | `player.gd` | Movement, camera (F5 first/third person), animations, tools, VClip flight |
 | `player_stride.gd` | Holds the walking toes in place during contact and adjusts knee and pelvis poses for reach |
 | `inventory.gd` | Hotbar inventory (tools you own, keys 1-6 / scroll) and its HUD at the bottom center; local player only |
@@ -73,6 +77,9 @@ Almost everything is built in code. The `.tscn` files are tiny.
   `flames-multiplayer-prototype/v1/<ROOM>/`) and punch a UDP hole. Joining by IP also works.
 - RPCs depend on node paths `/root/Main/Players/<peer id>` and `/root/Main/Props`.
   Don't rename those nodes.
+- The host sends the map, rules, and current clock in the version handshake. Guests
+  build the chosen map before authentication completes. The clock runs locally
+  between periodic host updates.
 - Physics props: only the host simulates. Clients get frozen kinematic copies that
   follow positions synced at 20 Hz. Grabbing: the client sends a target point and the
   host pushes the prop there with impulses. Late joiners get `send_everything_to`.
@@ -174,6 +181,10 @@ it for everyone. Drag to spin the preview and scroll to zoom. The lobby backgrou
 orbits when dragged. Session models in the Q menu respawn imports with their saved physics.
 The host shares up to 2 MiB of geometry once per model and sends the cache to late joiners.
 The cache stays available after Clear All and resets when you leave the session.
+Backtick opens the sandbox console. Anyone can inspect the session or respawn.
+When host cheats were enabled in Game setup, the host can also set the time, toggle
+the clock, give themselves tools, clear props, or spawn named props.
+
 Car: E to get in or out. W/S throttle and reverse (S brakes first when rolling forward),
 A/D steer (less at speed), Space brake. A car with nobody in it keeps its handbrake on. A
 car stuck on its roof flips back onto its wheels after 2.5 s.
@@ -205,6 +216,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 28 (104 m driving bowl, sedan with raycast suspension,
-  session OBJ cache, and the Protogen look from version 27).
+- Published update: version 29 adds Wide Awake Market, host rules and console, a
+  synchronized atmosphere clock, and Sapling trees and foliage on both maps.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

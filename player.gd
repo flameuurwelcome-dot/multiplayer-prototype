@@ -708,6 +708,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _toggle_vclip() -> void:
+	if not vclip and not props.session_rules.vclip:
+		return
 	vclip = not vclip
 	velocity = Vector3.ZERO
 	if vclip:
@@ -862,7 +864,7 @@ func _on_tool_received(tool_id: String) -> void:
 # G: drop the tool you're holding (not your Hands) in front of you.
 func _drop_tool() -> void:
 	var tool_id: String = inventory.current_tool()
-	if driving_car != "" or not Items.DROPPABLE.has(tool_id):
+	if driving_car != "" or not Items.DROPPABLE.has(tool_id) or not props.can_spawn(multiplayer.get_unique_id()):
 		return
 	_release_grab()
 	inventory.remove_tool(tool_id)

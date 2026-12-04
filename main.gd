@@ -26,11 +26,23 @@ const PropsScript := preload("res://props.gd")
 const SpawnMenuScript := preload("res://spawn_menu.gd")
 const ObjMenu := preload("res://obj_import_menu.gd")
 const WorldScript := preload("res://world.gd")
+const MarketWorld := preload("res://market_world.gd")
+const SessionRules := preload("res://session_rules.gd")
+const HostSetup := preload("res://host_setup.gd")
+const SandboxConsole := preload("res://sandbox_console.gd")
+const ToolItems := preload("res://items.gd")
+const AtmosphereScript := preload("res://atmosphere.gd")
 const Car := preload("res://car.gd")
 const InterfaceTheme := preload("res://interface_theme.tres")
 const LobbyMannequin := preload("res://assets/mannequin.glb")
 
 var players_root: Node3D
+var world: Node3D
+var atmosphere: AtmosphereScript
+var session_rules := SessionRules.DEFAULTS.duplicate()
+var _host_draft := SessionRules.DEFAULTS.duplicate()
+var _world_map := ""
+var _clock_sync_left := 12.0
 var game_version: String
 var settings # shared by the players and the pause menu (see settings.gd)
 var online # room codes + NAT traversal (see online.gd)
@@ -44,6 +56,9 @@ var download_rows := {}
 # UI
 var menu: Control
 var lobby_content: Control
+var map_select: OptionButton
+var host_setup: HostSetup
+var sandbox_console: SandboxConsole
 var lobby_camera: Camera3D
 var lobby_preview: Node3D
 var lobby_time := 0.0
@@ -77,7 +92,7 @@ func _ready() -> void:
 	online = OnlineScript.new()
 	add_child(online)
 
-	_build_world()
+	_set_world(session_rules.map)
 
 	players_root = Node3D.new()
 	players_root.name = "Players"
@@ -121,12 +136,15 @@ func _ready() -> void:
 	props.model_download.connect(_show_model_download)
 	add_child(obj_menu)
 
+	sandbox_console = SandboxConsole.new()
+	sandbox_console.settings = settings
+	sandbox_console.action_requested.connect(_run_sandbox_command)
+	add_child(sandbox_console)
+
 	game_version = FileAccess.get_file_as_string("res://version.txt").strip_edges()
 	var scene_multiplayer := multiplayer as SceneMultiplayer
 	scene_multiplayer.auth_callback = _check_peer_version
-	scene_multiplayer.peer_authenticating.connect(func(id: int) -> void:
-		scene_multiplayer.send_auth(id, game_version.to_utf8_buffer())
-	)
+	scene_multiplayer.peer_authenticating.connect(_send_session_auth)
 	scene_multiplayer.peer_authentication_failed.connect(_on_peer_version_failed)
 
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -139,6 +157,11 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if pause_menu.in_game and multiplayer.is_server() and atmosphere.cycling and not multiplayer.get_peers().is_empty():
+		_clock_sync_left -= delta
+		if _clock_sync_left <= 0.0:
+			_clock_sync_left = 12.0
+			_apply_clock.rpc(atmosphere.hour, true)
 	if menu.visible:
 		lobby_time += delta
 		if not lobby_dragging:
@@ -209,7 +232,7 @@ func _handle_launch_args() -> void:
 # Hosting and joining
 # ---------------------------------------------------------------------------
 
-func _host() -> void:
+func _host(rules := {}) -> void:
 	_set_buttons_disabled(true)
 	_set_status("Finding your public address...")
 	# Must happen before the server opens, since it uses the same port.
@@ -221,10 +244,11 @@ func _host() -> void:
 		_set_buttons_disabled(false)
 		_set_status("Couldn't host on port %d (error %d). Is another copy of the game already hosting?" % [PORT, err])
 		return
+	_apply_session(_host_draft if rules.is_empty() else rules)
 	multiplayer.multiplayer_peer = peer
 	_spawn_player(1) # the host is always ID 1
 	_enter_game("Hosting", "Getting a room code…")
-	if not "--test-props" in OS.get_cmdline_user_args(): # the props test expects an empty world
+	if session_rules.starter_props and not "--test-props" in OS.get_cmdline_user_args():
 		props.spawn_starting_items() # a car and tools to pick up, near the spawn box
 
 	var code: String = await online.open_room(peer, PORT, public_address)
@@ -277,6 +301,8 @@ func _join(address: String) -> void:
 
 
 func _leave_game(message: String) -> void:
+	sandbox_console.in_game = false
+	sandbox_console.reset()
 	obj_menu.close(false)
 	for row in download_stack.get_children():
 		row.hide()
@@ -294,7 +320,9 @@ func _leave_game(message: String) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_clear_notifications()
 	menu.show()
-	lobby_preview.show()
+	session_rules = SessionRules.DEFAULTS.duplicate()
+	props.session_rules = session_rules
+	_preview_selected_map()
 	lobby_camera.make_current()
 	_show_lobby_actions()
 	_set_buttons_disabled(false)
@@ -306,16 +334,47 @@ func _leave_game(message: String) -> void:
 # Network events
 # ---------------------------------------------------------------------------
 
+func _send_session_auth(id: int) -> void:
+	var payload := game_version
+	if multiplayer.is_server():
+		var rules := session_rules.duplicate()
+		rules.hour = atmosphere.hour
+		payload += "\n" + JSON.stringify(rules)
+	(multiplayer as SceneMultiplayer).send_auth(id, payload.to_utf8_buffer())
+
+
 func _check_peer_version(id: int, data: PackedByteArray) -> void:
 	var scene_multiplayer := multiplayer as SceneMultiplayer
-	if data == game_version.to_utf8_buffer():
-		scene_multiplayer.complete_auth(id)
-		return
-
-	var other_version := data.get_string_from_utf8() if data.size() <= 12 else ""
-	if not multiplayer.is_server() and other_version.is_valid_int():
+	var payload := data.get_string_from_utf8() if data.size() <= 1024 else ""
+	var other_version := payload.get_slice("\n", 0)
+	if other_version == game_version:
+		if multiplayer.is_server() and payload == game_version:
+			scene_multiplayer.complete_auth(id)
+			return
+		if not multiplayer.is_server() and id == 1:
+			var rules := SessionRules.validate(JSON.parse_string(payload.get_slice("\n", 1)))
+			if not rules.is_empty():
+				_apply_session(rules)
+				scene_multiplayer.complete_auth(id)
+				return
+	if not multiplayer.is_server() and other_version.is_valid_int() and other_version != game_version:
 		online.compatibility_error = "Host is on version %s. You’re on version %s. Restart both games to update." % [other_version, game_version]
 	scene_multiplayer.disconnect_peer(id)
+
+
+func _apply_session(rules: Dictionary) -> void:
+	session_rules = rules.duplicate()
+	props.session_rules = session_rules
+	_set_world(rules.map)
+	atmosphere.configure(rules.hour, rules.cycle)
+	_clock_sync_left = 12.0
+
+
+@rpc("authority", "call_remote", "reliable")
+func _apply_clock(hour: float, advance: bool) -> void:
+	session_rules.hour = hour
+	session_rules.cycle = advance
+	atmosphere.configure(hour, advance)
 
 
 func _on_peer_version_failed(_id: int) -> void:
@@ -359,6 +418,7 @@ func _on_connection_failed() -> void:
 	if online.is_joining:
 		return # online.gd is trying several addresses and handles its own failures
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	_preview_selected_map()
 	_set_buttons_disabled(false)
 	var error: String = online.compatibility_error
 	_set_status(error if not error.is_empty() else "Couldn't connect. Check the IP address and that the host has clicked Host.")
@@ -383,6 +443,9 @@ func _on_respawn_requested() -> void:
 
 # Spawn menu: put the chosen thing where the local player is aiming.
 func _on_spawn_requested(kind: String, bomb_settings := Vector2.ZERO) -> void:
+	if not props.can_spawn(multiplayer.get_unique_id()):
+		_notify("Only the host can spawn props")
+		return
 	var me = players_root.get_node_or_null(str(multiplayer.get_unique_id()))
 	if me:
 		var where: Transform3D = me.get_spawn_transform()
@@ -392,12 +455,19 @@ func _on_spawn_requested(kind: String, bomb_settings := Vector2.ZERO) -> void:
 
 
 func _on_cached_model_requested(model_id: String) -> void:
+	if not props.can_spawn(multiplayer.get_unique_id()):
+		_notify("Only the host can spawn props")
+		return
 	var me = players_root.get_node_or_null(str(multiplayer.get_unique_id()))
 	if me and pause_menu.in_game:
 		props.request_cached_model(model_id, me.get_spawn_transform())
 
 
 func _open_obj_import(restore_mouse: int) -> void:
+	if not props.can_spawn(multiplayer.get_unique_id()):
+		Input.mouse_mode = restore_mouse
+		_notify("Only the host can import props")
+		return
 	var me = players_root.get_node_or_null(str(multiplayer.get_unique_id()))
 	if me and pause_menu.in_game:
 		obj_spawn = me.get_spawn_transform()
@@ -405,7 +475,10 @@ func _open_obj_import(restore_mouse: int) -> void:
 
 
 func _on_clear_requested() -> void:
-	props.request_clear()
+	if props.can_clear(multiplayer.get_unique_id()):
+		props.request_clear()
+	else:
+		_notify("Only the host can clear props")
 
 
 # ---------------------------------------------------------------------------
@@ -420,7 +493,8 @@ func _spawn_player(id: int) -> void:
 	player.set_multiplayer_authority(id) # only this person controls it
 	player.settings = settings
 	player.props = props
-	player.position = Vector3(-3.0 if id == 1 else 3.0, SPAWN_HEIGHT, 0.0) # on top of the white box
+	var spawn_x := -3.0 if id == 1 else 3.0
+	player.position = Vector3(spawn_x, SPAWN_HEIGHT, 0.0) if _world_map == "range" else Vector3(spawn_x, 0.45, 7.0)
 	players_root.add_child(player)
 	_update_player_count()
 
@@ -435,12 +509,21 @@ func _remove_all_players() -> void:
 # World
 # ---------------------------------------------------------------------------
 
-func _build_world() -> void:
-	# Sky, sun, grass, trees, test grid and mountains (see world.gd)
-	var world := WorldScript.new()
+func _set_world(map_id: String) -> void:
+	if map_id == _world_map:
+		return
+	if world:
+		remove_child(world)
+		world.queue_free()
+	_world_map = map_id
+	world = MarketWorld.new() if map_id == "market" else WorldScript.new()
 	world.name = "World"
 	add_child(world)
-	_build_spawn_box()
+	atmosphere = world.get_node("Atmosphere")
+	if map_id == "range":
+		_build_spawn_box()
+	if lobby_camera:
+		settings.apply_graphics(get_viewport())
 
 
 # A white box sitting on the floor in the middle of the world. Players start on top of it.
@@ -448,7 +531,7 @@ func _build_spawn_box() -> void:
 	var box_body := StaticBody3D.new()
 	box_body.name = "SpawnBox"
 	box_body.position = Vector3(0.0, SPAWN_BOX_SIZE.y / 2.0, 0.0) # bottom rests on the floor
-	add_child(box_body)
+	world.add_child(box_body)
 
 	var shape := CollisionShape3D.new()
 	var box_shape := BoxShape3D.new()
@@ -493,6 +576,13 @@ func _build_lobby_preview() -> void:
 
 
 func _move_lobby_camera() -> void:
+	if _world_map == "market":
+		var orbit := 0.50 + sin(lobby_time * 0.11) * 0.14 + lobby_orbit.x * 0.12 + lobby_pointer.x * 0.055
+		lobby_camera.fov = 52
+		lobby_camera.position = Vector3(-5 + sin(orbit) * 63, 13.0 + lobby_orbit.y, -21 + cos(orbit) * 63)
+		lobby_camera.look_at(Vector3(2, 2.6, -23))
+		return
+	lobby_camera.fov = 43
 	var angle := 0.47 + sin(lobby_time * 0.19) * 0.20 + lobby_pointer.x * 0.12 + lobby_orbit.x
 	var height := 5.3 + lobby_orbit.y + lobby_pointer.y * 0.38
 	lobby_camera.position = Vector3(sin(angle) * 10.5, height, cos(angle) * 10.5)
@@ -519,6 +609,14 @@ func _build_ui() -> void:
 	layout.add_theme_constant_override("separation", 14)
 	lobby_card.add_child(layout)
 	_build_lobby_actions(layout)
+	host_setup = HostSetup.new()
+	menu.add_child(host_setup)
+	host_setup.canceled.connect(_cancel_host_setup)
+	host_setup.confirmed.connect(func(rules: Dictionary) -> void:
+		_host_draft = rules
+		_cancel_host_setup()
+		_host(rules)
+	)
 	_build_notification(layer)
 	_build_download_stack()
 	_build_crosshair(layer)
@@ -546,11 +644,23 @@ func _build_lobby_actions(box: VBoxContainer) -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
+	map_select = OptionButton.new()
+	map_select.accessibility_name = "Map to host"
+	for map_id: String in SessionRules.MAPS:
+		map_select.add_item(SessionRules.MAPS[map_id])
+		map_select.set_item_metadata(map_select.item_count - 1, map_id)
+	map_select.item_selected.connect(func(index: int) -> void:
+		_host_draft.map = map_select.get_item_metadata(index)
+		_host_draft.hour = 21.5 if _host_draft.map == "market" else SessionRules.DEFAULTS.hour
+		_preview_selected_map()
+	)
+	box.add_child(map_select)
+
 	host_button = Button.new()
 	host_button.text = "Host a game"
 	host_button.theme_type_variation = &"AccentButton"
 	host_button.custom_minimum_size.y = 50
-	host_button.pressed.connect(_host)
+	host_button.pressed.connect(_open_host_setup)
 	box.add_child(host_button)
 
 	var or_label := Label.new()
@@ -732,6 +842,24 @@ func _on_main_menu_settings_pressed() -> void:
 	pause_menu.open_settings(true)
 
 
+func _preview_selected_map() -> void:
+	_set_world(_host_draft.map)
+	atmosphere.configure(_host_draft.hour, false)
+	lobby_preview.visible = _world_map == "range"
+	_move_lobby_camera()
+
+
+func _open_host_setup() -> void:
+	lobby_content.hide()
+	host_setup.open(_host_draft)
+
+
+func _cancel_host_setup() -> void:
+	host_setup.hide()
+	_show_lobby_actions()
+	host_button.grab_focus()
+
+
 func _show_lobby_actions() -> void:
 	lobby_content.show()
 	if lobby_tween:
@@ -748,6 +876,8 @@ func _enter_game(title: String, details := "") -> void:
 	pause_menu.close_all()
 	pause_menu.in_game = true
 	spawn_menu.in_game = true
+	sandbox_console.in_game = true
+	sandbox_console.cheats_enabled = multiplayer.is_server() and session_rules.cheats
 	get_viewport().gui_release_focus()
 	_set_status("")
 	_update_player_count()
@@ -755,7 +885,70 @@ func _enter_game(title: String, details := "") -> void:
 
 
 func _update_player_count() -> void:
-	pause_menu.match_players.text = "%d players" % players_root.get_child_count()
+	pause_menu.match_players.text = "%s   ·   %d players" % [SessionRules.MAPS[_world_map], players_root.get_child_count()]
+
+
+func _run_sandbox_command(text: String) -> void:
+	if not pause_menu.in_game:
+		return
+	var words := text.to_lower().split(" ", false)
+	var command := words[0] if not words.is_empty() else ""
+	var argument := words[1] if words.size() == 2 else ""
+	var player = players_root.get_node_or_null(str(multiplayer.get_unique_id()))
+	var can_cheat: bool = multiplayer.is_server() and session_rules.cheats
+	match command:
+		"help":
+			sandbox_console.write("help, info, respawn")
+			if can_cheat:
+				sandbox_console.write("time <0–24>, cycle <on|off>, clear, give, spawn <prop>")
+			return
+		"info":
+			sandbox_console.write("%s · %s · %d players" % [
+				SessionRules.MAPS[_world_map], SessionRules.format_hour(atmosphere.hour), players_root.get_child_count()])
+			return
+		"respawn":
+			if player:
+				player.respawn()
+				sandbox_console.close()
+			return
+	if command in ["time", "cycle", "clear", "give", "spawn"] and not can_cheat:
+		sandbox_console.write("That command requires host cheats.")
+		return
+	match command:
+		"time":
+			if argument.is_valid_float() and is_finite(argument.to_float()):
+				_set_session_clock(fposmod(argument.to_float(), 24.0), atmosphere.cycling)
+			else:
+				sandbox_console.write("Use time followed by an hour, e.g. time 21.5.")
+		"cycle":
+			if argument in ["on", "off"]:
+				_set_session_clock(atmosphere.hour, argument == "on")
+			else:
+				sandbox_console.write("Use cycle on or cycle off.")
+		"clear":
+			props.request_clear()
+			sandbox_console.write("Props cleared.")
+		"give":
+			if player:
+				for tool: String in ToolItems.DROPPABLE:
+					player.inventory.add_tool(tool)
+				sandbox_console.write("Tools added to your hotbar.")
+		"spawn":
+			if not props._is_known_kind(argument):
+				sandbox_console.write("Props: " + ", ".join(PropsScript.KINDS + ["car"]))
+			else:
+				_on_spawn_requested(argument)
+		_:
+			sandbox_console.write("Unknown command. Type help.")
+
+
+func _set_session_clock(hour: float, advance: bool) -> void:
+	session_rules.hour = hour
+	session_rules.cycle = advance
+	atmosphere.configure(hour, advance)
+	_clock_sync_left = 12.0
+	_apply_clock.rpc(hour, advance)
+	sandbox_console.write("Time set to %s." % SessionRules.format_hour(hour))
 
 
 func _set_status(text: String) -> void:
@@ -765,6 +958,7 @@ func _set_status(text: String) -> void:
 
 func _set_buttons_disabled(disabled: bool) -> void:
 	host_button.disabled = disabled
+	map_select.disabled = disabled
 	join_button.disabled = disabled
 	join_input.editable = not disabled
 
