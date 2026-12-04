@@ -13,6 +13,7 @@ const ITEMS := [
 	["Resize Cube", "resize_cube"],
 	["Ball", "ball"],
 	["Car", "car"],
+	["Donut (HD)", "donut"],
 	["Gravity Gun", "pickup_gravity"],
 	["Launcher", "pickup_launcher"],
 	["Remover", "pickup_remover"],

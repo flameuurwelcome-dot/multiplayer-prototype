@@ -53,7 +53,9 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `settings.gd` | Saved settings plus runtime flags `menu_open` / `spawn_menu_open` |
 | `online.gd`, `mqtt_client.gd` | Room codes: STUN, MQTT signaling, UDP hole punching |
 | `interface_theme.tres` | Shared UI theme (FlimLick's). Use its type variations for new UI |
-| `assets/` | Mannequin model (Quaternius, CC0), Space Mono font (OFL), credits |
+| `assets/` | Mannequin model (Quaternius, CC0), Space Mono font (OFL), credits, the sky photo |
+| `donut.gd` | The very detailed donut prop (kind `donut`): mesh built once in code from a fixed seed |
+| `sfx.gd` | Quiet sound effects generated in code (impact, whoosh, zap, pop). The host detects prop impacts and pushes/removes and plays them for everyone (`_play_sound` in `props.gd`) |
 | `tools/make_update.py` | Builds `dist/update-N.zip` + `dist/version.json` |
 | `export_presets.cfg` | Windows and Linux export presets (output in `builds/`) |
 
@@ -145,7 +147,9 @@ nobody in it keeps its handbrake on.
 
 Map: spawn box at the center of a grassy clearing; the grey test grid (150 x 150 m, with
 ramps, stairs, cubes, a wall and a 20 m tower) is about 75 m east; mountains ring the
-edge and invisible walls stop walkers 330 m out.
+edge and invisible walls stop walkers 330 m out. The photo the owner sent (`assets/sky_face.png`)
+hangs 500 m above the spawn at 4.5% opacity on purpose (`world.gd`); it is meant to be
+barely visible. The host spawns one donut near the spawn box with the starting items.
 
 ## Gotchas
 
