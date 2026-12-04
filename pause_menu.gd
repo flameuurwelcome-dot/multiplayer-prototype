@@ -24,7 +24,6 @@ var controls_back: Button
 var graphics_root: Control
 var graphics_done: Button
 var credits_root: Control
-var credits_back: Button
 var _preset_buttons := {} # preset name -> Button
 var _preset_note: Label
 var _graphics_widgets := {} # setting -> [control, option row from graphics.gd]
@@ -473,32 +472,24 @@ func _show_graphics_values() -> void:
 # ---------------------------------------------------------------------------
 
 func _open_credits() -> void:
-	pause_root.hide()
 	_reveal(credits_root)
-	credits_back.grab_focus()
 
 
+# Just the picture. Click it (or press Esc) to go back.
 func _build_credits_screen() -> Control:
 	var root := CenterContainer.new()
-	var box := _make_panel(root, "Credits", 420)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(root)
 	var picture := TextureRect.new()
 	picture.texture = CREDITS_PICTURE
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	picture.custom_minimum_size = Vector2(0, 300)
-	box.add_child(picture)
-	for line in [
-		["Made by", "flameuurwelcome-dot and FlimLick"],
-		["Engine", "Godot 4.7"],
-		["Mannequin", "Quaternius (CC0)"],
-		["Font", "Space Mono (SIL OFL)"],
-	]:
-		var row := Label.new()
-		row.text = "%s: %s" % line
-		row.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(row)
-	credits_back = _add_button(box, "Back", open_pause)
-	credits_back.theme_type_variation = &"AccentButton"
+	picture.custom_minimum_size = Vector2(560, 560)
+	picture.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed:
+			open_pause()
+	)
+	root.add_child(picture)
 	return root
 
 

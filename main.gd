@@ -25,6 +25,7 @@ const OnlineScript := preload("res://online.gd")
 const PropsScript := preload("res://props.gd")
 const SpawnMenuScript := preload("res://spawn_menu.gd")
 const WorldScript := preload("res://world.gd")
+const Car := preload("res://car.gd")
 const InterfaceTheme := preload("res://interface_theme.tres")
 const LobbyMannequin := preload("res://assets/mannequin.glb")
 
@@ -139,6 +140,10 @@ func _handle_launch_args() -> void:
 		_run_items_test.call_deferred()
 	if "--test-car" in args:
 		_run_car_test.call_deferred()
+	if "--test-bomb" in args:
+		_run_bomb_test.call_deferred()
+	if "--test-fps" in args:
+		_run_fps_test.call_deferred()
 	if "--test-world" in args:
 		_run_world_test.call_deferred()
 	if "--test-ui" in args:
@@ -766,42 +771,150 @@ func _run_items_test() -> void:
 	get_tree().quit()
 
 
-# Developer test (run with  -- --host --test-car): drives a car with a
+# Developer test (run with  -- --test-car): drives a car with a
 # pretend driver (peer 999) and prints how it moved. Forward should be -Z, and
 # steering right should turn it clockwise seen from above (yaw goes down).
 func _run_car_test() -> void:
+	_start_offline_test_game()
 	while not pause_menu.in_game:
 		await get_tree().process_frame
-	props.request_spawn("car", Transform3D(Basis(), Vector3(-20, 0.05, 15)))
+	# On the flat test grid, nose pointing east (+X), with open ground ahead.
+	props.request_spawn("car", Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(85, 0.05, -10)))
 	var car: String = props.get_child(props.get_child_count() - 1).name
 	var chassis: RigidBody3D = props.car_chassis(car)
+	var lowest_upright := [1.0]
 	var report := func(label: String) -> void:
-		var axle: RigidBody3D = props.get_node(car).get_meta("bodies")[1]
-		var steer_angle := (chassis.global_basis.orthonormalized().inverse() * axle.global_basis.orthonormalized() * Basis(Vector3.BACK, -PI / 2.0)).get_euler().y
-		var forward_speed := -(chassis.global_basis.orthonormalized().inverse() * chassis.linear_velocity).z
-		print("CAR TEST %s: at (%.2f, %.2f, %.2f) yaw %.1f deg, upright %.2f, forward speed %.2f m/s, steer %.1f deg" % [label,
+		print("CAR TEST %s: at (%.1f, %.2f, %.1f) yaw %.0f deg, upright %.2f (lowest so far %.2f), forward speed %.1f m/s, steer %.0f deg" % [label,
 				chassis.global_position.x, chassis.global_position.y, chassis.global_position.z,
-				rad_to_deg(chassis.global_basis.get_euler().y), chassis.global_basis.y.y, forward_speed, rad_to_deg(steer_angle)])
+				rad_to_deg(chassis.global_basis.get_euler().y), chassis.global_basis.y.y, lowest_upright[0],
+				Car.forward_speed_of(chassis), rad_to_deg(Car.steering_of(props.get_node(car)))])
 	var drive := func(seconds: float, throttle: float, steer: float, brake: bool) -> void:
 		for i in int(seconds * 60):
 			props._set_drive_input(999, car, throttle, steer, brake)
 			await get_tree().physics_frame
-	await get_tree().create_timer(1.5).timeout
-	report.call("parked")
+			lowest_upright[0] = minf(lowest_upright[0], chassis.global_basis.y.y)
+	# Parked: does it settle on its springs, or keep bouncing?
+	await get_tree().create_timer(1.0).timeout
+	var heights := []
+	for i in 30:
+		await get_tree().physics_frame
+		heights.append(chassis.global_position.y)
+	print("CAR TEST parked: height %.3f..%.3f over half a second" % [heights.min(), heights.max()])
 	props._set_driver_as_host(car, 999)
 	await drive.call(0.5, 0.0, 0.0, false)
 	report.call("after 0.5 s doing nothing")
-	await drive.call(0.5, 1.0, 0.0, false)
-	report.call("after 0.5 s throttle")
-	await drive.call(2.5, 1.0, 0.0, false)
-	report.call("after 3 s full throttle")
-	await drive.call(2.0, 1.0, 1.0, false)
-	report.call("after 2 s throttle + steer right")
-	await drive.call(2.0, 0.0, 0.0, true)
-	report.call("after 2 s braking")
+	for second in 6:
+		await drive.call(1.0, 1.0, 0.0, false)
+		report.call("after %d s full throttle" % (second + 1))
+	await drive.call(0.5, 1.0, 1.0, false)
+	report.call("after 0.5 s throttle + steer right at speed")
+	await drive.call(1.5, 1.0, 1.0, false)
+	report.call("after 2 s throttle + steer right at speed")
+	await drive.call(1.0, 1.0, 0.0, false)
+	var stop_from := chassis.global_position
+	var stop_speed := Car.forward_speed_of(chassis)
+	var stop_time := 0.0
+	while Car.forward_speed_of(chassis) > 0.3 and stop_time < 6.0:
+		await drive.call(1.0 / 60.0, 0.0, 0.0, true)
+		stop_time += 1.0 / 60.0
+	print("CAR TEST braking from %.1f m/s: stopped in %.1f s and %.1f m" % [stop_speed, stop_time, chassis.global_position.distance_to(stop_from)])
 	await drive.call(2.0, -1.0, 0.0, false)
 	report.call("after 2 s reverse")
+	await drive.call(1.0, 0.0, -1.0, false)
+	report.call("after 1 s stopped, steering left")
+	# Tip it onto its roof: it should right itself after a few seconds.
+	chassis.global_transform = Transform3D(Basis(Vector3.FORWARD, PI), chassis.global_position + Vector3.UP * 1.5)
+	await drive.call(5.0, 0.0, 0.0, false)
+	report.call("5 s after being flipped onto its roof")
 	print("CAR TEST driver recorded as ", props._drivers.get(car, 0))
+	get_tree().quit()
+
+
+# Tests started without --host play offline (counts as the host, ID 1), so they don't
+# need port 7777 (which a copy of the game you're playing may be holding).
+func _start_offline_test_game() -> void:
+	if "--host" in OS.get_cmdline_user_args():
+		return
+	_spawn_player(1)
+	_enter_game("Testing")
+
+
+# Developer test (run with  -- --test-fps, not headless): stands in the world and prints
+# the frame rate, the slowest frame and whether the window has focus, once a second.
+# Click in and out of the window while it runs: the numbers should barely change.
+func _run_fps_test() -> void:
+	_start_offline_test_game()
+	while not pause_menu.in_game:
+		await get_tree().process_frame
+	var seconds := 0
+	while seconds < 30:
+		var frames := 0
+		var slowest := 0.0
+		var started := Time.get_ticks_usec()
+		var last := started
+		while Time.get_ticks_usec() - started < 1000000:
+			await get_tree().process_frame
+			var now := Time.get_ticks_usec()
+			slowest = maxf(slowest, (now - last) / 1000.0)
+			last = now
+			frames += 1
+		seconds += 1
+		var rid := get_viewport().get_viewport_rid()
+		RenderingServer.viewport_set_measure_render_time(rid, true)
+		print("FPS TEST %2d s: %d fps, slowest frame %.1f ms, focused %s | process %.2f ms, physics %.2f ms, render cpu %.2f gpu %.2f ms, draw calls %d" % [
+				seconds, frames, slowest, DisplayServer.window_is_focused(),
+				Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+				RenderingServer.viewport_get_measured_render_time_cpu(rid), RenderingServer.viewport_get_measured_render_time_gpu(rid),
+				Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
+	get_tree().quit()
+
+
+# Developer test (run with  -- --test-bomb): a bomb lies still, gets thrown
+# with the Launcher push (mustn't go off yet), then is held up high on the Gravity Gun
+# (mustn't go off) and slammed into the ground (must). Prints how fast things flew.
+func _run_bomb_test() -> void:
+	_start_offline_test_game()
+	while not pause_menu.in_game:
+		await get_tree().process_frame
+	var spawn := func(kind: String, at: Vector3) -> String:
+		props.request_spawn(kind, Transform3D(Basis(), at))
+		return str(props.get_child(props.get_child_count() - 1).name)
+	var bomb: String = spawn.call("bomb", Vector3(-20, 0.05, 15))
+	var second_bomb: String = spawn.call("bomb", Vector3(-20, 0.05, 21))
+	var crates := [spawn.call("crate", Vector3(-17, 0.05, 15)), spawn.call("crate", Vector3(-20, 0.05, 18)), spawn.call("ragdoll", Vector3(-23, 1.0, 15))]
+	await get_tree().create_timer(2.0).timeout
+	print("BOMB TEST lying still for 2 s: bombs still there %s %s" % [props.has_node(bomb), props.has_node(second_bomb)])
+	props.request_push(bomb, Vector3(0, 6, 0)) # a small upward toss
+	await get_tree().create_timer(0.1).timeout
+	print("BOMB TEST right after a Launcher push: still there %s" % props.has_node(bomb))
+	await get_tree().create_timer(1.6).timeout
+	print("BOMB TEST after landing from a small toss: still there %s" % props.has_node(bomb))
+	if not props.has_node(bomb):
+		get_tree().quit()
+		return
+	var body: RigidBody3D = props.get_node(bomb).get_meta("bodies")[0]
+	var high := body.global_position + Vector3(0, 4, 0)
+	props.begin_grab(bomb, 0, Vector3.ZERO, high)
+	for i in 90: # hold it up and wave it about
+		props.update_grab(high + Vector3(sin(i * 0.1) * 2.0, 0, 0))
+		await get_tree().physics_frame
+	print("BOMB TEST held and waved on the Gravity Gun: still there %s" % props.has_node(bomb))
+	if not props.has_node(bomb):
+		get_tree().quit()
+		return
+	print("BOMB TEST held at height %.2f" % body.global_position.y)
+	var fastest := {}
+	for i in 90: # slam it down
+		if props.has_node(bomb):
+			props.update_grab(high + Vector3(0, -10, 0))
+		await get_tree().physics_frame
+		for prop_name in crates:
+			for b: RigidBody3D in props.get_node(prop_name).get_meta("bodies"):
+				fastest[prop_name] = maxf(fastest.get(prop_name, 0.0), b.linear_velocity.length())
+	props.end_grab()
+	print("BOMB TEST after the slam: bomb gone %s, second bomb (6 m away) gone %s" % [not props.has_node(bomb), not props.has_node(second_bomb)])
+	for prop_name in crates:
+		print("BOMB TEST %s (%s) fastest %.1f m/s" % [prop_name, props.kind_of(prop_name), fastest[prop_name]])
 	get_tree().quit()
 
 

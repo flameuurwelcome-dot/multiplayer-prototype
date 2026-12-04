@@ -45,8 +45,8 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `player.gd` | Movement, camera (F5 first/third person), animations, tools, VClip flight |
 | `inventory.gd` | Hotbar inventory (tools you own, keys 1-5 / scroll) and its HUD at the bottom center; local player only |
 | `items.gd` | Tool list (names, slots, colors) and the tool pickup props you press E on |
-| `car.gd` | The car: chassis, two axles, four wheels on hinge motors; host-side drive logic |
-| `props.gd` | Spawned physics props (ragdoll, crate, ball, car, tool pickups), syncing, grab/push/freeze/remove, car drivers, pickups |
+| `car.gd` | The car: a VehicleBody3D on the host (sprung wheels, tire grip, rear-wheel drive), a frozen copy with animated wheels on guests; drive logic, self-righting |
+| `props.gd` | Spawned physics props (ragdoll, crate, ball, car, bomb, tool pickups; no limit on how many), syncing, grab/push/freeze/remove, car drivers, pickups, bomb blasts |
 | `spawn_menu.gd` | Q spawn menu: slim panel on the left edge, sections fold up when you click their heading |
 | `grab_outline.gd`, `grab_outline.gdshader` | Outline drawn on props you can grab |
 | `pause_menu.gd` | Esc menu (room code and players at the top), Settings, Graphics, Controls, a small Credits link (picture: `assets/credits_picture.webp`). Centered panels using `interface_theme.tres` |
@@ -56,7 +56,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `interface_theme.tres` | Shared UI theme (FlimLick's). Use its type variations for new UI |
 | `assets/` | Mannequin model (Quaternius, CC0), Space Mono font (OFL), credits, the sky photo |
 | `donut.gd` | The very detailed donut prop (kind `donut`): mesh built once in code from a fixed seed |
-| `sfx.gd` | Quiet sound effects generated in code (impact, whoosh, zap, pop). The host detects prop impacts and pushes/removes and plays them for everyone (`_play_sound` in `props.gd`) |
+| `sfx.gd` | Quiet sound effects generated in code (impact, whoosh, zap, pop, boom). The host detects prop impacts and pushes/removes and plays them for everyone (`_play_sound` in `props.gd`) |
 | `tools/make_update.py` | Builds `dist/update-N.zip` + `dist/version.json` |
 | `export_presets.cfg` | Windows and Linux export presets (output in `builds/`) |
 
@@ -77,8 +77,17 @@ Almost everything is built in code. The `.tscn` files are tiny.
   `request_remove`, `begin_grab`/`end_grab(freeze)` in `props.gd`) and the host does it for everyone.
 - Cars are props too (kind `car`). The host keeps who drives which car (`_drivers`, sent to
   everyone with `_set_driver`); the driver sends throttle/steer/brake every physics frame
-  (`send_drive_input`) and the host turns them into hinge-motor commands (`car.gd`). The
-  driver's player sits at `Car.SEAT` with its collision off on every computer.
+  (`send_drive_input`) and the host turns them into engine force, brake and steering on
+  its VehicleBody3D (`Car.apply_drive`). Only the car body is synced; its steering angle and
+  wheel heights ride along at the end of the pose (`Car.wheel_state`), and guests spin
+  their wheels from how fast the copy moves (`Car.animate_copy`). The driver's player sits
+  at `Car.SEAT` with its collision off on every computer.
+- Bombs (kind `bomb`): the host sets one off when it hits something hard (contact plus a
+  sudden velocity change; while held on the Gravity Gun only a sudden stop counts), not
+  for 1 s after spawning or right after a Launcher/Hands push. `_explode_as_host` removes
+  it, plays `_play_explosion` everywhere and sets the velocity of every prop within
+  `BLAST_RADIUS` (each part of a prop the same, so ragdolls fly whole). Other bombs in
+  range go off 0.12 s later. Players are not knocked back.
 - Tool pickups are props of kind `pickup_<tool>`. E asks the host (`request_pickup`); the
   host deletes the pickup and sends the tool to that player (`tool_received`). The host
   spawns a car and two of each tool near the spawn box when a game starts (not with
@@ -121,8 +130,14 @@ has in memory, not what's on disk.
   spawns props and grabs one), `--test-client` (client grabs a prop, then checks tool
   launch, freeze and remove). Run the host with `--test-props` and the guest
   with `--test-client` together.
-- `--test-car` (with `--host`): drives a car with a pretend driver and prints speed, yaw,
-  steering and whether it stays upright.
+- `--test-car`: drives a car on the test grid with a pretend driver and prints springs
+  settling, acceleration, speed, yaw, steering, braking distance, reverse and whether it
+  rights itself after being flipped. `--test-bomb`: a bomb must survive lying still, a
+  Launcher toss and being waved on the Gravity Gun, then go off when slammed down; prints
+  how fast nearby props flew. Both play offline (no `--host` needed, so port 7777 can be
+  in use by a copy of the game the owner is playing).
+- `--test-fps` (not headless): prints FPS, slowest frame and window focus once a second
+  for 30 s. Uses the saved settings (so fullscreen if that's on).
 - `--test-items` (guest; host with plain `--host` and a long `--quit-after`, e.g. 4000, or
   the host quits first and the guest's props vanish): picks up tools, drops one, uses the
   Launcher, then drives the starting car with real key presses and gets out with E.
@@ -130,7 +145,8 @@ has in memory, not what's on disk.
   checks ground collision and saves screenshots of the map and the tool HUD as
   `world_test_*.png` in `%APPDATA%\Godot\app_userdata\Multiplayer Prototype\`.
 - `--test-ui` (not headless, same as above) saves `ui_test_*.png` of every menu (main menu,
-  settings, HUD, spawn menu, pause, controls). Doesn't open the network port.
+  settings, HUD, spawn menu, pause, controls). Doesn't open the network port. It changes the
+  saved graphics settings in `settings.cfg`: back that file up and put it back afterwards.
 - Read the output for `SCRIPT ERROR` / `ERROR` lines.
 - Windows shows a firewall prompt the first time a new exe hosts. The owner has to click Allow.
 
@@ -145,8 +161,11 @@ distance, hold R to rotate, R + Ctrl snaps 45 degrees, right click freezes it in
 grabbing again unfreezes), 3 Launcher (right click picks a prop up and holds it in front of
 you, click fires it; click without holding punts what you aim at), 4 Remover (click
 deletes a prop).
-Car: E to get in or out. W/S throttle and reverse, A/D steer, Space brake. A car with
-nobody in it keeps its handbrake on.
+Car: E to get in or out. W/S throttle and reverse (S brakes first when rolling forward),
+A/D steer (less at speed), Space brake. A car with nobody in it keeps its handbrake on. A
+car stuck on its roof flips back onto its wheels after 2.5 s.
+Bomb (Q menu): smack it into something (drop it, slam it with the Gravity Gun, launch it at
+a wall) and it blows everything nearby away.
 
 Map: spawn box at the center of a grassy clearing; the grey test grid (150 x 150 m, with
 ramps, stairs, cubes, a wall and a 20 m tower) is about 75 m east; mountains ring the
@@ -165,9 +184,14 @@ barely visible. The host spawns one donut near the spawn box with the starting i
   tried and ragdoll shins got stuck inside it, which broke grabbing ragdolls.
 - The player can't climb steps taller than about 0.12 m (no step-up logic), so the test
   area's stairs use 0.12 m steps.
+- Fullscreen is a borderless window the size of the screen (`settings.apply_display`), not
+  Godot's fullscreen modes. On the owner's PC both Godot fullscreen modes (even in an empty
+  project) dropped to ~250 FPS with a 50 ms freeze every second while the window had focus.
 
 ## Status (keep this short and current)
 
 - Published update: version 15 (graphics menu with presets, slim left spawn menu,
   pop-ups top right, credits screen). Version 14 centered and simplified the menus.
+- Not yet published: bomb, no prop limit, VehicleBody3D car, picture-only credits,
+  smooth fullscreen.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

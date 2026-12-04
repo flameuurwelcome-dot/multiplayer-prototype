@@ -1,11 +1,11 @@
 extends RefCounted
 
 ## Sound effects, made in code (no audio files), short and quiet on purpose.
-## Sfx.play(parent, "impact" / "whoosh" / "zap" / "pop", where, strength 0..1)
+## Sfx.play(parent, "impact" / "whoosh" / "zap" / "pop" / "boom", where, strength 0..1)
 
 const RATE := 22050
 const LOUDNESS_DB := -10.0 # at full strength; everything else is quieter
-const LENGTHS := {"impact": 0.25, "whoosh": 0.35, "zap": 0.22, "pop": 0.09}
+const LENGTHS := {"impact": 0.25, "whoosh": 0.35, "zap": 0.22, "pop": 0.09, "boom": 1.4}
 
 static var _streams := {}
 
@@ -19,8 +19,8 @@ static func play(parent: Node, sound: String, where: Vector3, strength := 1.0) -
 	player.stream = _streams[sound]
 	player.volume_db = LOUDNESS_DB + linear_to_db(clampf(strength, 0.05, 1.0))
 	player.pitch_scale = randf_range(0.88, 1.12) # so repeats don't sound copy-pasted
-	player.unit_size = 6.0
-	player.max_distance = 70.0
+	player.unit_size = 20.0 if sound == "boom" else 6.0 # a bomb carries further
+	player.max_distance = 250.0 if sound == "boom" else 70.0
 	parent.get_tree().root.add_child(player) # not under parent: Props must only hold props
 	player.global_position = where
 	player.play()
@@ -51,6 +51,10 @@ static func _make(sound: String) -> AudioStreamWAV:
 			"zap": # a falling buzz
 				phase += TAU * lerpf(900.0, 180.0, t / length) / RATE
 				s = signf(sin(phase)) * 0.35 * exp(-t * 12.0)
+			"boom": # a sharp crack that rolls into a long low rumble
+				muffled = lerpf(muffled, noise, 0.03 + 0.25 * exp(-t * 30.0))
+				phase += TAU * lerpf(70.0, 32.0, minf(t / 0.6, 1.0)) / RATE
+				s = (muffled * 3.0 + sin(phase) * 0.9) * exp(-t * 3.2) + noise * 0.8 * exp(-t * 40.0)
 			"pop": # a short rising blip
 				phase += TAU * lerpf(400.0, 900.0, t / length) / RATE
 				s = sin(phase) * 0.6 * exp(-t * 30.0)
