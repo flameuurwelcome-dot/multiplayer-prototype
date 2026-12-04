@@ -24,8 +24,8 @@ Red Bricks 04: https://polyhaven.com/a/red_bricks_04
 Plywood: https://polyhaven.com/a/plywood
 Color maps were sourced at 1K. Normal maps were downsampled to 512 pixels.
 
-Sedan mesh and embedded textures
-Provided from the Casual Driving Simulator project (Models/sedan/sedan.glb).
+Sedan mesh, paint, and materials
+Provided from the Casual Driving Simulator project (Models/sedan).
 
 Wide Awake Market materials from Poly Haven, CC0 1.0
 Square Floor by Rob Tuytel — https://polyhaven.com/a/square_floor

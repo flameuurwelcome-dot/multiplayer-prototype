@@ -1,0 +1,10 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://bpac6qqjufynh"]
+
+[ext_resource type="Texture2D" path="res://assets/vehicles/sedan_original_body.png" id="1_3n0g8"]
+
+[resource]
+resource_name = "Body_5"
+albedo_texture = ExtResource("1_3n0g8")
+metallic_specular = 0.59
+roughness = 0.03
+roughness_texture_channel = 1
