@@ -32,6 +32,11 @@ Pick up a **Cube Resizer** with E, equip it with **5**, and drag a highlighted f
 In the pause menu (or Settings on the main menu): camera mode, mouse sensitivity, invert Y, field of view,
 fullscreen, VSync, max FPS and an FPS counter. They're saved automatically and remembered next time.
 
+If FPS drops when the window has focus, press the backtick key in a match and run `perf`. For the
+next 30 seconds, keep the camera still for a few seconds, move the mouse, then Alt+Tab out and back.
+Run `perf copy` after the report is ready to copy the results. A copy is saved as `focus-performance.txt`
+in the game's user data folder.
+
 ## Updates (no need to resend the game)
 When the game starts, `boot.gd` checks this GitHub repo (`dist/version.json`). If there's a newer
 version it downloads `dist/update-<N>.zip` (just the game's scripts/scenes, a few KB), checks its

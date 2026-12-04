@@ -149,8 +149,8 @@ has in memory, not what's on disk.
 - `--protogen` (any run) turns the protogen look on without saving it; the client test
   prints whether it sees the host as a protogen. `--test-ui` also screenshots the secret
   switch and the protogen from the front, side and back.
-- `--test-fps` (not headless): prints FPS, slowest frame and window focus once a second
-  for 30 s. Uses the saved settings (so fullscreen if that's on).
+- `--test-fps` (not headless): records frame timings and window focus for 30 s using the saved
+  display settings. In a match, the console's `perf` records the same report and `perf copy` copies it.
 - `--test-items` (guest; host with plain `--host` and a long `--quit-after`, e.g. 4000, or
   the host quits first and the guest's props vanish): picks up tools, drops one, uses the
   Launcher, then drives the starting car with real key presses and gets out with E.
@@ -216,6 +216,5 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 29 adds Wide Awake Market, host rules and console, a
-  synchronized atmosphere clock, and Sapling trees and foliage on both maps.
+- Published update: version 30 adds the `perf` console capture for diagnosing focus-related FPS drops.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
