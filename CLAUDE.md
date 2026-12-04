@@ -116,11 +116,12 @@ has in memory, not what's on disk.
 
 ## Controls
 
-WASD move (Shift sprint, Ctrl walk), Space jump, click to capture the mouse, Q spawn
+WASD move (Shift sprint, Ctrl crouch), Space jump, click to capture the mouse, Q spawn
 menu, V VClip flight (Space up, Ctrl down), F5 camera, Esc pause menu.
 Tools: 1-4 or scroll to switch. 1 Hands (click shoves), 2 Grabber (hold click, scroll for
 distance, right click freezes it in place; grabbing again unfreezes), 3 Launcher (click
-launches, right click pulls), 4 Remover (click deletes a prop).
+launches, right click pulls), 4 Remover (click deletes a prop). While holding a prop,
+hold R and move the mouse to rotate it (R + Ctrl snaps to 45 degrees).
 
 Map: spawn box at the center of a grassy clearing; the grey test grid (150 x 150 m, with
 ramps, stairs, cubes, a wall and a 20 m tower) is about 75 m east; mountains ring the
