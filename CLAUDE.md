@@ -55,6 +55,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `interface_theme.tres` | Shared UI theme (FlimLick's). Use its type variations for new UI |
 | `assets/` | Mannequin model (Quaternius, CC0), Space Mono font (OFL), credits |
 | `tools/make_update.py` | Builds `dist/update-N.zip` + `dist/version.json` |
+| `.claude/skills/ponytail/` | `/ponytail` skill for Claude: smallest change that works (not part of the game) |
 | `export_presets.cfg` | Windows and Linux export presets (output in `builds/`) |
 
 Almost everything is built in code. The `.tscn` files are tiny.
