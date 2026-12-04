@@ -5,6 +5,9 @@ enum State { GROUND, TAKEOFF, AIR, LAND, FLY, SEATED, STRIKE }
 const STATES := [&"ground", &"takeoff", &"air", &"land", &"fly", &"seated", &"strike"]
 const DIRECTIONS := ["forward", "right", "back", "left"]
 const POINTS := [Vector2.DOWN, Vector2.RIGHT, Vector2.UP, Vector2.LEFT]
+const WALK_FORWARD_SPEED := 2.25
+const WALK_BACK_SPEED := 1.65
+const WALK_SIDE_SPEED := 1.80
 
 var phase := 0.0
 var moving := 0.0
@@ -21,6 +24,8 @@ var _profiles := {}
 var _state := -1
 var _velocity := Vector2.ZERO
 var _crouch := 0.0
+var _jog := 0.0
+var _sprint := 0.0
 var _remote_phase := -1.0
 
 
@@ -102,9 +107,17 @@ func reset() -> void:
 	moving = 0.0
 	_velocity = Vector2.ZERO
 	stride_offset = Vector2.ZERO
+	_jog = 0.0
+	_sprint = 0.0
 	_remote_phase = -1.0
 	_state = -1
 	steps = 0
+
+
+static func walk_speed(travel: Vector2) -> float:
+	var straight := WALK_FORWARD_SPEED if travel.y >= 0.0 else WALK_BACK_SPEED
+	var lateral := absf(travel.x) / maxf(absf(travel.x) + absf(travel.y), 0.001)
+	return lerpf(straight, WALK_SIDE_SPEED, lateral)
 
 
 func update(state: int, travel: Vector2, low: bool, delta: float) -> void:
@@ -118,13 +131,18 @@ func update(state: int, travel: Vector2, low: bool, delta: float) -> void:
 		direction = _velocity / (absf(_velocity.x) + absf(_velocity.y))
 	grounded = state == State.GROUND
 	moving = move_toward(moving, smoothstep(0.12, 0.95, speed), delta * 9.0) if grounded else 0.0
-	var jog := smoothstep(1.15, 3.2, speed)
+	# A full walking input stays in the walk cycle. Blend up with actual momentum.
+	var walk_pace := walk_speed(direction)
+	var jog := smoothstep(walk_pace + 0.12, lerpf(3.65, 4.25, maxf(direction.y, 0.0)), speed)
 	var sprint := smoothstep(4.3, 7.7, speed) * smoothstep(0.26, 0.79, direction.y)
-	var gait := _profile("walk").lerp(_profile("jog"), jog)
+	_jog = move_toward(_jog, jog, delta * 6.0)
+	_sprint = move_toward(_sprint, sprint, delta * 5.0)
+	var gait := _profile("walk").lerp(_profile("jog"), _jog)
 	var fast: Dictionary = _profiles["sprint"]
-	gait = gait.lerp(Vector3(fast.distance, fast.stance[0], fast.stance[1]), sprint)
+	gait = gait.lerp(Vector3(fast.distance, fast.stance[0], fast.stance[1]), _sprint)
 	gait = gait.lerp(_profile("crouch"), _crouch)
-	var cadence := minf(speed / gait.x, lerpf(2.6, 2.1, _crouch))
+	var standing_cadence := lerpf(1.6, 2.6, _jog)
+	var cadence := minf(speed / gait.x, lerpf(standing_cadence, 2.1, _crouch))
 	if grounded and moving > 0.02:
 		phase = fposmod(phase + delta * cadence, 1.0)
 	var advance := fposmod(phase - previous, 1.0)
@@ -148,8 +166,8 @@ func update(state: int, travel: Vector2, low: bool, delta: float) -> void:
 	_tree.set("parameters/walk/blend_position", direction)
 	_tree.set("parameters/jog/blend_position", direction)
 	_tree.set("parameters/crouch/blend_position", direction)
-	_tree.set("parameters/speed/blend_amount", jog)
-	_tree.set("parameters/max_speed/blend_amount", sprint)
+	_tree.set("parameters/speed/blend_amount", _jog)
+	_tree.set("parameters/max_speed/blend_amount", _sprint)
 	_tree.set("parameters/stride/seek_request", phase)
 	_tree.set("parameters/crouch_stride/seek_request", phase)
 	_tree.set("parameters/standing/blend_amount", moving)

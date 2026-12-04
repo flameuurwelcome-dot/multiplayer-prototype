@@ -21,7 +21,6 @@ const AvatarRig := preload("res://avatar_rig.gd")
 const AvatarModel := preload("res://avatar_model.gd")
 const GrabBeam := preload("res://grab_beam.gdshader")
 
-const WALK_SPEED := 3.35
 const SPRINT_SPEED := 8.5 # hold Shift
 const CROUCH_SPEED := 1.4
 const JUMP_VELOCITY := 5.15
@@ -409,7 +408,6 @@ func _move_from_keyboard(delta: float) -> void:
 	# While the pause menu is open we ignore the keyboard (but still fall, etc.).
 	var input_dir := Vector2.ZERO
 	var jump := false
-	var speed := WALK_SPEED
 	var wants_crouch: bool = not settings.menu_open and not settings.spawn_menu_open and Input.is_key_pressed(KEY_CTRL) and not _wants_grab_rotation()
 	if wants_crouch:
 		_set_crouched(true)
@@ -425,11 +423,12 @@ func _move_from_keyboard(delta: float) -> void:
 		if Input.is_physical_key_pressed(KEY_D):
 			input_dir.x += 1.0
 		jump = jump_pressed and not crouched
-		if crouched:
-			speed = CROUCH_SPEED
-		elif Input.is_key_pressed(KEY_SHIFT):
-			speed = SPRINT_SPEED
 	input_dir = input_dir.normalized()
+	var speed := PlayerMotion.walk_speed(Vector2(input_dir.x, -input_dir.y))
+	if crouched:
+		speed = CROUCH_SPEED
+	elif not settings.menu_open and Input.is_key_pressed(KEY_SHIFT):
+		speed = SPRINT_SPEED
 
 	# Make "forward" mean the way the camera is looking.
 	var direction := cam_yaw.global_transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)
