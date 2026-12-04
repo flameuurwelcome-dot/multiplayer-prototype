@@ -77,6 +77,7 @@ var pause_menu # the Esc menu (see pause_menu.gd)
 
 
 func _ready() -> void:
+	get_tree().physics_interpolation = true
 	get_window().content_scale_size = Vector2i(1280, 720)
 	get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
@@ -410,6 +411,7 @@ func _build_lobby_preview() -> void:
 			animation.play(PlayerScript.ANIMATIONS[0])
 
 	lobby_camera = Camera3D.new()
+	lobby_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	lobby_camera.fov = 43
 	lobby_camera.h_offset = -2.5
 	add_child(lobby_camera)
