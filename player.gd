@@ -53,11 +53,11 @@ var was_on_floor := true
 var land_timer := 0.0
 
 # Grabbing (only used by the player who owns this body)
-const GrabOutline := preload("res://grab_outline.tres")
+const GrabOutline := preload("res://grab_outline.gd")
 
 var grab_line: MeshInstance3D
 var grab_body: Node3D
-var grab_outline_meshes: Array[Node] = []
+var grab_outline: CanvasLayer
 var grabbing := false
 var grab_prop := ""
 var grab_part := 0
@@ -75,6 +75,8 @@ func _ready() -> void:
 	if is_multiplayer_authority():
 		_build_camera()
 		_build_grab_line()
+		grab_outline = GrabOutline.new()
+		add_child(grab_outline)
 		_set_first_person(settings.camera_first_person)
 	_play_animation(Anim.IDLE)
 
@@ -86,6 +88,7 @@ func _process(_delta: float) -> void:
 	camera.fov = settings.fov
 	if settings.camera_first_person != first_person:
 		_set_first_person(settings.camera_first_person)
+	_update_grab_visuals()
 
 
 func _physics_process(delta: float) -> void:
@@ -175,6 +178,7 @@ func _move_from_keyboard(delta: float) -> void:
 	if position.y < -30.0:
 		position = Vector3(0.0, 3.0, 0.0) # back on top of the white spawn box
 		velocity = Vector3.ZERO
+		reset_physics_interpolation()
 
 
 # ---------------------------------------------------------------------------
@@ -263,6 +267,7 @@ func _toggle_vclip() -> void:
 		vclip_start = global_position
 	elif global_position.y < -30.0 or test_move(global_transform, Vector3.ZERO, null, safe_margin, true):
 		global_position = vclip_start
+		reset_physics_interpolation()
 
 
 # What's in the middle of the screen? Returns the ray hit (or {} if nothing).
@@ -284,19 +289,14 @@ func _try_grab() -> void:
 	grab_local_point = grab_body.to_local(hit.position) # the exact spot you clicked on
 	grab_distance = clampf(camera.global_position.distance_to(hit.position), GRAB_MIN_DISTANCE, GRAB_MAX_DISTANCE)
 	grabbing = true
-	grab_outline_meshes = grab_body.get_parent().find_children("*", "MeshInstance3D", true, false)
-	for mesh: MeshInstance3D in grab_outline_meshes:
-		mesh.material_overlay = GrabOutline
+	grab_outline.show_prop(grab_body.get_parent())
 
 
 func _release_grab() -> void:
 	if grabbing:
 		grabbing = false
 		grab_line.hide()
-		for mesh: MeshInstance3D in grab_outline_meshes:
-			if is_instance_valid(mesh):
-				mesh.material_overlay = null
-		grab_outline_meshes.clear()
+		grab_outline.clear()
 		grab_body = null
 		props.end_grab()
 
@@ -310,8 +310,16 @@ func _update_grab() -> void:
 		return
 	var target := camera.global_position - camera.global_transform.basis.z * grab_distance
 	props.update_grab(grab_prop, grab_part, grab_local_point, target)
-	var origin := cam_yaw.to_global(Vector3(0.32, -0.37, -0.28))
-	var attachment := grab_body.to_global(grab_local_point)
+
+
+func _update_grab_visuals() -> void:
+	if not grabbing or not is_instance_valid(grab_body):
+		return
+
+	var render_offset := get_global_transform_interpolated().origin - global_position
+	grab_outline.sync_camera(camera, camera.global_position + render_offset)
+	var origin := cam_yaw.to_global(Vector3(0.32, -0.37, -0.28)) + render_offset
+	var attachment := grab_body.get_global_transform_interpolated() * grab_local_point
 	var line := attachment - origin
 	var length := line.length()
 	if length < 0.01:
@@ -336,6 +344,7 @@ func _build_grab_line() -> void:
 
 	grab_line = MeshInstance3D.new()
 	grab_line.top_level = true
+	grab_line.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	grab_line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	grab_line.mesh = beam
 	grab_line.material_override = material
@@ -428,6 +437,8 @@ func _build_body() -> void:
 func _build_camera() -> void:
 	# yaw pivot (left/right) -> pitch pivot (up/down) -> camera
 	cam_yaw = Node3D.new()
+	# Interpolate body motion while applying mouse look at render speed.
+	cam_yaw.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	cam_yaw.position.y = EYE_HEIGHT
 	add_child(cam_yaw)
 
@@ -436,6 +447,7 @@ func _build_camera() -> void:
 	cam_yaw.add_child(cam_pitch)
 
 	camera = Camera3D.new()
+	camera.set_cull_mask_value(GrabOutline.MASK_LAYER, false)
 	camera.position = THIRD_PERSON_OFFSET
 	cam_pitch.add_child(camera)
 	camera.make_current()
