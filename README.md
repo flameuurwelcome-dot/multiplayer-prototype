@@ -1,0 +1,50 @@
+# Multiplayer Prototype
+
+Two players, one empty world, moving around together. Made with Godot 4.7 (standard version, not .NET).
+
+## Run it
+1. Open Godot, click **Import**, pick this folder's `project.godot`.
+2. Press **F5** (or the play button).
+
+## Test multiplayer on one PC
+1. In Godot: **Debug > Customize Run Instances**, tick **Enable Multiple Instances**, set it to 2.
+2. Press F5. Two windows open.
+3. Window 1: **Host game**. Window 2: leave the IP as `127.0.0.1`, **Join game**.
+
+## Play with a friend
+- **Room code (any network, no port forwarding):** host clicks Host and reads out the 6-letter room code
+  at the top of their screen. The friend types it under "Room code" and clicks Join with code.
+  Behind the scenes (see `online.gd`): both games find their public address with a STUN server, swap
+  addresses through a public MQTT broker (broker.hivemq.com), then punch a direct UDP path through
+  both routers. Doesn't work on every network (phone hotspots, some school/work Wi-Fi).
+- **Same Wi-Fi:** the friend can also join by the host's IP shown on screen.
+- **Backup for tough networks:** the host forwards port **7777 UDP** on their router and the friend
+  joins by the host's public IP.
+
+## Controls
+WASD move, Space jump, click to look around with the mouse, F5 switches first/third person, Esc opens the pause menu.
+
+## Settings
+In the pause menu (or Settings on the main menu): camera mode, mouse sensitivity, invert Y, field of view,
+fullscreen, VSync, max FPS and an FPS counter. They're saved automatically and remembered next time.
+
+## Updates (no need to resend the game)
+When the game starts, `boot.gd` checks this GitHub repo (`dist/version.json`). If there's a newer
+version it downloads `dist/update-<N>.zip` (just the game's scripts/scenes, a few KB), checks its
+SHA-256 fingerprint, and loads it on top of the original files. No internet = it just starts.
+
+To publish an update: bump the number in `version.txt`, run `python tools/make_update.py`, and push
+`dist/` to GitHub. Players get it the next time they launch (GitHub can take ~5 minutes to show it).
+Can't be updated this way: `boot.gd` itself, project settings, the Godot engine version. Those need
+a new full download.
+
+## Files
+- `main.gd` builds the world and menu, and handles hosting/joining.
+- `player.gd` is the player: movement, camera, and sending position to the other player.
+- `pause_menu.gd` is the Esc menu and the Settings screen.
+- `settings.gd` holds the settings and saves/loads them.
+- `online.gd` does room codes: STUN, the MQTT handshake and UDP hole punching.
+- `mqtt_client.gd` is a tiny MQTT client used by `online.gd`.
+- `boot.gd` / `boot.tscn` run first: the updater.
+- `version.txt` is the game version. `tools/make_update.py` packages an update into `dist/`.
+- `Test multiplayer.bat` opens two windows already hosting/joining. `Open in Godot editor.bat` opens the project.
