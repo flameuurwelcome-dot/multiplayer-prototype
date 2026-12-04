@@ -37,16 +37,22 @@ off blaster damage between players and prop impact damage on the game setup scre
 ## Player models
 
 Open **Esc → Player Model** in a match, or **Settings → Player Model** from the title screen.
-Choose a rigged, self-contained GLB or a Garry’s Mod Source `.mdl`. Keep the `.vvd` and
-`.vtx` files beside the `.mdl` and preserve the addon's `models/` and `materials/` folders
-after extraction.
+Paste a Garry’s Mod Workshop link and select **Load Workshop**. For a collection,
+choose an addon first. Choose a player model, adjust any skins or bodygroups it offers,
+then select **Preview model** and **Use this model**.
 
-Source conversion runs through Blender and downloads the pinned [SourceIO release](https://github.com/REDxEYE/SourceIO/releases/tag/5.5.4)
-on first use. Use **Blender location…** if the game cannot find your install. The preview
-can spin and turn by 90°. **Save GLB…** saves the converted model. **Use this model** shares
-the GLB with the current match and saves your choice for the next one. Other players
-receive only the GLB and can see the model without installing Blender. **Use mannequin**
-switches back to the stock appearance.
+The game fetches public addons and their required Workshop items from Steam. It uses
+[Valve SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) when an item has
+no direct download, and reads installed Source game materials when available.
+[SourceIO](https://github.com/REDxEYE/SourceIO/releases/tag/5.5.4) converts the model,
+rig, and materials into a GLB. On 64-bit Windows and Linux, the first conversion
+downloads portable Blender if Blender is missing. App-specific Source shaders are
+converted to glTF materials.
+
+**Open file…** also accepts a Garry’s Mod addon `.gma`, a Source `.mdl` with its
+`.vvd` and `.vtx` files, or a rigged, self-contained `.glb`. **Save GLB…** exports
+the previewed model. The selected model persists across matches and other players
+receive its GLB automatically.
 
 ## Settings
 In the pause menu (or Settings on the main menu): camera mode, mouse sensitivity, invert Y, field of view,
