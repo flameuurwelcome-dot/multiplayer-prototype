@@ -40,7 +40,7 @@ func _ready() -> void:
 	layer = 10 # draw on top of the HUD and main menu
 
 	backdrop = ColorRect.new()
-	backdrop.color = Color(0.026, 0.04, 0.031, 0.76)
+	backdrop.color = Color(0.03, 0.035, 0.045, 0.76)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(backdrop) # also stops clicks from reaching the game
 
@@ -158,9 +158,35 @@ func _build_match_screen() -> Control:
 	box.add_child(match_players)
 	box.add_child(HSeparator.new())
 
-	var controls := Label.new()
-	controls.text = "Controls\nWASD   Move  (Shift sprint, Ctrl walk)\nSpace   Jump\nClick   Capture mouse to look\nHold left mouse   Grab things (scroll = closer/further)\nQ   Spawn menu\nF5   Switch camera\nEsc   Pause menu"
+	var controls_heading := Label.new()
+	controls_heading.text = "Controls"
+	controls_heading.theme_type_variation = &"TechnicalLabel"
+	box.add_child(controls_heading)
+
+	var controls := GridContainer.new()
+	controls.columns = 2
+	controls.add_theme_constant_override("h_separation", 24)
+	controls.add_theme_constant_override("v_separation", 6)
 	box.add_child(controls)
+	for binding in [
+		["WASD", "Move"],
+		["Shift / Ctrl", "Sprint / walk"],
+		["Space", "Jump"],
+		["Click / hold", "Capture mouse / grab"],
+		["Scroll", "Adjust grab distance"],
+		["Q", "Spawn menu"],
+		["V", "Toggle VClip flight"],
+		["Space / Ctrl", "Ascend / descend in VClip"],
+		["F5", "Switch camera"],
+		["Esc", "Pause menu"],
+	]:
+		var key := Label.new()
+		key.text = binding[0]
+		key.theme_type_variation = &"KeyLabel"
+		controls.add_child(key)
+		var action := Label.new()
+		action.text = binding[1]
+		controls.add_child(action)
 
 	match_back = _add_button(box, "Back", open_pause)
 	match_back.theme_type_variation = &"AccentButton"
@@ -339,6 +365,7 @@ func _make_panel(root: CenterContainer, title_text: String, min_width: int) -> V
 
 	var title := Label.new()
 	title.text = title_text
+	title.theme_type_variation = &"TechnicalLabel"
 	title.add_theme_font_size_override("font_size", 36)
 	box.add_child(title)
 	return box

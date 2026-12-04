@@ -24,7 +24,7 @@ On Linux, run `./tools/open-godot.sh` from the repository to open it in the edit
   joins by the host's public IP.
 
 ## Controls
-WASD move, Space jump, click to look around with the mouse, F5 switches first/third person, Esc opens the pause menu.
+WASD moves, Space jumps, and clicking captures the mouse. Q opens the spawn menu. V toggles VClip flight, with Space to ascend and Ctrl to descend. F5 switches camera view. Open **Esc > Match Info** for all controls.
 
 ## Settings
 In the pause menu (or Settings on the main menu): camera mode, mouse sensitivity, invert Y, field of view,

@@ -41,11 +41,12 @@ func _ready() -> void:
 
 	var title := Label.new()
 	title.text = "Spawn menu"
+	title.theme_type_variation = &"TechnicalLabel"
 	title.add_theme_font_size_override("font_size", 30)
 	box.add_child(title)
 
 	var hint := Label.new()
-	hint.text = "Click to spawn where you're aiming.\nHold Q and let go to close, or tap Q to keep it open."
+	hint.text = "Select a prop to spawn it where you’re aiming.\nHold Q for quick access or tap to toggle."
 	hint.theme_type_variation = &"MutedLabel"
 	box.add_child(hint)
 
@@ -64,7 +65,7 @@ func _ready() -> void:
 
 	box.add_child(HSeparator.new())
 	var clear_button := Button.new()
-	clear_button.text = "Remove everything"
+	clear_button.text = "Clear spawned props"
 	clear_button.focus_mode = Control.FOCUS_NONE
 	clear_button.pressed.connect(clear_requested.emit)
 	box.add_child(clear_button)
