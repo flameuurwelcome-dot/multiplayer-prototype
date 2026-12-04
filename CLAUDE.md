@@ -221,7 +221,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update 35 imports player models from Steam Workshop links, including
-  collections and required texture addons. Version 33 improved prop replication
-  and added the supplied sedan materials.
+- Published update 36 uses Windows tar to speed up the first Blender setup. Update 35
+  added Steam Workshop player models, collections, and required texture addons.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
