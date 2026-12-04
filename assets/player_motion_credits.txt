@@ -1,0 +1,16 @@
+Sandbox character motion
+
+Neutral and crouched directional locomotion and idle motions are adapted from
+The 100STYLE Dataset by Ian Mason. https://www.ianxmason.com/100style/
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Sprint, jump, landing, seated pose, and sparring punch motions are adapted
+from the Universal Animation Library by Quaternius and exported by KinemIQ.
+https://quaternius.com/packs/universalanimationlibrary.html
+https://huggingface.co/datasets/Kinemiq/free-game-animations
+CC0 1.0 Universal. https://creativecommons.org/publicdomain/zero/1.0/
+
+The game uses selected portions of the motion. Clips were trimmed, retimed,
+looped where appropriate, retargeted to the mannequin, and edited for in-place
+movement. Motion is combined at runtime with terrain contact and reach IK.

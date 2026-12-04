@@ -1,0 +1,101 @@
+extends SceneTree
+
+const Motion := preload("res://player_motion.gd")
+
+func _initialize() -> void:
+	run.call_deferred()
+
+
+func _key(code: Key, pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.keycode = code
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func _platform(parent: Node3D, center: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	parent.add_child(body)
+	body.position = center
+	var collider := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	collider.shape = box
+	body.add_child(collider)
+
+
+func _sample(player: CharacterBody3D, ticks: int) -> Dictionary:
+	var states := {}
+	var skeleton: Skeleton3D = player.footstep_skeleton
+	for i in ticks:
+		await physics_frame
+		await process_frame
+		states[player.current_anim] = true
+		for foot in 2:
+			var toe: int = player.footstep_bones[foot]
+			var point := skeleton.to_global(skeleton.get_bone_global_pose(toe).origin)
+			assert(point.is_finite() and point.distance_to(player.position) < 2.0)
+	return states
+
+
+func run() -> void:
+	var game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	game._start_offline_test_game()
+	var player: CharacterBody3D = game.players_root.get_node("1")
+	_platform(game, Vector3(0.0, 40.0, 0.0), Vector3(120.0, 0.4, 120.0))
+	player.position = Vector3(0.0, 40.6, 0.0)
+	player.reset_physics_interpolation()
+	await _sample(player, 55)
+
+	_key(KEY_W, true)
+	await _sample(player, 60)
+	assert(player.motion_velocity.y > 3.0 and player.motion.moving > 0.9)
+	_key(KEY_W, false)
+	_key(KEY_S, true)
+	await _sample(player, 55)
+	assert(player.motion_velocity.y < -3.0 and player.motion.moving > 0.9)
+	_key(KEY_S, false)
+	_key(KEY_A, true)
+	await _sample(player, 55)
+	assert(player.motion_velocity.x < -1.5)
+	_key(KEY_A, false)
+	_key(KEY_D, true)
+	await _sample(player, 55)
+	assert(player.motion_velocity.x > 1.5)
+	_key(KEY_D, false)
+
+	_key(KEY_CTRL, true)
+	_key(KEY_W, true)
+	await _sample(player, 55)
+	var rig: Skeleton3D = player.footstep_skeleton
+	var head := rig.to_global(rig.get_bone_global_pose(rig.find_bone("DEF-head")).origin)
+	assert(player.crouched and head.y - player.position.y < 1.23)
+	_key(KEY_W, false)
+	_key(KEY_CTRL, false)
+
+	_key(KEY_SPACE, true)
+	var air := await _sample(player, 20)
+	_key(KEY_SPACE, false)
+	var landing := await _sample(player, 75)
+	assert(air.has(Motion.State.TAKEOFF) and air.has(Motion.State.AIR))
+	assert(landing.has(Motion.State.LAND) and landing.has(Motion.State.GROUND))
+
+	for i in 3:
+		_platform(game, Vector3(20.0, 40.2, -1.2 - i * 1.15),
+			Vector3(4.0, 0.28 * (i + 1), 1.16))
+	player.position = Vector3(20.0, 40.35, 0.0)
+	player.reset_physics_interpolation()
+	await _sample(player, 20)
+	_key(KEY_W, true)
+	await _sample(player, 56)
+	_key(KEY_W, false)
+	assert(player.position.y > 40.43, "The player missed the stair treads.")
+
+	await create_timer(0.45).timeout
+	game.queue_free()
+	await process_frame
+	print("Directional motions, deep crouch, airborne transitions and stair contacts passed.")
+	quit()

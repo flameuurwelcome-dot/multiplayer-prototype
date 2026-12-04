@@ -221,7 +221,7 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update 38 aligns imported A-pose arms with the mannequin animations and
-  maps the hips and neck to the animation rig. Update 37 replaced player model size
-  caps with a confirmation for models over 10 MB.
+- Published update 39 replaces the character animation set with 21 retargeted motion
+  clips, shared directional gait timing, and heel-and-toe terrain contact. Update 38
+  corrected the arm alignment of A-pose imports.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

@@ -1,6 +1,7 @@
 extends TwoBoneIK3D
 
 var hand: BoneAttachment3D
+var active_aim := Basis.IDENTITY
 var _aim_targets: Array[Node3D] = []
 
 
@@ -33,20 +34,24 @@ func _connect_targets(index: int, target: Node3D, pole: Node3D) -> void:
 
 
 func update_pose(aim: Basis, holding: bool, delta: float, brace_tool := false) -> void:
+	active_aim = aim if influence <= 0.0 else active_aim.slerp(aim, 1.0 - exp(-20.0 * delta))
 	influence = move_toward(influence, 1.0 if holding else 0.0, delta * 9.0)
 	if influence <= 0.0:
 		return
 
 	var skeleton := get_skeleton()
-	var level_aim := 1.0 - smoothstep(0.35, 0.92, absf(aim.z.y))
+	var level_aim := 1.0 - smoothstep(0.35, 0.92, absf(active_aim.z.y))
+	var right := active_aim.x.slide(Vector3.UP).normalized()
+	var forward := Vector3.UP.cross(right).normalized()
 	for i in setting_count:
 		var side := 1.0 if i == 0 else -1.0
 		var shoulder := skeleton.to_global(skeleton.get_bone_global_pose(get_root_bone(i)).origin)
 		var hand_offset := Vector3(side * (0.03 + 0.07 * level_aim), -0.10 if i == 0 else -0.16 - 0.05 * level_aim, -0.49 if i == 0 else -0.40)
 		if brace_tool and i == 1:
 			hand_offset = Vector3(0.22, -0.20, -0.44)
-		_aim_targets[i * 2].global_position = shoulder + aim * hand_offset
-		_aim_targets[i * 2 + 1].global_position = shoulder + aim * Vector3(side * 0.40, -0.55, -0.12)
+		_aim_targets[i * 2].global_position = shoulder + active_aim * hand_offset
+		# Keep the elbow bend below and outside the shoulder even at steep look angles.
+		_aim_targets[i * 2 + 1].global_position = shoulder + right * side * 0.38 + forward * 0.12 - Vector3.UP * 0.46
 
 
 # Reuse the mannequin's skinned arm triangles so first-person hands match the world model.
