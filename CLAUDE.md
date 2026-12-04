@@ -221,6 +221,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update 40 separates walking from jogging and blends into the sprint gait
-  as speed builds. Update 39 introduced the directional clips and heel-and-toe terrain contact.
+- Update 41 lengthens the forward walking stride and holds the planted foot through
+  heel-to-toe roll. Update 40 separated walking and jogging.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
