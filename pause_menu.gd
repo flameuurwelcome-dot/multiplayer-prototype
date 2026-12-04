@@ -16,6 +16,10 @@ var in_game := false # main.gd sets this; Esc only opens the menu during a game
 var backdrop: ColorRect
 var pause_root: Control
 var settings_root: Control
+var match_root: Control
+var match_connection: Label
+var match_players: Label
+var match_back: Button
 var settings_opened_from_main_menu := false
 var resume_button: Button
 
@@ -42,6 +46,7 @@ func _ready() -> void:
 
 	pause_root = _build_pause_screen()
 	settings_root = _build_settings_screen()
+	match_root = _build_match_screen()
 	close_all()
 
 
@@ -51,6 +56,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if settings_root.visible:
 		_close_settings()
+	elif match_root.visible:
+		open_pause()
 	elif pause_root.visible:
 		resume()
 	elif in_game:
@@ -70,6 +77,7 @@ func open_pause() -> void:
 	backdrop.visible = true
 	pause_root.visible = true
 	settings_root.visible = false
+	match_root.hide()
 	resume_button.grab_focus()
 
 
@@ -85,6 +93,7 @@ func close_all() -> void:
 	backdrop.visible = false
 	pause_root.visible = false
 	settings_root.visible = false
+	match_root.hide()
 
 
 func open_settings(from_main_menu: bool) -> void:
@@ -121,10 +130,40 @@ func _build_pause_screen() -> Control:
 
 	resume_button = _add_button(box, "Resume", resume)
 	resume_button.theme_type_variation = &"AccentButton"
+	_add_button(box, "Match Info", _open_match_info)
 	_add_button(box, "Settings", _on_settings_pressed)
 	box.add_child(HSeparator.new())
 	_add_button(box, "Leave game", _on_leave_pressed)
 	_add_button(box, "Quit to desktop", _on_quit_pressed)
+	return root
+
+
+func _open_match_info() -> void:
+	pause_root.hide()
+	match_root.show()
+	match_back.grab_focus()
+
+
+func _build_match_screen() -> Control:
+	var root := CenterContainer.new()
+	var box := _make_panel(root, "Match Info", 420)
+
+	match_connection = Label.new()
+	match_connection.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	match_connection.theme_type_variation = &"AccentLabel"
+	box.add_child(match_connection)
+
+	match_players = Label.new()
+	match_players.theme_type_variation = &"MutedLabel"
+	box.add_child(match_players)
+	box.add_child(HSeparator.new())
+
+	var controls := Label.new()
+	controls.text = "Controls\nWASD   Move\nSpace   Jump\nClick   Capture mouse to look\nF5   Switch camera\nEsc   Pause menu"
+	box.add_child(controls)
+
+	match_back = _add_button(box, "Back", open_pause)
+	match_back.theme_type_variation = &"AccentButton"
 	return root
 
 

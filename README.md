@@ -14,12 +14,12 @@ On Linux, run `./tools/open-godot.sh` from the repository to open it in the edit
 3. Window 1: **Host game**. Window 2: leave the IP as `127.0.0.1`, **Join game**.
 
 ## Play with a friend
-- **Room code (any network, no port forwarding):** host clicks Host and reads out the 6-letter room code
-  at the top of their screen. The friend types it under "Room code" and clicks Join with code.
+- **Room code (any network, no port forwarding):** host clicks Host and shares the 6-character room code
+  shown in a notification and under **Esc > Match Info**. The friend types it under "Room code" and clicks Join with code.
   Behind the scenes (see `online.gd`): both games find their public address with a STUN server, swap
   addresses through a public MQTT broker (broker.hivemq.com), then punch a direct UDP path through
   both routers. Doesn't work on every network (phone hotspots, some school/work Wi-Fi).
-- **Same Wi-Fi:** the friend can also join by the host's IP shown on screen.
+- **Same Wi-Fi:** the friend can also join by the host's IP under **Esc > Match Info**.
 - **Backup for tough networks:** the host forwards port **7777 UDP** on their router and the friend
   joins by the host's public IP.
 
