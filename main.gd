@@ -299,9 +299,17 @@ func _spawn_player(id: int) -> void:
 	player.set_multiplayer_authority(id) # only this person controls it
 	player.settings = settings
 	player.props = props
+	player.vclip_changed.connect(_on_vclip_changed)
 	player.position = Vector3(-3.0 if id == 1 else 3.0, SPAWN_HEIGHT, 0.0) # on top of the white box
 	players_root.add_child(player)
 	_update_player_count()
+
+
+func _on_vclip_changed(enabled: bool) -> void:
+	if enabled:
+		_notify("VClip enabled", "Space / Ctrl · Ascend / descend")
+	else:
+		_notify("VClip disabled")
 
 
 func _remove_all_players() -> void:
@@ -394,7 +402,7 @@ func _build_ui() -> void:
 	layer.add_child(menu)
 
 	var background := ColorRect.new()
-	background.color = Color("#101613")
+	background.color = Color("#14161a")
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.add_child(background)
 
@@ -433,17 +441,14 @@ func _build_lobby_identity(layout: HBoxContainer) -> void:
 
 	var version := Label.new()
 	version.text = "VERSION %s" % _game_version()
-	version.theme_type_variation = &"AccentLabel"
+	version.theme_type_variation = &"KeyLabel"
 	version.add_theme_font_size_override("font_size", 14)
 	identity.add_child(version)
 
 	var title := Label.new()
 	title.text = "Multiplayer\nPrototype"
-	var title_font := FontVariation.new()
-	title_font.base_font = ThemeDB.fallback_font
-	title_font.variation_embolden = 0.8
-	title.add_theme_font_override("font", title_font)
-	title.add_theme_font_size_override("font_size", 72)
+	title.theme_type_variation = &"TechnicalLabel"
+	title.add_theme_font_size_override("font_size", 66)
 	title.add_theme_constant_override("line_spacing", -13)
 	identity.add_child(title)
 
@@ -473,8 +478,9 @@ func _build_lobby_actions(layout: HBoxContainer) -> void:
 	panel.add_child(box)
 
 	var heading := Label.new()
-	heading.text = "Play together"
-	heading.add_theme_font_size_override("font_size", 30)
+	heading.text = "Multiplayer session"
+	heading.theme_type_variation = &"TechnicalLabel"
+	heading.add_theme_font_size_override("font_size", 26)
 	box.add_child(heading)
 
 	host_button = Button.new()

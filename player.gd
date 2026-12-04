@@ -1,5 +1,10 @@
 extends CharacterBody3D
 
+signal vclip_changed(enabled: bool)
+
+var vclip := false
+var vclip_start := Vector3.ZERO
+
 ## One player. Every copy of the game has one of these per connected person.
 ## Only the person who owns it (its "multiplayer authority") moves it with
 ## their keyboard. Everyone else just receives its position over the network
@@ -104,6 +109,16 @@ func _receive_state(new_position: Vector3, new_yaw: float, anim: int) -> void:
 
 
 func _move_from_keyboard(delta: float) -> void:
+	if vclip:
+		if not settings.menu_open:
+			var horizontal := Vector2(
+				float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
+				float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
+			)
+			var lift := float(Input.is_physical_key_pressed(KEY_SPACE)) - float(Input.is_key_pressed(KEY_CTRL))
+			var direction := cam_yaw.global_basis * Vector3(horizontal.x, lift, horizontal.y).normalized()
+			global_position += direction * SPRINT_SPEED * delta
+		return
 	if not is_on_floor():
 		velocity.y -= gravity * delta
 
@@ -219,6 +234,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	var key := event as InputEventKey
+	if key and key.pressed and not key.echo and (key.physical_keycode == KEY_V or key.keycode == KEY_V):
+		_toggle_vclip()
+		get_viewport().set_input_as_handled()
+		return
 	if key and key.pressed and not key.echo and key.keycode == KEY_F5:
 		settings.camera_first_person = not settings.camera_first_person
 		settings.save()
@@ -231,6 +250,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		cam_yaw.rotate_y(-motion.relative.x * sensitivity)
 		var limits := FIRST_PERSON_PITCH if first_person else THIRD_PERSON_PITCH
 		cam_pitch.rotation.x = clampf(cam_pitch.rotation.x - motion.relative.y * sensitivity * y_direction, limits.x, limits.y)
+
+
+func _toggle_vclip() -> void:
+	vclip = not vclip
+	velocity = Vector3.ZERO
+	if vclip:
+		vclip_start = global_position
+	elif global_position.y < -30.0 or test_move(global_transform, Vector3.ZERO, null, safe_margin, true):
+		global_position = vclip_start
+	vclip_changed.emit(vclip)
 
 
 # What's in the middle of the screen? Returns the ray hit (or {} if nothing).
