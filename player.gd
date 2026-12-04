@@ -369,33 +369,49 @@ func _update_grab_visuals() -> void:
 	grab_outline.sync_camera(camera, camera.global_position + render_offset)
 	var origin := cam_yaw.to_global(Vector3(0.32, -0.37, -0.28)) + render_offset
 	var attachment := grab_body.get_global_transform_interpolated() * grab_local_point
-	var line := attachment - origin
-	var length := line.length()
+	var end := attachment - origin
+	var length := end.length()
 	if length < 0.01:
 		grab_line.hide()
 		return
-	var basis := Basis(Quaternion(Vector3.UP, line / length)).scaled_local(Vector3(1.0, length, 1.0))
-	grab_line.global_transform = Transform3D(basis, origin.lerp(attachment, 0.5))
+	_draw_grab_beam(origin, end, length, camera.global_position + render_offset)
+
+
+func _draw_grab_beam(origin: Vector3, end: Vector3, length: float, eye: Vector3) -> void:
+	var aim := camera.global_basis
+	var bend := minf(length * 0.38, 1.6)
+	var start_control := (-aim.z + aim.x * 0.35) * bend
+	var end_control := end * 0.76 + aim.y * bend * 0.2
+
+	var beam := grab_line.mesh as ImmediateMesh
+	beam.clear_surfaces()
+	beam.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in range(25):
+		var t := float(i) / 24.0
+		var point := Vector3.ZERO.bezier_interpolate(start_control, end_control, end, t)
+		var tangent := Vector3.ZERO.bezier_derivative(start_control, end_control, end, t)
+		var side := tangent.cross(eye - origin - point)
+		if side.length_squared() < 0.000001:
+			side = aim.x
+		var edge := side.normalized() * lerpf(0.015, 0.008, t)
+		beam.surface_add_vertex(point - edge)
+		beam.surface_add_vertex(point + edge)
+	beam.surface_end()
+	grab_line.global_position = origin
 	grab_line.show()
 
 
 func _build_grab_line() -> void:
-	var beam := CylinderMesh.new()
-	beam.top_radius = 0.013
-	beam.bottom_radius = 0.013
-	beam.height = 1.0
-	beam.radial_segments = 8
-	beam.rings = 0
-
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material.albedo_color = Color("#ffc16a")
 
 	grab_line = MeshInstance3D.new()
 	grab_line.top_level = true
 	grab_line.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	grab_line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	grab_line.mesh = beam
+	grab_line.mesh = ImmediateMesh.new()
 	grab_line.material_override = material
 	grab_line.hide()
 	add_child(grab_line)
