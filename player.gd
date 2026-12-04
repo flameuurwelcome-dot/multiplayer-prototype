@@ -71,7 +71,7 @@ var standing_capsule: CapsuleShape3D
 var crouching_capsule: CapsuleShape3D
 var crouched := false
 
-# Grabbing (only used by the player who owns this body)
+# Grabbing and beam rendering
 const GrabOutline := preload("res://grab_outline.gd")
 const Inventory := preload("res://inventory.gd")
 const GRAB_BEAM_EDGE := Vector3(1.0, 0.48, 0.14) # same as grab_beam.gdshader's defaults
@@ -97,17 +97,21 @@ var grab_rotation_goal := Quaternion(0, 0, 0, 0)
 # Latest position/facing/animation we got over the network (other people's players)
 var target_position := Vector3.ZERO
 var target_yaw := 0.0
+var spawn_position: Vector3
+var spawn_revision := 0
 
 
 func _ready() -> void:
 	_build_body()
+	spawn_position = position
 	target_position = position
+	_build_grab_line()
+	if reach:
+		reach.modification_processed.connect(_on_reach_pose)
 	if is_multiplayer_authority():
 		_build_camera()
 		if reach:
 			view_arms = reach.build_view_arms(model_meshes, camera)
-			reach.modification_processed.connect(_on_reach_pose)
-		_build_grab_line()
 		props.prop_frozen.connect(_on_prop_frozen)
 		grab_outline = GrabOutline.new()
 		add_child(grab_outline)
@@ -149,7 +153,7 @@ func _process(delta: float) -> void:
 
 
 func _on_reach_pose() -> void:
-	if not grabbing:
+	if not grabbing and not remote_holding:
 		return
 	var skeleton := reach.get_skeleton()
 	var hand_pose := skeleton.get_bone_global_pose(reach.get_end_bone(0))
@@ -173,7 +177,8 @@ func _physics_process(delta: float) -> void:
 		_play_animation(anim, playback)
 		_update_grab()
 		var look := Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
-		_receive_state.rpc(position, body_pivot.rotation.y, anim, playback, look, crouched, grabbing)
+		var held_prop := grab_prop if grabbing else ""
+		_receive_state.rpc(position, body_pivot.rotation.y, anim, playback, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision)
 	else:
 		var t := clampf(delta * REMOTE_SMOOTHING, 0.0, 1.0)
 		position = position.lerp(target_position, t)
@@ -181,13 +186,39 @@ func _physics_process(delta: float) -> void:
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _receive_state(new_position: Vector3, new_yaw: float, anim: int, playback: float, look: Vector2, new_crouched: bool, holding: bool) -> void:
+func _receive_state(new_position: Vector3, new_yaw: float, anim: int, playback: float, look: Vector2,
+		new_crouched: bool, held_prop: String, held_part: int, held_point: Vector3, revision: int) -> void:
 	target_position = new_position
 	target_yaw = new_yaw
 	target_look = look
-	remote_holding = holding
+	if spawn_revision != revision:
+		spawn_revision = revision
+		position = new_position
+		body_pivot.rotation.y = new_yaw
+		reset_physics_interpolation()
+	if held_prop != grab_prop or held_part != grab_part:
+		grab_body = null
+	if remote_holding and held_prop.is_empty():
+		grab_line.hide()
+	remote_holding = not held_prop.is_empty() and held_point.is_finite()
+	grab_prop = held_prop
+	grab_part = held_part
+	grab_local_point = held_point
 	_set_crouched(new_crouched)
 	_play_animation(anim, playback)
+
+
+func respawn() -> void:
+	if not is_multiplayer_authority():
+		return
+	_release_grab()
+	_set_crouched(false)
+	vclip = false
+	velocity = Vector3.ZERO
+	land_timer = 0.0
+	position = spawn_position
+	spawn_revision += 1
+	reset_physics_interpolation()
 
 
 func _move_from_keyboard(delta: float) -> void:
@@ -258,9 +289,7 @@ func _move_from_keyboard(delta: float) -> void:
 
 	# Walked off the edge of the world? Put them back in the middle.
 	if position.y < -30.0:
-		position = Vector3(0.0, 3.0, 0.0) # back on top of the white spawn box
-		velocity = Vector3.ZERO
-		reset_physics_interpolation()
+		respawn()
 
 
 func _set_crouched(value: bool) -> void:
@@ -462,12 +491,12 @@ func _use_tool(pressed: bool) -> void:
 			if not hit.is_empty():
 				var direction := (-camera.global_basis.z + Vector3.UP * 0.15).normalized()
 				props.request_push(hit.collider.get_meta("prop_name"), direction * LAUNCH_SPEED)
-				_flash_beam(hit.position, LAUNCH_BEAM[0], LAUNCH_BEAM[1])
+				_flash_beam(hit.position)
 		"remover":
 			var hit := _aim_at_prop(REMOVE_RANGE)
 			if not hit.is_empty():
 				props.request_remove(hit.collider.get_meta("prop_name"))
-				_flash_beam(hit.position, REMOVE_BEAM[0], REMOVE_BEAM[1])
+				_flash_beam(hit.position, true)
 
 
 # Right mouse button pressed.
@@ -481,7 +510,7 @@ func _use_tool_secondary() -> void:
 			if not hit.is_empty():
 				var toward_me: Vector3 = camera.global_position - hit.position
 				props.request_push(hit.collider.get_meta("prop_name"), toward_me.normalized() * PULL_SPEED + Vector3.UP * 2.0)
-				_flash_beam(hit.position, LAUNCH_BEAM[0], LAUNCH_BEAM[1])
+				_flash_beam(hit.position)
 
 
 func _set_beam_colors(edge: Vector3, core: Vector3) -> void:
@@ -500,20 +529,34 @@ func _aim_at_prop(max_distance: float) -> Dictionary:
 	return hit
 
 
-# A quick beam from your hand to what you hit, so you can see the tool fire.
-# It reuses the grab beam, recolored.
-func _flash_beam(to: Vector3, edge: Vector3, core: Vector3) -> void:
-	if grabbing:
-		return # the grab beam is busy
-	var origin := reach.hand.to_global(Vector3(0.0, 0.08, 0.0)) if reach else cam_yaw.to_global(Vector3(0.32, -0.37, -0.28))
+# A quick beam from the hand to the object hit by a tool.
+func _flash_beam(to: Vector3, removing := false) -> void:
+	_play_beam_flash(to, removing)
+	_receive_beam_flash.rpc(to, removing)
+
+
+@rpc("authority", "call_remote", "unreliable")
+func _receive_beam_flash(to: Vector3, removing: bool) -> void:
+	if to.is_finite():
+		_play_beam_flash(to, removing)
+
+
+func _play_beam_flash(to: Vector3, removing: bool) -> void:
+	var viewer := get_viewport().get_camera_3d()
+	if grabbing or remote_holding or not reach or not viewer:
+		return
+	var origin := reach.hand.to_global(Vector3(0.0, 0.08, 0.0))
 	if origin.distance_squared_to(to) < 0.0001:
 		return
-	_set_beam_colors(edge, core)
-	_draw_grab_beam(origin, to - origin, camera.global_position)
-	var flash_id := Time.get_ticks_msec()
+	var colors := REMOVE_BEAM if removing else LAUNCH_BEAM
+	_set_beam_colors(colors[0], colors[1])
+	var aim := camera.global_basis if camera else Basis.from_euler(Vector3(remote_look.y, remote_look.x, 0.0))
+	var eye := camera.global_position if camera else global_position + Vector3.UP * EYE_HEIGHT
+	_draw_grab_beam(origin, to - origin, eye, aim, viewer.global_position)
+	var flash_id := Engine.get_process_frames()
 	grab_line.set_meta("flash", flash_id)
 	await get_tree().create_timer(0.08).timeout
-	if is_instance_valid(grab_line) and grab_line.get_meta("flash", 0) == flash_id and not grabbing:
+	if is_instance_valid(grab_line) and grab_line.get_meta("flash", -1) == flash_id and not grabbing and not remote_holding:
 		grab_line.hide()
 
 
@@ -591,22 +634,35 @@ func _grab_rotation_target(snap: bool) -> Quaternion:
 
 
 func _update_grab_visuals(grip: Vector3) -> void:
-	if not grabbing or not is_instance_valid(grab_body):
+	var viewer := get_viewport().get_camera_3d()
+	if not viewer:
+		return
+	if not camera and not is_instance_valid(grab_body):
+		grab_body = props.get_prop_body(grab_prop, grab_part)
+	if not is_instance_valid(grab_body) or not grab_body.is_inside_tree():
+		grab_line.hide()
 		return
 
 	var render_offset := get_global_transform_interpolated().origin - global_position
-	grab_outline.sync_camera(camera, camera.global_position + render_offset)
 	var origin := grip + render_offset
 	var attachment := grab_body.get_global_transform_interpolated() * grab_local_point
 	var end := attachment - origin
 	if end.length_squared() < 0.0001:
 		grab_line.hide()
 		return
-	_draw_grab_beam(origin, end, camera.global_position + render_offset)
+
+	if camera:
+		var eye := camera.global_position + render_offset
+		grab_outline.sync_camera(camera, eye)
+		_draw_grab_beam(origin, end, eye, camera.global_basis, eye)
+	else:
+		var eye := global_position + render_offset + Vector3.UP * (CROUCH_EYE_HEIGHT if crouched else EYE_HEIGHT)
+		var aim := Basis.from_euler(Vector3(remote_look.y, remote_look.x, 0.0))
+		_set_beam_colors(GRAB_BEAM_EDGE, GRAB_BEAM_CORE)
+		_draw_grab_beam(origin, end, eye, aim, viewer.global_position)
 
 
-func _draw_grab_beam(origin: Vector3, end: Vector3, eye: Vector3) -> void:
-	var aim := camera.global_basis
+func _draw_grab_beam(origin: Vector3, end: Vector3, eye: Vector3, aim: Basis, viewer: Vector3) -> void:
 	var drift := (origin + end - eye).slide(aim.z)
 	# Let small physics corrections settle without bending the beam.
 	var bend := drift.limit_length(1.0) * smoothstep(0.12, 0.65, drift.length())
@@ -620,7 +676,7 @@ func _draw_grab_beam(origin: Vector3, end: Vector3, eye: Vector3) -> void:
 		var t := float(i) / 24.0
 		var point := Vector3.ZERO.bezier_interpolate(start_control, end_control, end, t)
 		var tangent := Vector3.ZERO.bezier_derivative(start_control, end_control, end, t)
-		var side := tangent.cross(eye - origin - point)
+		var side := tangent.cross(viewer - origin - point)
 		if side.length_squared() < 0.000001:
 			side = aim.x
 		var edge := side.normalized() * lerpf(0.026, 0.014, t)

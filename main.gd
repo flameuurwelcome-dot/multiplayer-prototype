@@ -81,6 +81,7 @@ func _ready() -> void:
 	pause_menu = PauseMenuScript.new()
 	pause_menu.settings = settings
 	pause_menu.leave_requested.connect(_on_leave_requested)
+	pause_menu.respawn_requested.connect(_on_respawn_requested)
 	pause_menu.lobby_settings_closed.connect(func() -> void:
 		_show_lobby_actions()
 		settings_button.grab_focus()
@@ -300,6 +301,13 @@ func _on_server_disconnected() -> void:
 # "Leave game" in the pause menu.
 func _on_leave_requested() -> void:
 	_leave_game("You left the game.")
+
+
+func _on_respawn_requested() -> void:
+	var player = players_root.get_node_or_null(str(multiplayer.get_unique_id()))
+	if player:
+		player.respawn()
+		pause_menu.resume()
 
 
 # Spawn menu: put the chosen thing where the local player is aiming.

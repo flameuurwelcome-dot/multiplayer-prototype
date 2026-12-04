@@ -141,7 +141,7 @@ edge and invisible walls stop walkers 330 m out.
 
 ## Status (keep this short and current)
 
-- Published update: version 8 (first-person hands mirror the live mannequin pose).
+- Published update: version 9 (visible remote tool beams and pause-menu respawn).
   Version 6 added multiplayer version checks, prop snapshots, undo, and simpler Match Info. Publish a new update pack when pushing
   player-facing game changes so existing builds receive the same code.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
