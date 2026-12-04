@@ -141,11 +141,7 @@ edge and invisible walls stop walkers 330 m out.
 
 ## Status (keep this short and current)
 
-- Published update: version 4 (mannequins, props, spawn menu, grab, merged with
-  FlimLick's first UI refresh).
-- On GitHub but not published as an update yet: FlimLick's graphite UI, VClip flight,
-  the lobby rebuilt around the live arena, docked menus, stacked notifications, grab
-  feedback with prop outlines (`grab_outline.gd` / `.gdshader`), a smoother camera,
-  FlimLick's head look (`player_look.gd`), the outdoor map (`world.gd`) and the tool
-  inventory (`inventory.gd`).
+- Published update: version 5 (outdoor map, tool inventory, FlimLick's graphite UI,
+  VClip flight, lobby around the live arena, grab beam/outlines/rotation, crouch, head
+  look and grab poses). Tested end to end: a version-4 export downloaded and loaded it.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
