@@ -36,3 +36,8 @@ https://extensions.blender.org/add-ons/sapling-tree-gen/
 Pine bark and needle texture from Poly Haven, CC0 1.0
 Pine Bark by Dimitrios Savva — https://polyhaven.com/a/pine_bark
 Pine Tree 01 twig color and opacity maps, cropped and combined — https://polyhaven.com/a/pine_tree_01
+
+Blaster models: Kenney, Blaster Kit 2.1 (CC0 1.0)
+https://kenney-assets.itch.io/blaster-kit
+Blaster audio: Kenney, Sci-fi Sounds (CC0 1.0)
+https://opengameart.org/content/sci-fi-sounds

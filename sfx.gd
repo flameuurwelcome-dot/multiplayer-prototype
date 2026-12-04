@@ -10,6 +10,9 @@ const STREAMS := {
 	"pop": preload("res://assets/audio/click.wav"),
 	"step": preload("res://assets/audio/step-03.wav"),
 	"boom": preload("res://assets/audio/bomb-blast.wav"),
+	"pulse": preload("res://assets/blasters/pulse.ogg"),
+	"scatter": preload("res://assets/blasters/scatter.ogg"),
+	"repeater": preload("res://assets/blasters/repeater.ogg"),
 }
 
 static func play(parent: Node, sound: String, where: Vector3, strength := 1.0) -> void:

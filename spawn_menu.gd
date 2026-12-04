@@ -11,6 +11,7 @@ signal clear_requested
 
 const ITEMS := [
 	["Ragdoll Dummy", "ragdoll"],
+	["Sparring Bot", "sparring_bot"],
 	["Crate", "crate"],
 	["Resize Cube", "resize_cube"],
 	["Ball", "ball"],
@@ -68,6 +69,9 @@ func _ready() -> void:
 
 	_add_section(box, "Things", ITEMS.filter(func(item: Array) -> bool: return not item[1].begins_with("pickup_")))
 	_add_section(box, "Tools", ITEMS.filter(func(item: Array) -> bool: return item[1].begins_with("pickup_")))
+	_add_section(box, "Blasters", [
+		["Pulse Blaster", "pickup_pulse"], ["Scatter Blaster", "pickup_scatter"], ["Repeater", "pickup_repeater"],
+	], false)
 
 	var custom_bomb := _small_button("Custom Bomb…")
 	box.add_child(custom_bomb)
@@ -120,7 +124,7 @@ func clear_cached_models() -> void:
 	_cached_models.hide()
 
 
-func _add_section(box: VBoxContainer, heading_text: String, items: Array) -> void:
+func _add_section(box: VBoxContainer, heading_text: String, items: Array, expanded := true) -> void:
 	var heading := _small_button("")
 	heading.theme_type_variation = &"MenuAction"
 	heading.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -131,6 +135,7 @@ func _add_section(box: VBoxContainer, heading_text: String, items: Array) -> voi
 	grid.add_theme_constant_override("h_separation", 4)
 	grid.add_theme_constant_override("v_separation", 4)
 	box.add_child(grid)
+	grid.visible = expanded
 	for item in items:
 		var button := _small_button(item[0])
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL

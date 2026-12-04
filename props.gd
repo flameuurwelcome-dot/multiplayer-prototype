@@ -9,11 +9,13 @@ signal tool_received(tool_id: String) # the host handed us a tool we picked up (
 
 const Car := preload("res://car.gd")
 const Items := preload("res://items.gd")
+const Blasters := preload("res://blasters.gd")
 const Donut := preload("res://donut.gd")
 const Sfx := preload("res://sfx.gd")
 const PropEffects := preload("res://prop_effects.gd")
 const Obj := preload("res://obj_model.gd")
 const ResizeTool := preload("res://resize_tool.gd")
+const SparringBot := preload("res://sparring_bot.gd")
 const MODEL_CHUNK := 12 * 1024
 const MODEL_CHUNKS_PER_TICK := 4
 const MODEL_IDLE_TIMEOUT := 30000
@@ -26,7 +28,8 @@ const MODEL_IDLE_TIMEOUT := 30000
 ## (20 times a second). When a guest spawns or grabs something, their game asks
 ## the host to do it. That way both screens always agree.
 
-const KINDS := ["ragdoll", "crate", "ball", "resize_cube", "donut", "bomb"]
+const KINDS := ["ragdoll", "crate", "ball", "resize_cube", "donut", "bomb", "sparring_bot"]
+const INJURY_SPEED := 6.5
 const PROP_GRAVITY_SCALE := 1.28
 const IMPACT_SPEED := 3.0 # sudden speed loss (m/s in one physics frame) that makes a thud
 const WELD_RANGE := 20.0
@@ -45,6 +48,7 @@ const GRAB_TIMEOUT := 0.5 # stop pulling while updates are missing
 const MAX_PUSH_SPEED := 40.0 # fastest the Launcher can throw something (m/s)
 
 var session_rules := preload("res://session_rules.gd").DEFAULTS.duplicate()
+var combat: Node3D
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
@@ -84,7 +88,7 @@ func _ready() -> void:
 
 
 func _is_known_kind(kind: String) -> bool:
-	return KINDS.has(kind) or kind == "car" or Items.pickup_kinds().has(kind)
+	return KINDS.has(kind) or kind in ["car", "bot_ragdoll"] or Items.pickup_kinds().has(kind)
 
 
 func kind_of(prop_name: String) -> String:
@@ -161,6 +165,11 @@ func _exit_car_as_host(peer_id: int) -> void:
 		_set_driver_as_host(car, 0)
 
 
+func release_player(peer_id: int) -> void:
+	_grabs.erase(peer_id)
+	_exit_car_as_host(peer_id)
+
+
 func _set_drive_input(peer_id: int, car: String, throttle: float, steer: float, brake: bool) -> void:
 	if _drivers.get(car, 0) != peer_id or not is_finite(throttle) or not is_finite(steer):
 		return
@@ -215,6 +224,13 @@ func _pickup_as_host(peer_id: int, prop_name: String) -> void:
 	var tool_id := Items.tool_of_pickup(kind_of(prop_name))
 	if tool_id.is_empty():
 		return
+	if Blasters.DATA.has(tool_id):
+		var player := combat.players.get_node_or_null(str(peer_id)) as Node3D
+		var pickup: RigidBody3D = _bodies_of(get_node(prop_name))[0]
+		if not player or pickup.global_position.distance_to(player.global_position + Vector3.UP) > 4.1:
+			return
+		if not combat.grant_blaster(peer_id, tool_id):
+			return
 	_remove_as_host(prop_name) # first come, first served
 	if peer_id == 1:
 		tool_received.emit(tool_id)
@@ -702,6 +718,9 @@ func _push_as_host(prop_name: String, velocity_change: Vector3) -> void:
 	var prop := get_node_or_null(prop_name)
 	if prop == null:
 		return
+	if prop.get_meta("kind", "") == "sparring_bot":
+		prop.get_node("Bot").stagger(velocity_change)
+		return
 	_set_frozen_as_host(prop_name, false)
 	velocity_change = velocity_change.limit_length(MAX_PUSH_SPEED)
 	_sound_as_host("whoosh", prop, velocity_change.length() / MAX_PUSH_SPEED)
@@ -753,19 +772,20 @@ func _ask_host_to_clear() -> void:
 		_clear_as_host()
 
 
-func _spawn_as_host(kind: String, where: Transform3D, creator: int, bomb_settings := Vector2.ZERO) -> void:
+func _spawn_as_host(kind: String, where: Transform3D, creator: int, bomb_settings := Vector2.ZERO) -> Node3D:
 	if not can_spawn(creator) or not _is_known_kind(kind) or not where.is_finite():
-		return
+		return null
 	var prop_name := "prop_%d" % _next_id
 	_next_id += 1
 	_create(prop_name, kind, where, true)
-	var prop := get_node(prop_name)
+	var prop := get_node(prop_name) as Node3D
 	prop.set_meta("creator", creator)
 	var custom := Vector2.ZERO
 	if kind == "bomb" and bomb_settings != Vector2.ZERO and bomb_settings.is_finite():
 		custom = bomb_settings.max(Vector2.ZERO)
 		prop.set_meta("bomb_settings", custom)
 	_create_copy.rpc(prop_name, kind, where, _capture_prop_pose(prop), custom)
+	return prop
 
 
 func _undo_as_host(creator: int) -> void:
@@ -987,7 +1007,7 @@ func _apply_grabs(delta: float) -> void:
 		body.sleeping = false
 		# Hold up the weight of the whole thing (a ragdoll's other parts hang off this one),
 		# so it stays at the crosshair instead of sagging.
-		var ragdoll: bool = prop.get_meta("kind") == "ragdoll"
+		var ragdoll: bool = prop.get_meta("kind") in ["ragdoll", "bot_ragdoll"]
 		var lift_per_kg := Vector3.UP * _gravity * body.gravity_scale * delta
 		if ragdoll:
 			# Support the limbs directly so the head joint isn't carrying the whole weight.
@@ -1062,6 +1082,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _capture_prop_pose(prop: Node) -> Array:
+	if prop.get_meta("kind", "") == "sparring_bot":
+		return prop.get_node("Bot").capture_pose()
 	var pose := []
 	for body: RigidBody3D in _bodies_of(prop):
 		pose.append(body.global_position)
@@ -1089,6 +1111,10 @@ func _receive_positions(states: Array) -> void:
 
 
 func _update_prop_pose(prop: Node, pose: Array) -> void:
+	if prop.get_meta("kind", "") == "sparring_bot":
+		if pose.size() == 4:
+			prop.get_node("Bot").receive_pose(pose)
+		return
 	var bodies := _bodies_of(prop)
 	var resized: bool = prop.get_meta("kind", "") == "resize_cube" and pose.size() == 3 and _cube_size(bodies[0]) != pose[2]
 	if resized:
@@ -1115,6 +1141,10 @@ func _detect_impacts() -> void:
 			var velocity := Vector3.ZERO if body.freeze else body.linear_velocity # freezing isn't a hit
 			var before: Vector3 = body.get_meta("last_velocity", velocity)
 			body.set_meta("last_velocity", velocity)
+			var spin: Vector3 = body.get_meta("last_spin", Vector3.ZERO)
+			body.set_meta("last_spin", Vector3.ZERO if body.freeze else body.angular_velocity)
+			if session_rules.impact_damage and not body.freeze and body.get_contact_count() > 0 and (not before.is_zero_approx() or not spin.is_zero_approx()):
+				_damage_from_contacts(prop, body, before, spin, now)
 			var hit := (before - velocity).length()
 			# Bombs: a hard smack against something sets them off (not just waving one around
 			# on the Gravity Gun, and not the Launcher/Hands push itself). A blast nearby sets
@@ -1134,6 +1164,33 @@ func _detect_impacts() -> void:
 			var is_ball: bool = prop.get_meta("kind") == "ball"
 			prop.set_meta("next_sound", now + (120 if is_ball else 200))
 			_play_sound.rpc("ball_impact" if is_ball else "impact", body.global_position, clampf(hit / 12.0, 0.15, 1.0))
+
+
+func _damage_from_contacts(prop: Node, body: RigidBody3D, before: Vector3, spin: Vector3, now: int) -> void:
+	var state := PhysicsServer3D.body_get_direct_state(body.get_rid())
+	if state == null or combat == null:
+		return
+	var recent: Dictionary = prop.get_meta("injured", {})
+	for i in state.get_contact_count():
+		var actor := state.get_contact_collider_object(i) as CharacterBody3D
+		if not is_instance_valid(actor) or not (combat.is_player(actor) or actor.is_in_group(&"sparring_bots")):
+			continue
+		var id := actor.get_instance_id()
+		if now < int(recent.get(id, 0)):
+			continue
+		var hit_pos := state.get_contact_local_position(i)
+		var toward_actor := -state.get_contact_local_normal(i)
+		var motion := before + spin.cross(hit_pos - body.global_position)
+		var closing_speed := motion.dot(toward_actor)
+		if closing_speed <= INJURY_SPEED:
+			continue
+		var damage := maxi(1, roundi((closing_speed - INJURY_SPEED) * (1.7 + sqrt(body.mass) * 0.42)))
+		if combat.damage(actor, damage, motion.limit_length(13.0) * 0.43):
+			for old: int in recent.keys():
+				if recent[old] <= now:
+					recent.erase(old)
+			recent[id] = now + 260
+			prop.set_meta("injured", recent)
 
 
 func _is_held(prop_name: StringName) -> bool:
@@ -1161,12 +1218,19 @@ func _explode_as_host(bomb: Node) -> void:
 		var direction := offset.normalized()
 		direction.y = maxf(direction.y, 0.32)
 		var kick := direction.normalized() * speed
+		combat.damage(player, roundi(speed * 1.6))
 		var owner := player.get_multiplayer_authority()
 		if owner == 1:
 			player.apply_blast_kick(kick)
 		else:
 			_receive_player_blast.rpc_id(owner, kick)
 	for prop in get_children():
+		var bot := prop.get_node_or_null("Bot") as CharacterBody3D if prop.get_meta("kind", "") == "sparring_bot" else null
+		if bot:
+			var bot_offset := bot.global_position + Vector3.UP * 0.9 - center
+			var bot_speed := blast.y * (1.0 - bot_offset.length() / maxf(blast.x, 0.01))
+			if bot_speed > 0.0:
+				combat.damage(bot, roundi(bot_speed * 1.6), (bot_offset.normalized() + Vector3.UP * 0.3) * bot_speed)
 		var near := _bodies_of(prop).filter(func(body: RigidBody3D) -> bool:
 			return body.global_position.distance_to(center) < blast.x)
 		if near.is_empty():
@@ -1223,9 +1287,23 @@ func _play_sound(sound: String, where: Vector3, strength: float) -> void:
 func _remove_fallen() -> void:
 	for prop in get_children():
 		var bodies := _bodies_of(prop)
-		if bodies.size() > 0 and bodies[0].global_position.y < -50.0:
+		var bot := prop.get_node_or_null("Bot") as Node3D if prop.get_meta("kind", "") == "sparring_bot" else null
+		if (bot and bot.global_position.y < -50.0) or (bodies.size() > 0 and bodies[0].global_position.y < -50.0):
 			_remove(prop)
 			_remove_copy.rpc(prop.name)
+
+
+func _replace_defeated_bot(bot_prop: Node3D, where: Transform3D, kick: Vector3) -> void:
+	if not is_instance_valid(bot_prop) or bot_prop.get_parent() != self:
+		return
+	var creator := int(bot_prop.get_meta("creator", 1))
+	var prop_name := String(bot_prop.name)
+	_remove(bot_prop)
+	_remove_copy.rpc(prop_name)
+	var corpse := _spawn_as_host("bot_ragdoll", where, creator)
+	if corpse:
+		for body: RigidBody3D in _bodies_of(corpse):
+			body.linear_velocity = kick
 
 
 # ---------------------------------------------------------------------------
@@ -1279,8 +1357,23 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 			bouncy.bounce = 0.6
 			ball.physics_material_override = bouncy
 			bodies.append(ball)
-		"ragdoll":
+		"ragdoll", "bot_ragdoll":
 			bodies = _build_ragdoll(prop, where, simulate)
+		"sparring_bot":
+			var bot := SparringBot.new()
+			bot.name = "Bot"
+			bot.combat = combat
+			bot.simulate = simulate
+			bot.position = where.origin
+			bot.rotation.y = where.basis.get_euler().y
+			bot.set_meta("prop_kind", kind)
+			bot.set_meta("prop_name", prop_name)
+			bot.set_meta("part", 0)
+			prop.add_child(bot)
+			if simulate:
+				bot.defeated.connect(func(pose: Transform3D, kick: Vector3) -> void:
+					_replace_defeated_bot.call_deferred(prop, pose, kick)
+				)
 		"car":
 			bodies = Car.build(prop, where, simulate)
 		"donut":
@@ -1307,7 +1400,7 @@ func _make_body(prop: Node3D, part_name: String, where: Transform3D, shape: Shap
 	body.continuous_cd = true
 	if simulate:
 		body.gravity_scale = PROP_GRAVITY_SCALE
-		body.max_contacts_reported = 1
+		body.max_contacts_reported = 4
 		body.contact_monitor = true
 	else:
 		# Guests' copies don't run physics; they just follow the host.
@@ -1405,7 +1498,7 @@ func _capsule(radius: float, height: float) -> Array:
 # A crash-test-style dummy made of 11 simple shapes held together by joints.
 # Positions are in meters, measured from the feet, standing upright.
 func _build_ragdoll(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
-	var skin := Color(0.93, 0.79, 0.35) # crash test dummy yellow
+	var skin := SparringBot.SHELL if prop.get_meta("kind") == "bot_ragdoll" else Color(0.93, 0.79, 0.35)
 	var dark := Color(0.15, 0.15, 0.17)
 	var parts := {}
 

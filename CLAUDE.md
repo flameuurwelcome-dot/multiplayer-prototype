@@ -48,7 +48,8 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `forest.gd`, `tools/generate_trees.py` | Chunked Sapling firs with imported LODs, shared trunk collisions, and short-range grass |
 | `player.gd` | Movement, camera (F5 first/third person), animations, tools, VClip flight |
 | `player_stride.gd` | Holds the walking toes in place during contact and adjusts knee and pelvis poses for reach |
-| `inventory.gd` | Hotbar inventory (tools you own, keys 1-6 / scroll) and its HUD at the bottom center; local player only |
+| `inventory.gd` | Hotbar inventory (tools you own, keys 1–9 / scroll) and its HUD at the bottom center; local player only |
+| `combat.gd`, `blasters.gd`, `sparring_bot.gd` | Host-owned health, recovery and blaster fire, CC0 blaster pickups, and bots that collapse into physics ragdolls |
 | `items.gd` | Tool list (names, slots, colors) and the tool pickup props you press E on |
 | `car.gd` | Sedan, host-side four-wheel suspension and tire forces, guest wheel animation and self-righting |
 | `props.gd` | Spawned physics props (ragdoll, crate, ball, car, bomb, tool pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, pickups, bomb blasts |
@@ -151,6 +152,8 @@ has in memory, not what's on disk.
   switch and the protogen from the front, side and back.
 - `--test-fps` (not headless): records frame timings and window focus for 30 s using the saved
   display settings. In a match, the console's `perf` records the same report and `perf copy` copies it.
+- `tools/open-godot.sh --headless --script tools/test_combat.gd` checks landing, slow and fast
+  prop contacts, player defeat and respawn, and a sparring bot's attacks, health, and ragdoll.
 - `--test-items` (guest; host with plain `--host` and a long `--quit-after`, e.g. 4000, or
   the host quits first and the guest's props vanish): picks up tools, drops one, uses the
   Launcher, then drives the starting car with real key presses and gets out with E.
@@ -216,5 +219,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 30 adds the `perf` console capture for diagnosing focus-related FPS drops.
+- Published update: version 31 adds three blasters, player health, damage from fast props
+  and blasts, and sparring bots that turn into physics ragdolls.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

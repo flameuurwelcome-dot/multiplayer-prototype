@@ -2,6 +2,7 @@ extends SkeletonModifier3D
 
 var aim := Basis.IDENTITY
 var target := Vector3.INF
+var holding_tool := false
 var _hand := -1
 var _fingers: Array[int] = []
 var _palm_frame := Basis.IDENTITY
@@ -42,5 +43,7 @@ func _process_modification_with_delta(_delta: float) -> void:
 	var opened := Basis(thumb_side, up, thumb_side.cross(up)) * _palm_frame.transposed()
 	wrist.basis = skeleton.global_basis.orthonormalized().inverse() * opened
 	skeleton.set_bone_global_pose(_hand, wrist)
+	if holding_tool:
+		return
 	for finger in _fingers:
 		skeleton.set_bone_pose_rotation(finger, skeleton.get_bone_rest(finger).basis.get_rotation_quaternion())
