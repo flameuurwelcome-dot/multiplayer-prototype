@@ -1,14 +1,19 @@
 extends SkeletonModifier3D
 
+const Motion := preload("res://player_motion.gd")
+
 var yaw := 0.0
 var pitch := 0.0
 var facing := Basis.IDENTITY
+var motion: Motion
+var _spine := -1
 var _chest := -1
 var _head := -1
 
 
 func _ready() -> void:
 	var skeleton := get_skeleton()
+	_spine = skeleton.find_bone("DEF-spine.001")
 	_chest = skeleton.find_bone("DEF-spine.003")
 	_head = skeleton.find_bone("DEF-head")
 
@@ -18,6 +23,10 @@ func _process_modification_with_delta(_delta: float) -> void:
 	if _head < 0:
 		return
 	var body_to_skeleton := skeleton.global_basis.orthonormalized().inverse() * facing
+	if _spine >= 0 and motion:
+		var lean: Vector2 = motion.lean
+		var weight_shift := Basis(Vector3.RIGHT, -lean.y) * Basis(Vector3.FORWARD, lean.x)
+		_rotate_bone(skeleton, _spine, body_to_skeleton * weight_shift * body_to_skeleton.inverse())
 	var chest_yaw := clampf(yaw - clampf(yaw, -0.65, 0.65), -0.75, 0.75)
 	if _chest >= 0:
 		_rotate_bone(skeleton, _chest, body_to_skeleton * Basis(Vector3.UP, chest_yaw) * body_to_skeleton.inverse())

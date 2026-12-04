@@ -108,7 +108,7 @@ func _process_modification_with_delta(delta: float) -> void:
 		var weight: float = motion.contacts[foot]
 		var goal := warp
 		var normal := Vector3.UP
-		var lock_wanted: bool = motion.planted[foot] and motion.moving > 0.45
+		var lock_wanted: bool = motion.planted[foot] and (motion.moving > 0.25 or (motion.settling and _locked[foot]))
 		if not lock_wanted:
 			_locked[foot] = false
 		if motion.grounded:
@@ -149,7 +149,7 @@ func _process_modification_with_delta(delta: float) -> void:
 			var vertical := sqrt(maxf(reach * reach - (down.length_squared() - height * height), 0.0))
 			drop = maxf(drop, (height - vertical) / up.length() * weight)
 
-	_pelvis_drop = lerpf(_pelvis_drop, minf(drop, MAX_PELVIS_DROP), smooth)
+	_pelvis_drop = lerpf(_pelvis_drop, minf(maxf(drop, motion.landing_drop), MAX_PELVIS_DROP), smooth)
 	if _pelvis_drop > 0.001:
 		var pelvis := skeleton.get_bone_global_pose(_pelvis)
 		pelvis.origin -= up * _pelvis_drop
