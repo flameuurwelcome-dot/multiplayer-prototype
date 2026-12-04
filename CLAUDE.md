@@ -87,7 +87,7 @@ To publish an update:
    `dist/version.json` on GitHub (FlimLick may have published one too).
 2. Open the project in the editor once so new assets are imported into `.godot/imported`.
    The update zip needs that cache, and `.godot/` itself is gitignored.
-3. Run `python tools/make_update.py` from the project folder. It deletes the old zip.
+3. Run `python tools/make_update.py` from the project folder. Keep older update ZIPs available while GitHub caches their manifests.
 4. Commit `version.txt` and `dist/`, then follow the push rule above.
 
 The updater cannot change `boot.gd`, `project.godot`, export settings or the Godot

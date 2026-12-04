@@ -36,7 +36,7 @@ version it downloads `dist/update-<N>.zip` (just the game's scripts/scenes, a fe
 SHA-256 fingerprint, and loads it on top of the original files. No internet = it just starts.
 
 To publish an update: bump the number in `version.txt`, run `python tools/make_update.py`, and push
-`dist/` to GitHub. Players get it the next time they launch (GitHub can take ~5 minutes to show it).
+`dist/` to GitHub. Players get it the next time they launch (GitHub can take ~5 minutes to show it). Keep earlier update ZIPs so cached manifests still resolve.
 Can't be updated this way: `boot.gd` itself, project settings, the Godot engine version. Those need
 a new full download.
 

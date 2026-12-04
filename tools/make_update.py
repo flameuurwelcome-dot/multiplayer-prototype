@@ -58,10 +58,6 @@ def main():
     }
     with open(os.path.join(dist, "version.json"), "w") as f:
         json.dump(manifest, f, indent=2)
-    # keep only the current update zip
-    for name in os.listdir(dist):
-        if name.startswith("update-") and name != zip_name:
-            os.remove(os.path.join(dist, name))
     print(f"Version {version}: {len(files)} files, {len(data)} bytes -> dist/{zip_name}")
     for rel in files:
         print("  ", rel)
