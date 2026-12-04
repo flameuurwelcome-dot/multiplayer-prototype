@@ -1,6 +1,8 @@
 extends RefCounted
 
 const BLAST_BUS := &"Bomb Blasts"
+const GUN_BUS := &"Gunfire"
+const GUN_SHOTS := ["pistol_shot", "shotgun_shot", "rifle_shot"]
 
 const STREAMS := {
 	"impact": preload("res://assets/audio/prop-impact.wav"),
@@ -10,9 +12,19 @@ const STREAMS := {
 	"pop": preload("res://assets/audio/click.wav"),
 	"step": preload("res://assets/audio/step-03.wav"),
 	"boom": preload("res://assets/audio/bomb-blast.wav"),
-	"pulse": preload("res://assets/blasters/pulse.ogg"),
-	"scatter": preload("res://assets/blasters/scatter.ogg"),
-	"repeater": preload("res://assets/blasters/repeater.ogg"),
+	"pistol_shot": preload("res://assets/audio/guns/pistol_shot.wav"),
+	"shotgun_shot": preload("res://assets/audio/guns/shotgun_shot.wav"),
+	"rifle_shot": preload("res://assets/audio/guns/rifle_shot.wav"),
+	"pistol_reload": preload("res://assets/audio/guns/pistol_reload.wav"),
+	"rifle_reload": preload("res://assets/audio/guns/rifle_reload.wav"),
+	"shotgun_pump": preload("res://assets/audio/guns/shotgun_pump.wav"),
+	"shotgun_shell": preload("res://assets/audio/guns/shotgun_shell.wav"),
+	"dry_fire": preload("res://assets/audio/guns/dry_fire.wav"),
+	"casing_1": preload("res://assets/audio/guns/casing_1.wav"),
+	"casing_2": preload("res://assets/audio/guns/casing_2.wav"),
+	"casing_3": preload("res://assets/audio/guns/casing_3.wav"),
+	"bullet_hit": preload("res://assets/audio/guns/bullet_hit.wav"),
+	"ricochet": preload("res://assets/audio/guns/ricochet.wav"),
 }
 
 static func play(parent: Node, sound: String, where: Vector3, strength := 1.0) -> void:
@@ -20,7 +32,18 @@ static func play(parent: Node, sound: String, where: Vector3, strength := 1.0) -
 		return
 	var player := AudioStreamPlayer3D.new()
 	player.stream = STREAMS[sound]
-	if sound == "boom":
+	if sound in GUN_SHOTS:
+		# Loud and far-carrying; distance muffles the crack. A limiter keeps rapid fire clean.
+		_prepare_bus(GUN_BUS, -1.5)
+		player.bus = GUN_BUS
+		player.volume_db = linear_to_db(clampf(strength, 0.05, 1.0)) - 2.0
+		player.max_db = 3.0
+		player.unit_size = 14.0
+		player.max_distance = 420.0
+		player.attenuation_filter_cutoff_hz = 2600.0
+		player.attenuation_filter_db = -18.0
+		player.max_polyphony = 1
+	elif sound == "boom":
 		_prepare_blast_bus()
 		player.bus = BLAST_BUS
 		player.volume_db = linear_to_db(clampf(strength, 0.05, 1.0))
@@ -41,12 +64,16 @@ static func play(parent: Node, sound: String, where: Vector3, strength := 1.0) -
 
 
 static func _prepare_blast_bus() -> void:
-	if AudioServer.get_bus_index(BLAST_BUS) >= 0:
+	_prepare_bus(BLAST_BUS, -2.5)
+
+
+static func _prepare_bus(bus: StringName, ceiling: float) -> void:
+	if AudioServer.get_bus_index(bus) >= 0:
 		return
 	var index := AudioServer.bus_count
 	AudioServer.add_bus()
-	AudioServer.set_bus_name(index, BLAST_BUS)
+	AudioServer.set_bus_name(index, bus)
 	AudioServer.set_bus_send(index, &"Master")
 	var limiter := AudioEffectHardLimiter.new()
-	limiter.ceiling_db = -2.5
+	limiter.ceiling_db = ceiling
 	AudioServer.add_bus_effect(index, limiter)

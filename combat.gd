@@ -2,7 +2,7 @@ extends Node3D
 
 const FULL_HEALTH := 100
 const HUD_THEME := preload("res://interface_theme.tres")
-const Blasters := preload("res://blasters.gd")
+const Guns := preload("res://guns.gd")
 const Sfx := preload("res://sfx.gd")
 const Effects := preload("res://prop_effects.gd")
 
@@ -11,23 +11,19 @@ var props: Node3D
 var hud: CanvasLayer
 var health := {}
 var equipment := {}
-var _owned_blasters := {}
+var _owned_guns := {}
 var _next_shot := {}
-var _tracer := CylinderMesh.new()
-var _tracer_materials := {}
 var _status: Label
 var _meter: ProgressBar
 var _downed: Label
 var _flash: ColorRect
 var _flash_tween: Tween
+var _ammo: Label
+var _hitmarker: Label
+var _hitmarker_tween: Tween
 
 
 func _ready() -> void:
-	_tracer.top_radius = 0.010
-	_tracer.bottom_radius = 0.025
-	_tracer.height = 1.0
-	_tracer.radial_segments = 6
-	_tracer.rings = 0
 	hud = CanvasLayer.new()
 	hud.layer = 4
 	add_child(hud)
@@ -67,6 +63,36 @@ func _ready() -> void:
 	_meter.add_theme_stylebox_override("fill", fill)
 	box.add_child(_meter)
 
+	_ammo = Label.new()
+	_ammo.theme = HUD_THEME
+	_ammo.theme_type_variation = &"TechnicalLabel"
+	_ammo.add_theme_font_size_override("font_size", 22)
+	_ammo.add_theme_color_override("font_outline_color", Color("#161d20"))
+	_ammo.add_theme_constant_override("outline_size", 4)
+	_ammo.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_ammo.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_ammo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(_ammo)
+	_ammo.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_ammo.offset_left = -260
+	_ammo.offset_top = -90
+	_ammo.offset_right = -24
+	_ammo.offset_bottom = -24
+	_ammo.hide()
+
+	_hitmarker = Label.new()
+	_hitmarker.text = "×"
+	_hitmarker.add_theme_font_size_override("font_size", 30)
+	_hitmarker.add_theme_color_override("font_color", Color(1.0, 0.9, 0.85))
+	_hitmarker.add_theme_color_override("font_outline_color", Color(0.4, 0.05, 0.03))
+	_hitmarker.add_theme_constant_override("outline_size", 6)
+	_hitmarker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hitmarker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hitmarker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hitmarker.modulate.a = 0.0
+	hud.add_child(_hitmarker)
+	_hitmarker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
 	_downed = Label.new()
 	_downed.theme = HUD_THEME
 	_downed.theme_type_variation = &"TechnicalLabel"
@@ -83,7 +109,7 @@ func _ready() -> void:
 func player_added(peer_id: int) -> void:
 	var hp := int(health.get_or_add(peer_id, FULL_HEALTH))
 	players.get_node(str(peer_id)).set_player_health(hp, false)
-	players.get_node(str(peer_id)).set_blaster(equipment.get(peer_id, ""))
+	players.get_node(str(peer_id)).set_gun(equipment.get(peer_id, ""))
 	if peer_id == multiplayer.get_unique_id():
 		_update_hud(hp)
 
@@ -91,19 +117,20 @@ func player_added(peer_id: int) -> void:
 func player_removed(peer_id: int) -> void:
 	health.erase(peer_id)
 	equipment.erase(peer_id)
-	_owned_blasters.erase(peer_id)
+	_owned_guns.erase(peer_id)
 	_next_shot.erase(peer_id)
 
 
 func reset() -> void:
 	health.clear()
 	equipment.clear()
-	_owned_blasters.clear()
+	_owned_guns.clear()
 	_next_shot.clear()
 	if _flash_tween:
 		_flash_tween.kill()
 	_flash.modulate.a = 0.0
 	hud.hide()
+	show_ammo("", 0, 0, false)
 	_update_hud(FULL_HEALTH)
 
 
@@ -185,8 +212,8 @@ func _update_hud(hp: int) -> void:
 	_downed.visible = hp == 0
 
 
-func grant_blaster(peer_id: int, id: String) -> bool:
-	var owned: Array = _owned_blasters.get_or_add(peer_id, [])
+func grant_gun(peer_id: int, id: String) -> bool:
+	var owned: Array = _owned_guns.get_or_add(peer_id, [])
 	if owned.has(id) or health.get(peer_id, 0) == 0:
 		return false
 	owned.append(id)
@@ -207,7 +234,9 @@ func _ask_equip(id: String) -> void:
 
 
 func _equip_as_host(peer_id: int, id: String) -> void:
-	if not id.is_empty() and not _owned_blasters.get(peer_id, []).has(id):
+	if Guns.DATA.has(id) and not _owned_guns.get(peer_id, []).has(id):
+		return
+	if not id.is_empty() and Guns.held(id).is_empty():
 		return
 	_apply_equipped.rpc(peer_id, id)
 
@@ -220,18 +249,18 @@ func _apply_equipped(peer_id: int, id: String) -> void:
 		equipment[peer_id] = id
 	var player := players.get_node_or_null(str(peer_id))
 	if player:
-		player.set_blaster(id)
+		player.set_gun(id)
 
 
-func request_drop_blaster(id: String) -> void:
+func request_drop_gun(id: String) -> void:
 	if multiplayer.is_server():
 		_drop_as_host(1, id)
 	else:
-		_ask_drop_blaster.rpc_id(1, id)
+		_ask_drop_gun.rpc_id(1, id)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _ask_drop_blaster(id: String) -> void:
+func _ask_drop_gun(id: String) -> void:
 	if multiplayer.is_server():
 		_drop_as_host(multiplayer.get_remote_sender_id(), id)
 
@@ -245,19 +274,38 @@ func _drop_as_host(peer_id: int, id: String) -> void:
 	var location := player.global_position + aim * Vector3(0, 1.16, -1.15)
 	if not props._spawn_as_host("pickup_" + id, Transform3D(aim, location), peer_id):
 		return
-	_owned_blasters[peer_id].erase(id)
+	_owned_guns[peer_id].erase(id)
 	_apply_equipped.rpc(peer_id, "")
 	if peer_id == 1:
-		_remove_local_blaster(id)
+		_remove_local_gun(id)
 	else:
-		_remove_local_blaster.rpc_id(peer_id, id)
+		_remove_local_gun.rpc_id(peer_id, id)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _remove_local_blaster(id: String) -> void:
+func _remove_local_gun(id: String) -> void:
 	var player := players.get_node_or_null(str(multiplayer.get_unique_id()))
 	if player:
 		player.inventory.remove_tool(id)
+
+
+# The ammo counter at the bottom right (your own gun only).
+func show_ammo(gun_name: String, rounds: int, capacity: int, reloading: bool) -> void:
+	_ammo.visible = not gun_name.is_empty()
+	if gun_name.is_empty():
+		return
+	var state := "Reloading" if reloading else ("Empty, press R" if rounds == 0 else gun_name)
+	_ammo.text = "%s\n%d / %d" % [state, rounds, capacity]
+	_ammo.modulate = Color("#ee7861") if rounds == 0 and not reloading else Color.WHITE
+
+
+func _show_hitmarker() -> void:
+	if _hitmarker_tween:
+		_hitmarker_tween.kill()
+	_hitmarker.modulate.a = 1.0
+	_hitmarker_tween = create_tween()
+	_hitmarker_tween.tween_interval(0.05)
+	_hitmarker_tween.tween_property(_hitmarker, "modulate:a", 0.0, 0.18)
 
 
 func fire(direction: Vector3) -> void:
@@ -273,68 +321,75 @@ func _ask_fire(direction: Vector3) -> void:
 		_fire_as_host(multiplayer.get_remote_sender_id(), direction)
 
 
+# The shooter has already added its own aim error to `direction`; shotguns spread
+# their pellets around it here. Hits push props, hurt bots (and players when the
+# session allows it); a hit high on the body counts double.
 func _fire_as_host(peer_id: int, direction: Vector3) -> void:
 	var id: String = equipment.get(peer_id, "")
 	var player := players.get_node_or_null(str(peer_id)) as CharacterBody3D
 	var now := Time.get_ticks_msec()
-	if not Blasters.DATA.has(id) or player == null or player.health == 0 or player.vclip or not direction.is_finite() or not direction.is_normalized():
+	if not Guns.DATA.has(id) or player == null or player.health == 0 or player.vclip or not direction.is_finite() or not direction.is_normalized():
 		return
 	if now < int(_next_shot.get(peer_id, 0)) or not props.car_of_driver(peer_id).is_empty():
 		return
-	var spec: Dictionary = Blasters.DATA[id]
-	_next_shot[peer_id] = now + int(spec.wait) - 8 # Allow packet jitter without changing the firing cadence.
-	var start: Vector3 = player.blaster_eye()
+	var spec: Dictionary = Guns.DATA[id]
+	_next_shot[peer_id] = now + int(spec.wait) - 15 # Allow packet jitter without changing the firing cadence.
+	var start: Vector3 = player.gun_eye()
 	var side := direction.cross(Vector3.UP).normalized() if absf(direction.y) < 0.99 else Vector3.RIGHT
 	var up := side.cross(direction).normalized()
 	var endpoints := PackedVector3Array()
 	var impacts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var kinds := PackedByteArray()
 	var damage_by_actor := {}
-	for index: int in spec.rays:
-		var spread := Vector2.from_angle(TAU * index / float(spec.rays) + randf_range(-0.22, 0.22)) * randf_range(0.27, 1.0) * float(spec.spread)
-		var travel := (direction + side * spread.x + up * spread.y).normalized()
-		var finish: Vector3 = start + travel * spec.distance
+	var space := get_world_3d().direct_space_state
+	for index: int in spec.pellets:
+		var travel := direction
+		if float(spec.choke) > 0.0:
+			var offset := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * float(spec.choke)
+			travel = (direction + side * offset.x + up * offset.y).normalized()
+		var finish: Vector3 = start + travel * float(spec.distance)
 		var query := PhysicsRayQueryParameters3D.create(start, finish, player.collision_mask, [player.get_rid()])
-		var hit := get_world_3d().direct_space_state.intersect_ray(query)
+		var hit := space.intersect_ray(query)
 		if not hit.is_empty():
 			finish = hit.position
-			impacts.append(finish)
 			var body: CollisionObject3D = hit.collider
-			if body is RigidBody3D and not body.freeze:
-				body.apply_impulse(travel * float(spec.charge) * 0.25, finish - body.global_position)
-			elif body is CharacterBody3D and (body.is_in_group(&"sparring_bots") or props.session_rules.pvp):
-				damage_by_actor[body] = int(damage_by_actor.get(body, 0)) + int(spec.charge)
+			var kind := Guns.Surface.GROUND
+			if body is RigidBody3D:
+				kind = Guns.Surface.PROP
+				if not body.freeze:
+					body.apply_impulse(travel * float(spec.force), finish - body.global_position)
+			elif body is CharacterBody3D:
+				kind = Guns.Surface.ACTOR
+				if body.is_in_group(&"sparring_bots") or props.session_rules.pvp:
+					var amount := int(spec.damage) * (2 if finish.y - body.global_position.y > 1.45 else 1)
+					damage_by_actor[body] = int(damage_by_actor.get(body, 0)) + amount
+			impacts.append(finish)
+			normals.append(hit.normal)
+			kinds.append(kind)
 		endpoints.append(finish)
+	var hurt := false
 	for actor: CharacterBody3D in damage_by_actor:
-		damage(actor, damage_by_actor[actor], direction * 0.65)
-	_show_shot.rpc(peer_id, id, start, endpoints, impacts)
+		hurt = damage(actor, damage_by_actor[actor], direction * (1.2 if spec.pellets > 1 else 0.65)) or hurt
+	_show_shot.rpc(peer_id, id, start, endpoints, impacts, normals, kinds, hurt)
 
 
 @rpc("authority", "call_local", "unreliable")
-func _show_shot(peer_id: int, id: String, start: Vector3, endpoints: PackedVector3Array, impacts: PackedVector3Array) -> void:
+func _show_shot(peer_id: int, id: String, start: Vector3, endpoints: PackedVector3Array, impacts: PackedVector3Array,
+		normals: PackedVector3Array, kinds: PackedByteArray, hurt: bool) -> void:
+	if not Guns.DATA.has(id):
+		return
 	var player := players.get_node_or_null(str(peer_id))
-	var origin: Vector3 = player.blaster_muzzle(id, start) if player else start
-	var color: Color = Blasters.DATA[id].color
-	Sfx.play(self, id, origin)
-	Effects.burst(self, origin, 5, [Color.WHITE, color, Color(color, 0.0)])
-	if not _tracer_materials.has(id):
-		var material := StandardMaterial3D.new()
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		material.albedo_color = color * 1.5
-		_tracer_materials[id] = material
+	var mine := peer_id == multiplayer.get_unique_id()
+	var origin: Vector3 = player.gun_muzzle(start) if player else start
+	if player and not mine:
+		player.show_remote_shot(id) # your own shots already flashed and banged when you clicked
+	elif not player:
+		Sfx.play(self, Guns.DATA[id].sound, start)
 	for finish in endpoints:
-		var travel := finish - origin
-		if travel.length_squared() < 0.0025:
-			continue
-		var axis := travel.normalized()
-		var side := axis.cross(Vector3.UP if absf(axis.y) < 0.99 else Vector3.RIGHT).normalized()
-		var trace := MeshInstance3D.new()
-		trace.mesh = _tracer
-		trace.material_override = _tracer_materials[id]
-		trace.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(trace)
-		trace.global_transform = Transform3D(Basis(side, axis * travel.length(), side.cross(axis)), origin + travel * 0.5)
-		var fade := trace.create_tween()
-		fade.tween_property(trace, "transparency", 1.0, 0.13)
-		fade.tween_callback(trace.queue_free)
-	for where in impacts:
-		Effects.burst(self, where, 3, [Color.WHITE, color, Color(color, 0.0)], true)
+		Guns.tracer(self, origin, finish, Guns.DATA[id].tracer)
+	for index in impacts.size():
+		Guns.impact(self, impacts[index], normals[index] if index < normals.size() else Vector3.UP,
+				kinds[index] if index < kinds.size() else 0, index == 0)
+	if mine and hurt:
+		_show_hitmarker()

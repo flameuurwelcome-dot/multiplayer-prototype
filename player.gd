@@ -39,6 +39,7 @@ const CROUCH_EYE_HEIGHT := 0.98
 const STAND_HEIGHT := 1.8
 const CROUCH_HEIGHT := 1.16
 const THIRD_PERSON_OFFSET := Vector3(0.0, 0.6, 5.0) # camera sits up and behind you
+const SHOULDER_OFFSET := Vector3(0.55, 0.25, 1.9) # third person while aiming a gun
 const THIRD_PERSON_PITCH := Vector2(-1.2, 0.3) # how far down/up you can look
 const FIRST_PERSON_PITCH := Vector2(-1.5, 1.5)
 
@@ -98,7 +99,9 @@ const REMOVE_BEAM := [Vector3(1.0, 0.15, 0.15), Vector3(1.0, 0.65, 0.60)]
 const Car := preload("res://car.gd")
 const Items := preload("res://items.gd")
 const Sfx := preload("res://sfx.gd")
-const Blasters := preload("res://blasters.gd")
+const Guns := preload("res://guns.gd")
+const GunModel := preload("res://gun_model.gd")
+const Viewmodel := preload("res://viewmodel.gd")
 const Protogen := preload("res://protogen.gd")
 const INTERACT_RANGE := 3.5 # how close you must be to press E on something
 
@@ -133,11 +136,28 @@ var spawn_position: Vector3
 var spawn_revision := 0
 var combat: Node3D
 var health := 100
-var _blaster := ""
-var _blaster_model: Node3D
+var _gun := "" # the gun in your hands ("" = none)
+var _gun_model: GunModel
 var _fire_held := false
 var _fire_after := 0
-var _recoil := 0.0
+var _ammo := {} # gun id -> rounds left (your own player only)
+var _reload_until := 0 # magazine goes in at this time (msec)
+var _shells_to_load := 0 # shotgun shells still to push in
+var _next_shell := 0
+var _pump_needed := false # loaded an empty shotgun: pump once the shells are in
+var _pump_at := 0
+var _last_shot := 0
+var _aim := 0.0 # 0 at the hip, 1 looking down the sights
+var _lowered := 0.0 # sprinting or up against a wall
+var _equip := 1.0 # 0 when the gun comes out, 1 once it's up
+var _reload_pose := 0.0
+var _kick := Vector2.ZERO # recoil spring: x back, y up
+var _kick_speed := Vector2.ZERO
+var _sway := Vector2.ZERO
+var _sway_input := Vector2.ZERO
+var _bob_phase := 0.0
+var _bob := Vector2.ZERO
+var _climb := 0.0 # how much recoil lifted the view, eased back after you stop
 
 
 func _ready() -> void:
@@ -151,6 +171,7 @@ func _ready() -> void:
 		_build_camera()
 		if reach:
 			view_arms = reach.build_view_arms(model_meshes, camera)
+			Viewmodel.apply(view_arms, true)
 		props.prop_frozen.connect(_on_prop_frozen)
 		props.tool_received.connect(_on_tool_received)
 		grab_outline = GrabOutline.new()
@@ -167,10 +188,13 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if health == 0:
 		return
-	_recoil = move_toward(_recoil, 0.0, delta * 9.0)
 	var look: Vector2
 	if is_multiplayer_authority():
-		camera.fov = settings.fov
+		_update_gun_motion(delta)
+		var zoom: float = Guns.held(_gun).get("zoom", 1.0)
+		camera.fov = settings.fov / lerpf(1.0, zoom, smoothstep(0.0, 1.0, _aim))
+		if not first_person:
+			camera.position = THIRD_PERSON_OFFSET.lerp(SHOULDER_OFFSET, smoothstep(0.0, 1.0, _aim))
 		camera.far = settings.view_distance
 		var eye_height := CROUCH_EYE_HEIGHT if crouched else EYE_HEIGHT
 		if not driving_car.is_empty():
@@ -193,14 +217,24 @@ func _process(delta: float) -> void:
 		reach.facing = body_basis
 		var aim := Basis.from_euler(Vector3(look.y, look.x, 0.0))
 		var holding := grabbing if is_multiplayer_authority() else remote_holding
-		var armed := not _blaster.is_empty()
+		var armed := not _gun.is_empty() and is_instance_valid(_gun_model)
+		if armed: # put away while knocked out or driving
+			_gun_model.visible = health > 0 and driving_car.is_empty()
+			armed = _gun_model.visible
+			if not armed:
+				_equip = 0.0 # drawn again when it comes back out
+		if armed:
+			_place_gun(look, delta)
+		else:
+			reach.hand_targets.clear()
+			grab_pose.gun_hands.clear()
 		reach.update_pose(aim, health > 0 and (holding or armed), delta, armed)
 		grab_pose.aim = reach.active_aim
 		grab_pose.holding_tool = armed
 		grab_pose.target = grab_body.to_global(grab_local_point) if is_instance_valid(grab_body) else Vector3.INF
 		grab_pose.influence = reach.influence
 	if view_arms:
-		var showing := health > 0 and first_person and (grabbing or not _blaster.is_empty())
+		var showing := health > 0 and first_person and (grabbing or (not _gun.is_empty() and driving_car.is_empty()))
 		view_arms.visible = showing and not avatar_arms
 		if avatar_arms:
 			avatar_arms.visible = showing
@@ -212,6 +246,8 @@ func _process(delta: float) -> void:
 
 	name_tag.position.y = move_toward(name_tag.position.y, 1.5 if crouched else 2.2, 5.0 * delta)
 	if look_modifier:
+		var twist: float = Guns.held(_gun).get("twist", 0.0) if health > 0 else 0.0
+		look_modifier.twist = move_toward(look_modifier.twist, twist, delta * 2.5)
 		look_modifier.facing = body_basis
 		look_modifier.yaw = angle_difference(body_basis.get_euler().y, look.x)
 		look_modifier.pitch = look.y
@@ -221,8 +257,11 @@ func _process(delta: float) -> void:
 
 
 func _on_reach_pose() -> void:
-	if health > 0 and is_instance_valid(_blaster_model):
-		_update_blaster_pose()
+	if health > 0 and is_instance_valid(_gun_model) and _gun_model.visible:
+		if is_multiplayer_authority() and first_person and (view_arms or avatar_arms):
+			_frame_arms(_arms_framing)
+		if grabbing or remote_holding: # the beam comes out of the tool's emitter
+			_update_grab_visuals(_gun_model.effect_point("Muzzle"))
 		return
 	if not grabbing and not remote_holding:
 		return
@@ -267,9 +306,10 @@ func _physics_process(delta: float) -> void:
 		var actual := body_pivot.global_basis.inverse() * get_real_velocity()
 		motion_velocity = Vector2(actual.x, -actual.z) if current_anim <= PlayerMotion.State.LAND else Vector2.ZERO
 		_update_grab()
-		if _fire_held and _blaster == "repeater":
+		_update_reload()
+		if _fire_held and Guns.DATA.has(_gun) and Guns.DATA[_gun].auto:
 			if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-				_try_fire_blaster()
+				_try_fire()
 			else:
 				_fire_held = false
 		if inventory.current_tool() == "resizer" and driving_car.is_empty() and not settings.menu_open and not settings.spawn_menu_open:
@@ -621,6 +661,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_drop_tool()
 		get_viewport().set_input_as_handled()
 		return
+	if key and key.pressed and not key.echo and key.physical_keycode == KEY_R and Guns.DATA.has(_gun):
+		_start_reload()
+		get_viewport().set_input_as_handled()
+		return
 	if key and key.pressed and not key.echo and key.physical_keycode == KEY_Z:
 		props.request_undo()
 		get_viewport().set_input_as_handled()
@@ -643,7 +687,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_begin_grab_rotation()
 			grab_rotation_input -= motion.relative * GRAB_ROTATE_SENSITIVITY
 			return
-		var sensitivity: float = MOUSE_SENSITIVITY * settings.mouse_sensitivity
+		var sensitivity: float = MOUSE_SENSITIVITY * settings.mouse_sensitivity * camera.fov / settings.fov
+		_sway_input += motion.relative
 		var y_direction := -1.0 if settings.invert_y else 1.0
 		cam_yaw.rotate_y(-motion.relative.x * sensitivity)
 		var limits := FIRST_PERSON_PITCH if first_person else THIRD_PERSON_PITCH
@@ -691,10 +736,10 @@ func _use_tool(pressed: bool) -> void:
 	if driving_car != "":
 		return # hands on the wheel
 	var tool_id: String = inventory.current_tool()
-	if Blasters.DATA.has(tool_id):
+	if Guns.DATA.has(tool_id):
 		_fire_held = pressed
 		if pressed:
-			_try_fire_blaster()
+			_try_fire()
 		return
 	if tool_id == "resizer":
 		if pressed:
@@ -814,8 +859,10 @@ func _drop_tool() -> void:
 	var tool_id: String = inventory.current_tool()
 	if driving_car != "" or not props.can_spawn(multiplayer.get_unique_id()):
 		return
-	if Blasters.DATA.has(tool_id):
-		combat.request_drop_blaster(tool_id)
+	if Guns.DATA.has(tool_id):
+		_cancel_reload()
+		_ammo.erase(tool_id)
+		combat.request_drop_gun(tool_id)
 		return
 	if not Items.DROPPABLE.has(tool_id):
 		return
@@ -877,78 +924,332 @@ func _on_tool_changed(tool: String) -> void:
 	if resizer:
 		resizer.clear()
 	_fire_held = false
-	var id := tool if Blasters.DATA.has(tool) else ""
-	if id != _blaster:
-		set_blaster(id)
+	_cancel_reload()
+	var id := tool if not Guns.held(tool).is_empty() else ""
+	if id != _gun:
+		set_gun(id)
 		combat.equip(id)
 
 
-func set_blaster(id: String) -> void:
-	if id == _blaster:
+func set_gun(id: String) -> void:
+	if id == _gun:
 		return
-	_blaster = id
-	if is_instance_valid(_blaster_model):
-		body_pivot.remove_child(_blaster_model)
-		_blaster_model.queue_free()
-		_blaster_model = null
+	_gun = id
+	if is_instance_valid(_gun_model):
+		_gun_model.get_parent().remove_child(_gun_model)
+		_gun_model.queue_free()
+		_gun_model = null
+	if reach:
+		reach.hand_targets.clear()
+		grab_pose.gun_hands.clear()
+	if is_multiplayer_authority():
+		settings.aiming = false
 	if id.is_empty():
+		_refresh_ammo()
 		return
-	_blaster_model = Blasters.model_for(id)
-	_blaster_model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	body_pivot.add_child(_blaster_model)
-	_update_blaster_pose()
+	_gun_model = Guns.model_for(id)
+	_gun_model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_gun_holder().add_child(_gun_model)
+	_gun_model.set_first_person(first_person and is_multiplayer_authority())
+	_equip = 0.0
+	_aim = 0.0
+	if is_multiplayer_authority() and Guns.DATA.has(id):
+		if not _ammo.has(id):
+			_ammo[id] = int(Guns.DATA[id].capacity)
+		_gun_model.locked_open = _ammo[id] == 0 and Guns.DATA[id].action != "Pump"
+		Sfx.play(self, "casing_2", global_position + Vector3.UP, 0.25)
+	_refresh_ammo()
 
 
-func blaster_eye() -> Vector3:
+func gun_eye() -> Vector3:
 	return global_position + Vector3.UP * (CROUCH_EYE_HEIGHT if crouched else EYE_HEIGHT)
 
 
-func blaster_muzzle(id: String, fallback: Vector3) -> Vector3:
-	if _blaster != id or not is_instance_valid(_blaster_model) or not _blaster_model.is_visible_in_tree():
+func gun_muzzle(fallback: Vector3) -> Vector3:
+	if not is_instance_valid(_gun_model) or not _gun_model.is_visible_in_tree():
 		return fallback
-	return _blaster_model.to_global(Blasters.DATA[id].tip)
+	return _gun_model.effect_point("Muzzle")
 
 
-func _update_blaster_pose() -> void:
-	var local := is_multiplayer_authority()
-	var look := Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x) if local else remote_look
-	var aim := Basis.from_euler(Vector3(look.y, look.x, 0.0))
-	var hand := blaster_eye() + aim * Vector3(0.26, -0.35, -0.40)
-	if reach and reach.get_end_bone(0) >= 0:
-		var skeleton := reach.get_skeleton()
-		var pose := skeleton.get_bone_global_pose(reach.get_end_bone(0))
-		hand = skeleton.to_global(pose * Vector3(0.0, 0.065, 0.0))
-	if avatar:
-		hand = avatar.world_grip(-aim.z)
-	var model_scale := Blasters.MODEL_SCALE
-	if local and first_person:
-		var depth := 0.54
-		var down := depth * tan(deg_to_rad(camera.fov * 0.5)) * 0.67
-		var camera_hand := camera.to_local(hand)
-		var framed := Vector3(0.18 + clampf(camera_hand.x * 0.16, -0.02, 0.04),
-				-down + clampf(camera_hand.y * 0.12, -0.04, 0.0), -depth + _recoil * 0.04)
-		if view_arms and reach:
-			_frame_arms(framed - camera_hand)
-		hand = camera.to_global(framed)
-		aim = camera.global_basis * Basis(Vector3.RIGHT, _recoil * 0.08)
-		model_scale *= 0.85
-	var gripped: Vector3 = Blasters.DATA[_blaster].grip * model_scale
-	_blaster_model.global_transform = Transform3D(aim.scaled(Vector3.ONE * model_scale), hand - aim * gripped)
-
-
-func _try_fire_blaster() -> void:
-	var now := Time.get_ticks_msec()
-	if now < _fire_after or health == 0 or vclip or not driving_car.is_empty() or settings.menu_open or settings.spawn_menu_open:
+# Someone else fired (combat.gd): flash, bang and work the action on their gun.
+func show_remote_shot(id: String) -> void:
+	if not is_instance_valid(_gun_model) or _gun != id:
 		return
-	var spec: Dictionary = Blasters.DATA[_blaster]
+	_gun_model.carrier_velocity = (target_position - position) * REMOTE_SMOOTHING
+	_gun_model.fire(false)
+	Sfx.play(self, Guns.DATA[id].sound, _gun_model.marker_global("Muzzle"))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _show_reload(shell: bool) -> void:
+	if not is_instance_valid(_gun_model) or not Guns.DATA.has(_gun):
+		return
+	if shell:
+		_gun_model.load_shell()
+	else:
+		_gun_model.play_reload(float(Guns.DATA[_gun].reload), false)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _show_pump() -> void:
+	if is_instance_valid(_gun_model):
+		_gun_model.pump(false)
+
+
+const VIEW_SHOULDER := Vector3(0.17, -0.27, 0.0) # where your right shoulder seems to be in first person
+var _arms_framing := Vector3.ZERO # first person: how far the view arms are moved from the body's
+
+
+# In first person the gun is a child of the camera; otherwise the body carries it.
+func _gun_holder() -> Node3D:
+	return camera if is_multiplayer_authority() and first_person else body_pivot
+
+
+# Places the gun and tells both hands where to hold it. In first person the gun sits in
+# front of the camera (hip or sights) and the view arms are moved so the shoulders stay
+# in the same spot on screen; everyone else sees it held in front of the chest.
+func _place_gun(look: Vector2, delta: float) -> void:
+	var spec: Dictionary = Guns.held(_gun)
+	var local := is_multiplayer_authority()
+	var held: Transform3D # the gun where the body's own hands hold it (world space)
+	if local and first_person:
+		var view := _gun_view_transform(spec)
+		_gun_model.transform = view
+		held = camera.global_transform * view
+		var skeleton := reach.get_skeleton()
+		var shoulder := skeleton.to_global(skeleton.get_bone_global_pose(reach.get_root_bone(0)).origin)
+		_arms_framing = VIEW_SHOULDER - camera.to_local(shoulder)
+		held.origin -= camera.global_basis * _arms_framing
+	else:
+		if not local:
+			_equip = move_toward(_equip, 1.0, delta / 0.42)
+			_reload_pose = move_toward(_reload_pose, 1.0 if _gun_model.reloading() else 0.0, delta * 4.0)
+		held = _third_person_gun(spec, look)
+		_gun_model.global_transform = held
+	var right := held * _gun_model.hand_frame(0)
+	var left := held * _gun_model.hand_frame(1)
+	reach.hand_targets.assign([right.origin, left.origin])
+	grab_pose.gun_hands.assign([right, left])
+	grab_pose.gun_curls = [_gun_model.curls(0), _gun_model.curls(1)]
+
+
+# The gun in someone's hands as others see it (and you, in third person).
+func _third_person_gun(spec: Dictionary, look: Vector2) -> Transform3D:
+	var aim := Basis.from_euler(Vector3(look.y, look.x, 0.0))
+	var aiming := smoothstep(0.0, 1.0, _aim)
+	var place: Vector3 = spec.third
+	place = place.lerp(Vector3(0.1, -0.13, place.z + 0.04), aiming)
+	var low := smoothstep(0.0, 1.0, _lowered) * (1.0 - aiming)
+	var turn := Basis.from_euler(Vector3(-0.55 * low, 0.5 * low, 0.0))
+	var reload := smoothstep(0.0, 1.0, _reload_pose)
+	turn = turn * Basis.from_euler(Vector3(0.25 * reload, 0.3 * reload, 0.35 * reload))
+	place += Vector3(-0.05, 0.02, 0.06) * reload
+	var away := 1.0 - smoothstep(0.0, 1.0, _equip)
+	turn = turn * Basis(Vector3.RIGHT, -0.75 * away)
+	var kick: float = _gun_model.kick
+	turn = turn * Basis(Vector3.RIGHT, kick * 0.14)
+	place.z += kick * 0.04
+	return Transform3D(aim * turn, gun_eye() + aim * place)
+
+
+# Where the gun sits in camera space this frame: hip or sights, plus sprinting,
+# reloading, pulling it out, walking bob, mouse sway and recoil.
+func _gun_view_transform(spec: Dictionary) -> Transform3D:
+	var aim := smoothstep(0.0, 1.0, _aim)
+	var hip: Vector3 = spec.hip
+	var sights: Vector3 = Vector3(0.0, -float(spec.get("eye_lift", 0.0)), -float(spec.ads_depth)) - _gun_model.marker("Sight")
+	var place := hip.lerp(sights, aim)
+	var turn := Basis(Vector3.UP, 0.035 * (1.0 - aim))
+	var low := smoothstep(0.0, 1.0, _lowered) * (1.0 - aim)
+	place += Vector3(-0.06, -0.07, 0.05) * low
+	turn = turn * Basis.from_euler(Vector3(-0.5 * low, 0.6 * low, 0.35 * low))
+	var reload := smoothstep(0.0, 1.0, _reload_pose)
+	place += Vector3(-0.035, -0.015, 0.03) * reload
+	turn = turn * Basis.from_euler(Vector3(0.2 * reload, 0.15 * reload, 0.42 * reload))
+	var away := 1.0 - smoothstep(0.0, 1.0, _equip)
+	place += Vector3(0.0, -0.24, 0.05) * away
+	turn = turn * Basis(Vector3.RIGHT, -0.75 * away)
+	var steady := lerpf(1.0, 0.18, aim)
+	place += Vector3(_bob.x + _sway.x, _bob.y + _sway.y, 0.0) * steady
+	turn = turn * Basis.from_euler(Vector3(_sway.y * 2.2, -_sway.x * 2.2, _sway.x * 1.6) * steady)
+	place.z += _kick.x
+	turn = turn * Basis(Vector3.RIGHT, _kick.y)
+	return Transform3D(turn, place)
+
+
+# Your own gun: aiming, lowering, sway, bob, recoil springs and the view climbing back.
+func _update_gun_motion(delta: float) -> void:
+	if _gun.is_empty() or health == 0:
+		_aim = 0.0
+		settings.aiming = false
+		return
+	var spec: Dictionary = Guns.held(_gun)
+	var now := Time.get_ticks_msec()
+	var busy := _reload_until > 0 or _shells_to_load > 0
+	var speed := Vector2(velocity.x, velocity.z).length()
+	var sprinting := is_on_floor() and speed > 6.5 and Input.is_key_pressed(KEY_SHIFT) and now - _last_shot > 450
+	var blocked := 0.0
+	if first_person:
+		var wall := _aim_ray(0.75)
+		if not wall.is_empty():
+			blocked = clampf((0.75 - camera.global_position.distance_to(wall.position)) / 0.35, 0.0, 1.0)
+	var lower_goal := maxf(1.0 if sprinting else 0.0, blocked)
+	_lowered = move_toward(_lowered, lower_goal, delta * 5.0)
+	var wants_aim: bool = Guns.DATA.has(_gun) and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
+			and not settings.menu_open and not settings.spawn_menu_open and not busy and _lowered < 0.5 and driving_car.is_empty() and not vclip
+	_aim = move_toward(_aim, 1.0 if wants_aim else 0.0, delta / 0.2)
+	settings.aiming = _aim > 0.6 and first_person
+	_equip = move_toward(_equip, 1.0, delta / 0.42)
+	_reload_pose = move_toward(_reload_pose, 1.0 if busy else 0.0, delta * 4.0)
+
+	# Recoil springs: the gun jumps back and up, then settles. Small fixed steps keep the
+	# spring steady through a slow frame.
+	var left := minf(delta, 0.1)
+	while left > 0.0:
+		var step := minf(left, 1.0 / 240.0)
+		_kick_speed += (-_kick * 240.0 - _kick_speed * 21.0) * step
+		_kick += _kick_speed * step
+		left -= step
+	_kick = _kick.clamp(Vector2(-0.05, -0.3), Vector2(0.12, 0.5))
+	# The view climbs on each shot and eases most of the way back after you stop.
+	if now - _last_shot > 110 and _climb > 0.0:
+		var back := minf(_climb, delta * 0.55)
+		cam_pitch.rotation.x -= back
+		_climb -= back
+
+	# The gun trails a little behind where you turn.
+	_sway = _sway.lerp((Vector2(-_sway_input.x, _sway_input.y) * 0.00032).limit_length(0.03), 1.0 - exp(-14.0 * delta))
+	_sway_input = _sway_input.lerp(Vector2.ZERO, 1.0 - exp(-16.0 * delta))
+	if is_on_floor() and speed > 0.4:
+		_bob_phase += delta * (5.0 + speed * 1.05)
+		var amount := clampf(speed / 4.5, 0.0, 1.6)
+		_bob = _bob.lerp(Vector2(sin(_bob_phase) * 0.006, -absf(cos(_bob_phase)) * 0.008) * amount, 1.0 - exp(-12.0 * delta))
+	else:
+		_bob = _bob.lerp(Vector2(0.0, sin(Time.get_ticks_msec() * 0.0012) * 0.0015), 1.0 - exp(-6.0 * delta))
+	if is_instance_valid(_gun_model):
+		_gun_model.carrier_velocity = velocity
+
+
+func _try_fire() -> void:
+	var now := Time.get_ticks_msec()
+	if not Guns.DATA.has(_gun) or now < _fire_after or health == 0 or vclip or not driving_car.is_empty() or settings.menu_open or settings.spawn_menu_open:
+		return
+	var spec: Dictionary = Guns.DATA[_gun]
+	if _shells_to_load > 0: # stop loading the shotgun to shoot
+		_shells_to_load = 0
+		_gun_model.cancel_reload()
+		if _pump_needed:
+			_pump_needed = false
+			_pump_at = now
+		return
+	if _reload_until > 0 or _equip < 0.7 or _pump_at > 0:
+		return
+	var rounds: int = _ammo.get(_gun, int(spec.capacity))
+	if rounds <= 0:
+		_fire_after = now + 300
+		_fire_held = false
+		Sfx.play(self, "dry_fire", camera.global_position, 0.5)
+		_start_reload()
+		return
 	var hit := _aim_ray(spec.distance)
-	var end: Vector3 = hit.get("position", camera.global_position - camera.global_basis.z * spec.distance)
-	var aim := (end - blaster_eye()).normalized()
+	var end: Vector3 = hit.get("position", camera.global_position - camera.global_basis.z * float(spec.distance))
+	var aim := (end - gun_eye()).normalized()
 	if aim.is_zero_approx():
 		return
+	var speed := Vector2(velocity.x, velocity.z).length()
+	var spread := lerpf(float(spec.hip_spread), float(spec.ads_spread), smoothstep(0.0, 1.0, _aim))
+	spread += float(spec.move_spread) * clampf(speed / 6.0, 0.0, 1.0) + (0.035 if not is_on_floor() else 0.0)
+	var side := aim.cross(Vector3.UP).normalized() if absf(aim.y) < 0.99 else Vector3.RIGHT
+	var error := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * spread
+	aim = (aim + side * error.x + side.cross(aim).normalized() * error.y).normalized()
+
 	_fire_after = now + int(spec.wait)
-	_recoil = 1.0
+	_last_shot = now
+	_ammo[_gun] = rounds - 1
+	# Feel: the gun jumps in your hands and the view climbs a little.
+	var steady := lerpf(1.0, 0.6, smoothstep(0.0, 1.0, _aim))
+	_kick_speed += Vector2(float(spec.push) * 0.9, float(spec.lift) * 3.2) * steady * randf_range(0.9, 1.1)
+	var kick: Vector2 = spec.kick
+	var climb := kick.x * randf_range(0.85, 1.15) * steady
+	var limits := FIRST_PERSON_PITCH if first_person else THIRD_PERSON_PITCH
+	var before := cam_pitch.rotation.x
+	cam_pitch.rotation.x = clampf(before + climb, limits.x, limits.y)
+	_climb += (cam_pitch.rotation.x - before) * 0.6
+	cam_yaw.rotate_y(randf_range(-1.0, 1.0) * kick.y * steady)
+	_gun_model.carrier_velocity = velocity
+	_gun_model.fire(_ammo[_gun] == 0)
+	Sfx.play(self, spec.sound, _gun_model.marker_global("Muzzle"))
 	combat.fire(aim)
+	_refresh_ammo()
+	if _ammo[_gun] == 0 and spec.action != "Pump":
+		_fire_held = false
+
+
+# R, or pulling the trigger on an empty gun.
+func _start_reload() -> void:
+	if not Guns.DATA.has(_gun) or _reload_until > 0 or _shells_to_load > 0 or health == 0 or not driving_car.is_empty():
+		return
+	var spec: Dictionary = Guns.DATA[_gun]
+	var rounds: int = _ammo.get(_gun, int(spec.capacity))
+	if rounds >= int(spec.capacity):
+		return
+	var now := Time.get_ticks_msec()
+	_fire_held = false
+	if spec.action == "Pump":
+		_shells_to_load = int(spec.capacity) - rounds
+		_pump_needed = rounds == 0
+		_next_shell = now + 260
+	else:
+		_reload_until = now + int(float(spec.reload) * 1000.0)
+		_gun_model.play_reload(float(spec.reload), rounds == 0)
+		_show_reload.rpc(false)
+	_refresh_ammo()
+
+
+func _update_reload() -> void:
+	if not Guns.DATA.has(_gun):
+		return
+	var spec: Dictionary = Guns.DATA[_gun]
+	var now := Time.get_ticks_msec()
+	if _reload_until > 0 and now >= _reload_until:
+		_reload_until = 0
+		_ammo[_gun] = int(spec.capacity)
+		_gun_model.locked_open = false
+		_refresh_ammo()
+	if _shells_to_load > 0 and now >= _next_shell:
+		_gun_model.load_shell()
+		_show_reload.rpc(true)
+		_ammo[_gun] = mini(int(_ammo.get(_gun, 0)) + 1, int(spec.capacity))
+		_shells_to_load -= 1
+		_next_shell = now + int(float(spec.reload) * 1000.0)
+		if _shells_to_load == 0 and _pump_needed:
+			_pump_needed = false
+			_pump_at = _next_shell
+		_refresh_ammo()
+	if _pump_at > 0 and now >= _pump_at:
+		_pump_at = 0
+		_gun_model.pump(false)
+		_show_pump.rpc()
+		_fire_after = now + int(float(spec.pump_time) * 1000.0)
+
+
+func _cancel_reload() -> void:
+	_reload_until = 0
+	_shells_to_load = 0
+	_pump_needed = false
+	_pump_at = 0
+	if is_instance_valid(_gun_model):
+		_gun_model.cancel_reload()
+
+
+func _refresh_ammo() -> void:
+	if not is_multiplayer_authority() or combat == null:
+		return
+	if not Guns.DATA.has(_gun):
+		combat.show_ammo("", 0, 0, false)
+		return
+	var spec: Dictionary = Guns.DATA[_gun]
+	combat.show_ammo(spec.name, int(_ammo.get(_gun, spec.capacity)), int(spec.capacity), _reload_until > 0 or _shells_to_load > 0)
 
 
 func _aim_at_prop(max_distance: float) -> Dictionary:
@@ -974,7 +1275,7 @@ func _play_beam_flash(to: Vector3, removing: bool) -> void:
 	var viewer := get_viewport().get_camera_3d()
 	if grabbing or remote_holding or not reach or not viewer:
 		return
-	var origin := reach.hand.to_global(Vector3(0.0, 0.08, 0.0))
+	var origin := gun_muzzle(reach.hand.to_global(Vector3(0.0, 0.08, 0.0)))
 	if origin.distance_squared_to(to) < 0.0001:
 		return
 	var colors := REMOVE_BEAM if removing else LAUNCH_BEAM
@@ -1169,6 +1470,9 @@ func _set_first_person(on: bool) -> void:
 	name_tag.visible = not on and health > 0
 	var limits := FIRST_PERSON_PITCH if on else THIRD_PERSON_PITCH
 	cam_pitch.rotation.x = clampf(cam_pitch.rotation.x, limits.x, limits.y)
+	if is_instance_valid(_gun_model):
+		_gun_model.reparent(_gun_holder(), false)
+		_gun_model.set_first_person(on)
 
 
 func _update_body_visibility() -> void:
@@ -1220,6 +1524,7 @@ func set_avatar(asset: Dictionary) -> void:
 				var arms := reach.build_view_arms(avatar.meshes, camera, avatar.skeleton, avatar.arm_bones)
 				if arms.get_child_count() > 0:
 					avatar_arms = arms
+					Viewmodel.apply(arms, true)
 				else:
 					arms.queue_free()
 		else:
@@ -1330,6 +1635,22 @@ func _build_camera() -> void:
 	camera.make_current()
 
 
+# The first-person arms copy the body's colours (they keep their own fading copies).
+func _recolor_view_arms() -> void:
+	if not view_arms:
+		return
+	for mesh: MeshInstance3D in view_arms.find_children("*", "MeshInstance3D", true, false):
+		for surface in mesh.get_surface_override_material_count():
+			var copy := mesh.get_surface_override_material(surface) as ShaderMaterial
+			if copy == null or not copy.has_meta(&"source"):
+				continue
+			var faded: StandardMaterial3D = copy.get_meta(&"source")
+			var body: Material = faded.get_meta(&"from", null)
+			if body is StandardMaterial3D:
+				faded.albedo_color = body.albedo_color
+				Viewmodel.refresh(copy)
+
+
 # The secret protogen look: a dark suit with glowing joints in this player's color,
 # plus the visor head, ears, fluff and tail from protogen.gd.
 func set_protogen(on: bool) -> void:
@@ -1340,6 +1661,7 @@ func set_protogen(on: bool) -> void:
 	var color := _color_for(get_multiplayer_authority())
 	body_material.albedo_color = Protogen.SUIT if on else color
 	joint_material.albedo_color = color if on else Color(0.12, 0.12, 0.14)
+	_recolor_view_arms()
 	if on:
 		protogen_parts = Protogen.build(skeleton, model, color)
 		var hidden := is_multiplayer_authority() and first_person # your own body only casts a shadow

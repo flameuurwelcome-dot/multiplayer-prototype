@@ -194,57 +194,71 @@ func _build_controls_screen() -> Control:
 	groups.add_theme_constant_override("h_separation", 40)
 	groups.add_theme_constant_override("v_separation", 18)
 	box.add_child(groups)
-	for group in [
-		["Moving", [
-			["WASD", "Walk"],
-			["Shift / Ctrl", "Sprint / crouch"],
-			["Space", "Jump"],
-			["V", "Fly along your aim (Space up, Ctrl down)"],
-			["F5", "First / third person"],
-		]],
-		["Tools", [
-			["1–9 / Scroll", "Switch tool"],
-			["Left click", "Use tool"],
-			["Right click", "Freeze (Gravity Gun) / hold (Launcher)"],
-			["Hold R", "Turn what you're holding (+Ctrl snaps)"],
-			["Welder", "Click two props to weld. Right click to unweld."],
-			["Scroll", "Move what you're holding closer / farther"],
-		]],
-		["Things", [
-			["E", "Pick up a tool / get in a car"],
-			["E / Space", "Respawn when knocked out"],
-			["G", "Drop your tool"],
-			["Q", "Spawn menu"],
-			["Z", "Undo your last spawn"],
-			["`", "Sandbox console"],
-		]],
-		["In a car", [
-			["W / S", "Drive / reverse"],
-			["A / D", "Steer"],
-			["Space", "Brake"],
-			["E", "Get out"],
-		]],
+	# Two columns, each a stack of groups.
+	for stack in [
+		[
+			["Moving", [
+				["WASD", "Walk"],
+				["Shift / Ctrl", "Sprint / crouch"],
+				["Space", "Jump"],
+				["V", "Fly along your aim (Space up, Ctrl down)"],
+				["F5", "First / third person"],
+			]],
+			["Things", [
+				["E", "Pick up a tool / get in a car"],
+				["E / Space", "Respawn when knocked out"],
+				["G", "Drop your tool"],
+				["Q", "Spawn menu"],
+				["Z", "Undo your last spawn"],
+				["`", "Sandbox console"],
+			]],
+		],
+		[
+			["Tools", [
+				["1–9 / Scroll", "Switch tool"],
+				["Left click", "Use tool"],
+				["Right click", "Freeze (Gravity Gun) / hold (Launcher)"],
+				["Hold R", "Turn what you're holding (+Ctrl snaps)"],
+				["Welder", "Click two props to weld. Right click to unweld."],
+				["Scroll", "Move what you're holding closer / farther"],
+			]],
+			["Guns", [
+				["Left click", "Shoot (hold for the rifle)"],
+				["Right click", "Aim down the sights"],
+				["R", "Reload"],
+			]],
+			["In a car", [
+				["W / S", "Drive / reverse"],
+				["A / D", "Steer"],
+				["Space", "Brake"],
+				["E", "Get out"],
+			]],
+		],
 	]:
 		var column := VBoxContainer.new()
 		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		column.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		column.add_theme_constant_override("separation", 18)
 		groups.add_child(column)
-		var heading := Label.new()
-		heading.text = group[0]
-		heading.theme_type_variation = &"AccentLabel"
-		column.add_child(heading)
-		var grid := GridContainer.new()
-		grid.columns = 2
-		grid.add_theme_constant_override("h_separation", 16)
-		column.add_child(grid)
-		for binding in group[1]:
-			var key := Label.new()
-			key.text = binding[0]
-			key.theme_type_variation = &"KeyLabel"
-			grid.add_child(key)
-			var action := Label.new()
-			action.text = binding[1]
-			grid.add_child(action)
+		for group in stack:
+			var section := VBoxContainer.new()
+			column.add_child(section)
+			var heading := Label.new()
+			heading.text = group[0]
+			heading.theme_type_variation = &"AccentLabel"
+			section.add_child(heading)
+			var grid := GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 16)
+			section.add_child(grid)
+			for binding in group[1]:
+				var key := Label.new()
+				key.text = binding[0]
+				key.theme_type_variation = &"KeyLabel"
+				grid.add_child(key)
+				var action := Label.new()
+				action.text = binding[1]
+				grid.add_child(action)
 
 	controls_back = _add_button(box, "Back", open_pause)
 	controls_back.theme_type_variation = &"AccentButton"

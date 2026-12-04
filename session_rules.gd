@@ -9,7 +9,7 @@ const TOGGLES := {
 	"cycle": "Advance time",
 	"cheats": "Enable host cheats",
 	"impact_damage": "Moving props can injure players and bots",
-	"pvp": "Blasters can damage other players",
+	"pvp": "Guns can damage other players",
 }
 const DEFAULTS := {
 	"map": "range", "hour": 14.0, "guest_spawn": true, "guest_clear": true,

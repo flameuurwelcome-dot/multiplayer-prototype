@@ -49,6 +49,7 @@ var protogen := false # secret: the faint switch at the very bottom of the Graph
 
 # Not saved: true while the pause/settings menu is on screen (players ignore input then)
 var menu_open := false
+var aiming := false # looking down a gun's sights (not saved)
 # Not saved: true while the Q spawn menu is held open (you can still walk, but not look/grab)
 var spawn_menu_open := false
 

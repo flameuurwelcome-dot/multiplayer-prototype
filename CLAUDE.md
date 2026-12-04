@@ -41,7 +41,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 |------|------------|
 | `boot.tscn` / `boot.gd` | Main scene. The auto-updater; changes to `main.tscn` when done |
 | `main.gd` | Main menu (one centered card; the Join box takes a room code or an IP), host/join, spawning players, notifications (top right), test modes |
-| `world.gd`, `industrial_yard.gd` | The map: chunked terrain and trees, industrial buildings and lights, test grid and driving bowl, mountains, sky and sun |
+| `world.gd`, `industrial_yard.gd`, `spawn_pad.gd` | The map: chunked terrain and trees, industrial buildings and lights, test grid and driving bowl, mountains, sky and sun |
 | `valley_ground.gdshader`, `meadow.gd`, `meadow.gdshader` | Range terrain materials and camera-streamed, wind-animated grass with two mesh densities |
 | `market_world.gd`, `map_geometry.gd` | Wide Awake Market, with shared structure batching for the market and warehouses |
 | `host_setup.gd`, `session_rules.gd`, `sandbox_console.gd` | Map and server setup, validated join rules, and the backtick console |
@@ -50,7 +50,10 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `player.gd` | Movement, camera (F5 first/third person), animations, tools, VClip flight |
 | `player_stride.gd` | Holds the walking toes in place during contact and adjusts knee and pelvis poses for reach |
 | `inventory.gd` | Hotbar inventory (tools you own, keys 1–9 / scroll) and its HUD at the bottom center; local player only |
-| `combat.gd`, `blasters.gd`, `sparring_bot.gd` | Host-owned health, recovery and blaster fire, CC0 blaster pickups, and bots that collapse into physics ragdolls |
+| `combat.gd`, `sparring_bot.gd` | Host-owned health, recovery and gun fire (hitscan, pellets, impacts), and bots that collapse into physics ragdolls |
+| `guns.gd`, `gun_model.gd` | Gun data (pistol, pump shotgun, rifle, plus `TOOL_SPEC` for the held sandbox tool), tracers, smoke, holes, casings; the held model with slide/bolt/pump/magazine animation, reloads and where each hand grips |
+| `viewmodel.gd` | Draws first-person guns and arms with their own 52 degree FOV and in front of the world; `apparent()` moves effects to where the gun is drawn |
+| `tools/build_guns.py`, `tools/prepare_gun_audio.py` | Blender scripts that model and bake the guns and tool (`assets/guns/`) and trim the gun sounds (`assets/audio/guns/`) |
 | `avatar_import_menu.gd`, `avatar_converter.gd`, `avatar_model.gd`, `avatar_rig.gd` | Player model picker and preview, Blender/SourceIO conversion, and animation retargeting for shared GLBs |
 | `avatar_workshop.gd`, `avatar_tools.gd` | Steam Workshop lookup, collections, required addons, and portable Blender/SteamCMD tools |
 | `items.gd` | Tool list (names, slots, colors) and the tool pickup props you press E on |
@@ -160,6 +163,8 @@ has in memory, not what's on disk.
 - `--test-items` (guest; host with plain `--host` and a long `--quit-after`, e.g. 4000, or
   the host quits first and the guest's props vanish): picks up tools, drops one, uses the
   Launcher, then drives the starting car with real key presses and gets out with E.
+- `--test-guns` (not headless, same as `--test-world`): shoots, aims, fires and reloads each gun, then holds the
+  Gravity Gun on a crate; prints rounds after each reload and saves `guns_test_*.png` (first and third person).
 - `--test-world` (not headless, e.g. `--path . --resolution 1280x720 -- --test-world`)
   checks ground collision and saves screenshots of the map and the tool HUD as
   `world_test_*.png` in `%APPDATA%\Godot\app_userdata\Multiplayer Prototype\`.
@@ -175,13 +180,17 @@ WASD move (Shift sprint, Ctrl crouch), Space jump, click to capture the mouse, Q
 menu, V VClip flight along your aim (Space up, Ctrl down, Shift doubles speed),
 F5 camera, Esc pause menu.
 Hotbar: you start with only Hands. E picks up a tool lying in the world (two of each lie in
-front of the spawn box; the Q menu spawns more), G drops the one in your hand. 1–6 or
+front of the spawn box; the Q menu spawns more), G drops the one in your hand. 1–9 or
 scroll switches. 1 Hands (click shoves), 2 Gravity Gun (hold click to drag, scroll for
 distance, hold R to rotate, R + Ctrl snaps 45 degrees, right click freezes it in place;
 grabbing again unfreezes), 3 Launcher (right click picks a prop up and holds it in front of
 you, click fires it; click without holding punts what you aim at), 4 Remover (click
 deletes a prop), 5 Cube Resizer, 6 Welder (click two props to link them; right click to
-clear a selection or unlink the aimed prop).
+clear a selection or unlink the aimed prop). Tools 2–6 are one modelled handheld tool, tinted per tool and held in
+both hands; beams start at its emitter.
+Guns (Q menu > Guns, slots 7–9): pistol, pump shotgun, rifle. Click shoots (hold for the rifle), right click aims
+down the sights, R reloads (the shotgun loads shell by shell and pumps). Guns and tools are hidden while driving
+or knocked out.
 The Q menu opens Import OBJ. Choose a file, adjust dimensions and physics, then spawn
 it for everyone. Drag to spin the preview and scroll to zoom. The lobby background also
 orbits when dragged. Session models in the Q menu respawn imports with their saved physics.
@@ -197,7 +206,7 @@ car stuck on its roof flips back onto its wheels after 2.5 s.
 Bomb (Q menu): smack it into something (drop it, slam it with the Gravity Gun, launch it at
 a wall) and it blows everything nearby away.
 
-Map: spawn box at the center of a grassy clearing; the grey test grid (150 x 150 m, with
+Map: a concrete spawn platform (10 x 4 m, 2 m high, stairs at both ends, `spawn_pad.gd`) at the center of a grassy clearing; the grey test grid (150 x 150 m, with
 ramps, stairs, cubes, a wall and a 20 m tower) is about 75 m east. Drive straight across
 the grid to the 104 m wide, 16.5 m deep bowl; mountains ring the
 edge and invisible walls stop walkers 330 m out. The industrial yard is northwest of spawn
@@ -222,6 +231,8 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Update 46 constrains leg and grab IK at the joints and preserves authored specular
-  strength on imported avatar materials. Update 45 added procedural starts and stops.
+- Update 48 replaced the toy blasters with modelled, textured guns (recorded sounds, ADS, recoil,
+  reloads, both hands on the gun), gave the sandbox tools a held model, and replaced the white spawn
+  box with a concrete platform. The mannequin's short arms limit how far back the first-person
+  shoulders can sit (`VIEW_SHOULDER` in `player.gd`).
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

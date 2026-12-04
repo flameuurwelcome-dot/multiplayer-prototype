@@ -11,7 +11,7 @@ signal tool_received(tool_id: String) # the host handed us a tool we picked up (
 
 const Car := preload("res://car.gd")
 const Items := preload("res://items.gd")
-const Blasters := preload("res://blasters.gd")
+const Guns := preload("res://guns.gd")
 const Donut := preload("res://donut.gd")
 const Sfx := preload("res://sfx.gd")
 const PropEffects := preload("res://prop_effects.gd")
@@ -236,12 +236,12 @@ func _pickup_as_host(peer_id: int, prop_name: String) -> void:
 	var tool_id := Items.tool_of_pickup(kind_of(prop_name))
 	if tool_id.is_empty():
 		return
-	if Blasters.DATA.has(tool_id):
+	if Guns.DATA.has(tool_id):
 		var player := combat.players.get_node_or_null(str(peer_id)) as Node3D
 		var pickup: RigidBody3D = _bodies_of(get_node(prop_name))[0]
 		if not player or pickup.global_position.distance_to(player.global_position + Vector3.UP) > 4.1:
 			return
-		if not combat.grant_blaster(peer_id, tool_id):
+		if not combat.grant_gun(peer_id, tool_id):
 			return
 	_remove_as_host(prop_name) # first come, first served
 	if peer_id == 1:

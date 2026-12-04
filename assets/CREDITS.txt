@@ -43,7 +43,11 @@ Pine bark and needle texture from Poly Haven, CC0 1.0
 Pine Bark by Dimitrios Savva — https://polyhaven.com/a/pine_bark
 Pine Tree 01 twig color and opacity maps, arranged into layered branch cards — https://polyhaven.com/a/pine_tree_01
 
-Blaster models: Kenney, Blaster Kit 2.1 (CC0 1.0)
-https://kenney-assets.itch.io/blaster-kit
-Blaster audio: Kenney, Sci-fi Sounds (CC0 1.0)
-https://opengameart.org/content/sci-fi-sounds
+Pistol, pump shotgun, rifle and the sandbox tool: modelled and textured for this project in Blender (tools/build_guns.py)
+
+Gun sounds, CC0 1.0 (details in assets/audio/SOURCES.md)
+The Free Firearm Sound Library by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney
+https://opengameart.org/content/the-free-firearm-sound-library
+Gun reload sounds by SpringySpringo — https://opengameart.org/content/gun-reload-sounds
+Handgun Reload Sound Effect by zer0_sol — https://opengameart.org/content/handgun-reload-sound-effect
+Shotgun Reload Sound effects by zer0_sol — https://opengameart.org/content/shotgun-reload-sound-effects
