@@ -126,6 +126,23 @@ corner_radius_top_right = 2
 corner_radius_bottom_right = 2
 corner_radius_bottom_left = 2
 
+[sub_resource type="StyleBoxFlat" id="MenuRail"]
+content_margin_left = 36.0
+content_margin_top = 28.0
+content_margin_right = 36.0
+content_margin_bottom = 28.0
+bg_color = Color(0.078, 0.084, 0.098, 1)
+border_width_right = 1
+border_color = Color(0.27, 0.29, 0.33, 1)
+
+[sub_resource type="StyleBoxEmpty" id="Empty"]
+
+[sub_resource type="StyleBoxEmpty" id="Tab"]
+content_margin_left = 16.0
+content_margin_right = 16.0
+content_margin_top = 8.0
+content_margin_bottom = 8.0
+
 [resource]
 default_font_size = 16
 Button/colors/font_color = Color(0.9, 0.94, 0.9, 1)
@@ -176,3 +193,14 @@ TechnicalLabel/fonts/font = ExtResource("1_mono")
 KeyLabel/base_type = &"Label"
 KeyLabel/fonts/font = ExtResource("1_mono")
 KeyLabel/colors/font_color = Color(0.99, 0.73, 0.38, 1)
+MenuRail/base_type = &"PanelContainer"
+MenuRail/styles/panel = SubResource("MenuRail")
+MenuAction/base_type = &"Button"
+MenuAction/styles/normal = SubResource("Empty")
+TabContainer/styles/panel = SubResource("Empty")
+TabContainer/styles/tab_selected = SubResource("Button")
+TabContainer/styles/tab_unselected = SubResource("Tab")
+TabContainer/styles/tab_hovered = SubResource("Hover")
+TabContainer/colors/font_selected_color = Color(0.99, 0.73, 0.38, 1)
+TabContainer/colors/font_unselected_color = Color(0.69, 0.73, 0.79, 1)
+TabContainer/constants/side_margin = 0

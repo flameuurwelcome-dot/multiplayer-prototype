@@ -21,6 +21,7 @@ var in_game := false # main.gd sets this
 var _panel_root: Control
 var _mouse_was_captured := false
 var _opened_at_msec := 0
+var _open_tween: Tween
 
 
 func _ready() -> void:
@@ -28,6 +29,9 @@ func _ready() -> void:
 	_panel_root = CenterContainer.new()
 	_panel_root.theme = InterfaceTheme
 	_panel_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_panel_root.use_top_left = true
+	_panel_root.offset_left = 36
+	_panel_root.offset_top = 106
 	_panel_root.mouse_filter = Control.MOUSE_FILTER_IGNORE # only the panel itself takes clicks
 	add_child(_panel_root)
 
@@ -35,7 +39,7 @@ func _ready() -> void:
 	_panel_root.add_child(panel)
 
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(380, 0)
+	box.custom_minimum_size = Vector2(220, 0)
 	box.add_theme_constant_override("separation", 12)
 	panel.add_child(box)
 
@@ -45,23 +49,14 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 30)
 	box.add_child(title)
 
-	var hint := Label.new()
-	hint.text = "Select a prop to spawn it where you’re aiming.\nHold Q for quick access or tap to toggle."
-	hint.theme_type_variation = &"MutedLabel"
-	box.add_child(hint)
-
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
-	box.add_child(grid)
 	for item in ITEMS:
 		var button := Button.new()
 		button.text = item[0]
-		button.custom_minimum_size = Vector2(116, 64)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.custom_minimum_size.y = 42
 		button.focus_mode = Control.FOCUS_NONE
 		button.pressed.connect(spawn_requested.emit.bind(item[1]))
-		grid.add_child(button)
+		box.add_child(button)
 
 	box.add_child(HSeparator.new())
 	var clear_button := Button.new()
@@ -97,6 +92,11 @@ func _process(_delta: float) -> void:
 
 func open() -> void:
 	visible = true
+	if _open_tween:
+		_open_tween.kill()
+	_panel_root.offset_left = 20
+	_open_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_open_tween.tween_property(_panel_root, "offset_left", 36.0, 0.16)
 	settings.spawn_menu_open = true
 	_mouse_was_captured = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

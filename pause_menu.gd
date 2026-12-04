@@ -22,6 +22,7 @@ var match_players: Label
 var match_back: Button
 var settings_opened_from_main_menu := false
 var resume_button: Button
+var screen_tween: Tween
 
 # Settings widgets (kept so we can show the current values when the screen opens)
 var camera_choice: OptionButton
@@ -75,7 +76,7 @@ func open_pause() -> void:
 	settings.menu_open = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	backdrop.visible = true
-	pause_root.visible = true
+	_reveal(pause_root)
 	settings_root.visible = false
 	match_root.hide()
 	resume_button.grab_focus()
@@ -103,8 +104,17 @@ func open_settings(from_main_menu: bool) -> void:
 	_show_current_values()
 	backdrop.visible = true
 	pause_root.visible = false
-	settings_root.visible = true
+	_reveal(settings_root)
 	camera_choice.grab_focus()
+
+
+func _reveal(screen: Control) -> void:
+	if screen_tween:
+		screen_tween.kill()
+	screen.show()
+	screen.modulate.a = 0.65
+	screen_tween = create_tween()
+	screen_tween.tween_property(screen, "modulate:a", 1.0, 0.13)
 
 
 func _close_settings() -> void:
@@ -121,12 +131,10 @@ func _close_settings() -> void:
 
 func _build_pause_screen() -> Control:
 	var root := CenterContainer.new()
-	var box := _make_panel(root, "Paused", 340)
-
-	var note := Label.new()
-	note.text = "Your session is still running."
-	note.theme_type_variation = &"MutedLabel"
-	box.add_child(note)
+	var box := _make_panel(root, "Paused", 290)
+	root.use_top_left = true
+	root.offset_left = 36
+	root.offset_top = 106
 
 	resume_button = _add_button(box, "Resume", resume)
 	resume_button.theme_type_variation = &"AccentButton"
@@ -140,7 +148,7 @@ func _build_pause_screen() -> Control:
 
 func _open_match_info() -> void:
 	pause_root.hide()
-	match_root.show()
+	_reveal(match_root)
 	match_back.grab_focus()
 
 
