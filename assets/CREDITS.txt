@@ -23,3 +23,6 @@ Corrugated Iron 02: https://polyhaven.com/a/corrugated_iron_02
 Red Bricks 04: https://polyhaven.com/a/red_bricks_04
 Plywood: https://polyhaven.com/a/plywood
 Color maps were sourced at 1K. Normal maps were downsampled to 512 pixels.
+
+Sedan mesh and embedded textures
+Provided from the Casual Driving Simulator project (Models/sedan/sedan.glb).

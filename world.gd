@@ -28,6 +28,10 @@ const SPAWN_CLEAR_RADIUS := 28.0 # flat clearing around the spawn box
 const GRID_CENTER := Vector2(150.0, 0.0) # x, z
 const GRID_HALF_SIZE := 75.0
 const GRID_SLAB_TOP := 0.05 # tiny lip, walkable
+const BOWL_CENTER := Vector2(280.0, 0.0)
+const BOWL_RADIUS := 52.0
+const BOWL_APRON := 59.0
+const BOWL_DEPTH := 16.5
 
 const MOUNTAIN_START := 245.0
 const MOUNTAIN_FULL := 390.0
@@ -115,8 +119,8 @@ void vertex() {
 void fragment() {
 	// Pick the two world axes that lie flat on this face, so walls get a grid too.
 	vec2 p = world_pos.xz;
-	if (local_normal.x > 0.5) { p = world_pos.zy; }
-	else if (local_normal.z > 0.5) { p = world_pos.xy; }
+	if (local_normal.x > local_normal.y && local_normal.x > local_normal.z) { p = world_pos.zy; }
+	else if (local_normal.z > local_normal.y) { p = world_pos.xy; }
 	vec2 cell = floor(p / 4.0);
 	vec3 color = mix(base_a, base_b, mod(cell.x + cell.y, 2.0));
 	color = mix(color, line_color, grid_line(p, 1.0, 0.3) * 0.35);
@@ -145,6 +149,7 @@ func _ready() -> void:
 	_build_terrain()
 	_build_boundary()
 	_build_test_grid()
+	_build_test_bowl()
 	var yard := IndustrialYard.new()
 	yard.name = "IndustrialYard"
 	add_child(yard)
@@ -174,7 +179,11 @@ func height_at(x: float, z: float) -> float:
 
 	# Sink the ground a little under the grid slab, so the slab sits flush.
 	if grid_distance <= 0.0:
-		height = -0.5
+		return -0.5
+	var bowl_distance := point.distance_to(BOWL_CENTER)
+	if bowl_distance < BOWL_APRON + 24.0:
+		var blend := smoothstep(BOWL_APRON + 4.0, BOWL_APRON + 24.0, bowl_distance)
+		height = lerpf(_bowl_height(bowl_distance) - 0.85, height, blend)
 	return height
 
 
@@ -185,7 +194,7 @@ func _distance_outside_grid(x: float, z: float) -> float:
 
 
 func is_in_test_area(x: float, z: float) -> bool:
-	return _distance_outside_grid(x, z) < 8.0
+	return _distance_outside_grid(x, z) < 8.0 or Vector2(x, z).distance_to(BOWL_CENTER) < BOWL_APRON + 7.0
 
 
 # ---------------------------------------------------------------------------
@@ -332,11 +341,12 @@ func _build_boundary() -> void:
 	add_child(walls)
 	for side in 4:
 		var shape := BoxShape3D.new()
-		shape.size = Vector3(PLAY_HALF_SIZE * 2.0 + 20.0, 400.0, 10.0)
+		shape.size = Vector3(PLAY_HALF_SIZE * 2.0 + 40.0, 400.0, 10.0)
 		var collision := CollisionShape3D.new()
 		collision.shape = shape
 		collision.rotation.y = side * PI / 2.0
-		collision.position = Vector3(0.0, 150.0, -(PLAY_HALF_SIZE + 5.0)).rotated(Vector3.UP, side * PI / 2.0)
+		var edge := PLAY_HALF_SIZE + 21.0 if side == 3 else PLAY_HALF_SIZE
+		collision.position = Vector3(0.0, 150.0, -(edge + 5.0)).rotated(Vector3.UP, side * PI / 2.0)
 		walls.add_child(collision)
 
 
@@ -386,6 +396,49 @@ func _build_test_grid() -> void:
 	_add_sign("20 m", center + Vector3(55.0, top + 20.8, -55.0))
 
 	_add_sign("TEST AREA", center + Vector3(-GRID_HALF_SIZE + 6.0, top + 3.0, 0.0), 220)
+
+
+func _bowl_height(radius: float) -> float:
+	return GRID_SLAB_TOP - 0.01 - BOWL_DEPTH * (1.0 - smoothstep(10.0, BOWL_RADIUS, radius))
+
+
+func _build_test_bowl() -> void:
+	const SLICES := 96
+	const RINGS := 36
+	var vertices := PackedVector3Array([Vector3(0.0, _bowl_height(0.0), 0.0)])
+	var normals := PackedVector3Array([Vector3.UP])
+	var indices := PackedInt32Array()
+	for ring in range(1, RINGS + 1):
+		var radius := BOWL_APRON * ring / RINGS
+		var height := _bowl_height(radius)
+		var slope := (_bowl_height(radius + 0.05) - _bowl_height(radius - 0.05)) / 0.1
+		for slice in SLICES:
+			var angle := TAU * slice / SLICES
+			var outward := Vector3(cos(angle), 0.0, sin(angle))
+			vertices.append(outward * radius + Vector3.UP * height)
+			normals.append((Vector3.UP - outward * slope).normalized())
+			var current := 1 + (ring - 1) * SLICES
+			var next := (slice + 1) % SLICES
+			if ring == 1:
+				indices.append_array([0, current + slice, current + next])
+			else:
+				var inner := current - SLICES
+				indices.append_array([inner + slice, current + slice, current + next,
+						inner + slice, current + next, inner + next])
+
+	var bowl_mesh := _terrain_mesh(vertices, normals, indices)
+	var body := StaticBody3D.new()
+	body.name = "TestBowl"
+	body.position = Vector3(BOWL_CENTER.x, 0.0, BOWL_CENTER.y)
+	add_child(body)
+	var collision := CollisionShape3D.new()
+	collision.shape = bowl_mesh.create_trimesh_shape()
+	body.add_child(collision)
+	var visual := MeshInstance3D.new()
+	visual.mesh = bowl_mesh
+	visual.material_override = _grid_material
+	body.add_child(visual)
+	_add_sign("TEST BOWL", Vector3(223.0, 2.85, -19.0), 170)
 
 
 func _add_block(block_name: String, size: Vector3, where: Transform3D) -> void:
