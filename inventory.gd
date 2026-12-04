@@ -3,7 +3,7 @@ extends CanvasLayer
 ## Tool inventory, laid out like a sandbox game's weapon slots: a row of numbered
 ## slot columns across the top of the screen. Press a number key (or scroll the
 ## mouse wheel) to switch tools. The row pops up while you switch and fades out
-## again; the tool you're holding and its controls stay in the bottom-right corner.
+## again.
 ##
 ## Only the local player has one (player.gd creates it). Pressing the number of the
 ## slot you're already in cycles through that slot's tools, if it has more than one.
@@ -14,10 +14,10 @@ const InterfaceTheme := preload("res://interface_theme.tres")
 
 # slot: which numbered column it lives in (0 = key 1).
 const TOOLS := [
-	{"id": "hands", "name": "Hands", "slot": 0, "hint": "Click: shove a prop"},
-	{"id": "grabber", "name": "Grabber", "slot": 1, "hint": "Hold click: grab   Scroll: distance\nRight click while holding: freeze in place"},
-	{"id": "launcher", "name": "Launcher", "slot": 2, "hint": "Click: launch a prop\nRight click: pull it toward you"},
-	{"id": "remover", "name": "Remover", "slot": 3, "hint": "Click: delete a prop"},
+	{"id": "hands", "name": "Hands", "slot": 0},
+	{"id": "grabber", "name": "Grabber", "slot": 1},
+	{"id": "launcher", "name": "Launcher", "slot": 2},
+	{"id": "remover", "name": "Remover", "slot": 3},
 ]
 const SLOT_COUNT := 4
 const SHOW_TIME := 1.6 # seconds the slot row stays up after switching
@@ -26,9 +26,6 @@ var settings # shared settings object, set by player.gd
 var selected := 1 # index into TOOLS; start with the Grabber
 
 var _slot_row: HBoxContainer
-var _current_panel: PanelContainer
-var _current_name: Label
-var _current_hint: Label
 var _hide_timer := 0.0
 var _fade: Tween
 
@@ -50,27 +47,6 @@ func _ready() -> void:
 	root.add_child(_slot_row)
 	_slot_row.modulate.a = 0.0
 
-	_current_panel = PanelContainer.new()
-	_current_panel.theme_type_variation = &"OverlayPanel"
-	_current_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_current_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_current_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_current_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_current_panel.offset_right = -24
-	_current_panel.offset_bottom = -24
-	root.add_child(_current_panel)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 2)
-	_current_panel.add_child(box)
-	_current_name = Label.new()
-	_current_name.theme_type_variation = &"TechnicalLabel"
-	_current_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	box.add_child(_current_name)
-	_current_hint = Label.new()
-	_current_hint.theme_type_variation = &"MutedLabel"
-	_current_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	box.add_child(_current_hint)
-
 	_rebuild()
 
 
@@ -79,7 +55,6 @@ func current_tool() -> String:
 
 
 func _process(delta: float) -> void:
-	_current_panel.visible = not settings.menu_open
 	if _hide_timer > 0.0:
 		_hide_timer -= delta
 		if _hide_timer <= 0.0:
@@ -152,8 +127,6 @@ func _rebuild() -> void:
 		for i in TOOLS.size():
 			if TOOLS[i]["slot"] == slot:
 				column.add_child(_make_cell(TOOLS[i]["name"], i == selected, &"AccentLabel" if i == selected else &"MutedLabel"))
-	_current_name.text = TOOLS[selected]["name"]
-	_current_hint.text = TOOLS[selected]["hint"]
 
 
 func _make_cell(text: String, highlighted: bool, style: StringName) -> PanelContainer:

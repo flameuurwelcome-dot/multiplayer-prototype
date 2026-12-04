@@ -17,6 +17,7 @@ var backdrop: ColorRect
 var pause_root: Control
 var settings_root: Control
 var match_root: Control
+var match_tabs: TabContainer
 var match_connection: Label
 var match_players: Label
 var match_back: Button
@@ -148,49 +149,53 @@ func _build_pause_screen() -> Control:
 
 func _open_match_info() -> void:
 	pause_root.hide()
+	match_tabs.current_tab = 0
 	_reveal(match_root)
 	match_back.grab_focus()
 
 
 func _build_match_screen() -> Control:
 	var root := CenterContainer.new()
-	var box := _make_panel(root, "Match Info", 420)
+	var box := _make_panel(root, "Match Info", 430)
+	match_tabs = TabContainer.new()
+	match_tabs.use_hidden_tabs_for_min_size = false
+	box.add_child(match_tabs)
+
+	var session := VBoxContainer.new()
+	session.name = "Session"
+	session.add_theme_constant_override("separation", 8)
+	match_tabs.add_child(session)
 
 	match_connection = Label.new()
 	match_connection.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	match_connection.theme_type_variation = &"AccentLabel"
-	box.add_child(match_connection)
+	session.add_child(match_connection)
 
 	match_players = Label.new()
 	match_players.theme_type_variation = &"MutedLabel"
-	box.add_child(match_players)
-	box.add_child(HSeparator.new())
-
-	var controls_heading := Label.new()
-	controls_heading.text = "Controls"
-	controls_heading.theme_type_variation = &"TechnicalLabel"
-	box.add_child(controls_heading)
+	session.add_child(match_players)
 
 	var controls := GridContainer.new()
+	controls.name = "Controls"
 	controls.columns = 2
 	controls.add_theme_constant_override("h_separation", 24)
 	controls.add_theme_constant_override("v_separation", 6)
-	box.add_child(controls)
+	match_tabs.add_child(controls)
 	for binding in [
 		["WASD", "Move"],
 		["Shift / Ctrl", "Sprint / crouch"],
 		["Space", "Jump"],
-		["Click / hold", "Capture mouse / use tool"],
-		["Right click", "Freeze (Grabber) / pull (Launcher)"],
+		["Left click", "Use equipped tool"],
+		["Right click", "Freeze held prop / Launcher pull"],
 		["1 - 4 / Scroll", "Switch tool"],
 		["Scroll (holding)", "Adjust grab distance"],
 		["Hold R", "Rotate held prop with mouse"],
 		["R + Ctrl", "Snap rotation to 45°"],
-		["Q", "Spawn menu"],
+		["Q / Z", "Spawn menu / undo your last prop"],
 		["V", "Toggle VClip flight"],
-		["Space / Ctrl", "Ascend / descend in VClip"],
+		["Space / Ctrl", "Ascend / descend in flight"],
+		["Shift", "Double flight speed"],
 		["F5", "Switch camera"],
-		["Esc", "Pause menu"],
 	]:
 		var key := Label.new()
 		key.text = binding[0]

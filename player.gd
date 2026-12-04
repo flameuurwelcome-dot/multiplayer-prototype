@@ -54,6 +54,8 @@ var anim_player: AnimationPlayer
 var current_anim := -1
 var look_modifier: SkeletonModifier3D
 var reach: PlayerReach
+var view_reach: PlayerReach
+var view_arms: Skeleton3D
 var remote_holding := false
 var walking_backwards := false
 var remote_look := Vector2.ZERO
@@ -103,6 +105,10 @@ func _ready() -> void:
 	target_position = position
 	if is_multiplayer_authority():
 		_build_camera()
+		if reach:
+			view_arms = reach.build_view_arms(model_meshes, camera, body_pivot)
+			view_reach = PlayerReach.new()
+			view_arms.add_child(view_reach)
 		_build_grab_line()
 		props.prop_frozen.connect(_on_prop_frozen)
 		grab_outline = GrabOutline.new()
@@ -132,7 +138,10 @@ func _process(delta: float) -> void:
 
 	if reach:
 		var aim := Basis.from_euler(Vector3(look.y, look.x, 0.0))
-		reach.update_pose(aim, grabbing if is_multiplayer_authority() else remote_holding, first_person, delta)
+		reach.update_pose(aim, grabbing if is_multiplayer_authority() else remote_holding, delta)
+	if view_reach:
+		view_arms.visible = grabbing and first_person
+		view_reach.update_pose(camera.global_basis, view_arms.visible, delta)
 	if is_multiplayer_authority():
 		_update_grab_visuals()
 
@@ -178,7 +187,8 @@ func _move_from_keyboard(delta: float) -> void:
 			)
 			var lift := float(Input.is_physical_key_pressed(KEY_SPACE)) - float(Input.is_key_pressed(KEY_CTRL) and not _wants_grab_rotation())
 			var direction := cam_yaw.global_basis * Vector3(horizontal.x, lift, horizontal.y).normalized()
-			global_position += direction * SPRINT_SPEED * delta
+			var fly_speed := SPRINT_SPEED * (2.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0)
+			global_position += direction * fly_speed * delta
 		_update_body_facing(Vector3.ZERO, delta)
 		return
 	if not is_on_floor():
@@ -361,6 +371,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 
 	var key := event as InputEventKey
+	if key and key.pressed and not key.echo and key.physical_keycode == KEY_Z:
+		props.request_undo()
+		get_viewport().set_input_as_handled()
+		return
 	if key and key.pressed and not key.echo and (key.physical_keycode == KEY_V or key.keycode == KEY_V):
 		_toggle_vclip()
 		get_viewport().set_input_as_handled()
@@ -568,7 +582,8 @@ func _update_grab_visuals() -> void:
 
 	var render_offset := get_global_transform_interpolated().origin - global_position
 	grab_outline.sync_camera(camera, camera.global_position + render_offset)
-	var origin := reach.hand.to_global(Vector3(0.0, 0.08, 0.0)) + render_offset
+	var grip := view_reach.hand if first_person else reach.hand
+	var origin := grip.to_global(Vector3(0.0, 0.08, 0.0)) + render_offset
 	var attachment := grab_body.get_global_transform_interpolated() * grab_local_point
 	var end := attachment - origin
 	if end.length_squared() < 0.0001:
@@ -702,8 +717,6 @@ func _build_body() -> void:
 		skeleton.add_child(look_modifier)
 		reach = PlayerReach.new()
 		skeleton.add_child(reach)
-		if is_me:
-			reach.build_view_arms(model_meshes)
 
 	# Name tag floating above the head, always facing the camera
 	name_tag = Label3D.new()
