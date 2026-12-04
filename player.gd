@@ -188,7 +188,9 @@ func _process(delta: float) -> void:
 		remote_look.y = lerpf(remote_look.y, target_look.y, weight)
 		look = remote_look
 
+	var body_basis := body_pivot.get_global_transform_interpolated().basis.orthonormalized()
 	if reach:
+		reach.facing = body_basis
 		var aim := Basis.from_euler(Vector3(look.y, look.x, 0.0))
 		var holding := grabbing if is_multiplayer_authority() else remote_holding
 		var armed := not _blaster.is_empty()
@@ -210,7 +212,6 @@ func _process(delta: float) -> void:
 
 	name_tag.position.y = move_toward(name_tag.position.y, 1.5 if crouched else 2.2, 5.0 * delta)
 	if look_modifier:
-		var body_basis := body_pivot.get_global_transform_interpolated().basis.orthonormalized()
 		look_modifier.facing = body_basis
 		look_modifier.yaw = angle_difference(body_basis.get_euler().y, look.x)
 		look_modifier.pitch = look.y

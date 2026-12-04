@@ -167,6 +167,64 @@ func _check_model_profiles(player: CharacterBody3D) -> void:
 	assert(player.stride.active and player.motion._profiles == Motion.CLIPS.get_meta("profiles"))
 
 
+func _check_stair_knees(player: CharacterBody3D) -> void:
+	var rig: Skeleton3D = player.footstep_skeleton
+	for frame in 56:
+		await physics_frame
+		await player.stride.modification_processed
+		for leg: Vector4i in player.stride._legs:
+			var hip := rig.get_bone_global_pose(leg.x).origin
+			var knee := rig.get_bone_global_pose(leg.y).origin
+			var ankle := rig.get_bone_global_pose(leg.z).origin
+			var axis := (ankle - hip).normalized()
+			var flex := (knee - hip).angle_to(ankle - knee)
+			assert(flex <= deg_to_rad(141.0), "The knee exceeded its flexion range.")
+			if flex > deg_to_rad(8.0):
+				var pole: Vector3 = player.stride._knee_right.cross(axis)
+				assert((knee - hip).slide(axis).dot(pole) > 0.0, "The knee bent backward on a stair.")
+
+
+func _check_grab_wrist(game: Node, player: CharacterBody3D) -> void:
+	game.settings.camera_first_person = true
+	player.position = Vector3(30.0, 40.5, 0.0)
+	player.reset_physics_interpolation()
+	await _sample(player, 24)
+	var where := Transform3D(Basis.IDENTITY, player.camera.global_position - player.camera.global_basis.z * 2.7)
+	var crate: Node3D = game.props._spawn_as_host("crate", where, 1)
+	var body: RigidBody3D = crate.get_meta("bodies")[0]
+	body.gravity_scale = 0.0
+	await _sample(player, 3)
+	player._try_grab("gravity", 12.0)
+	assert(player.grabbing)
+	var rig: Skeleton3D = player.footstep_skeleton
+	for pitch in [0.0, -1.35, 1.35]:
+		player.cam_pitch.rotation.x = pitch
+		await _sample(player, 32)
+		await player.grab_pose.modification_processed
+		var hand := rig.get_bone_global_pose(player.grab_pose._hand).basis.orthonormalized()
+		var forearm := rig.get_bone_global_pose(player.grab_pose._forearm).basis.orthonormalized()
+		var neutral: Basis = forearm * player.grab_pose._wrist_rest
+		var turn := (neutral.transposed() * hand).get_rotation_quaternion()
+		assert(turn.angle_to(Quaternion.IDENTITY) < deg_to_rad(76.0), "The held wrist twisted past its range.")
+	player._release_grab()
+
+
+func _check_imported_materials() -> void:
+	var shoe := StandardMaterial3D.new()
+	shoe.roughness = 0.012
+	var metal := StandardMaterial3D.new()
+	metal.roughness = 0.045
+	metal.metallic = 1.0
+	var state := GLTFState.new()
+	var materials: Array[Material] = [shoe, metal]
+	state.set_materials(materials)
+	var specular := {"extensions": {"KHR_materials_specular": {"specularFactor": 0.09}}}
+	state.json = {"materials": [specular, specular]}
+	AvatarModel._apply_material_response(state, true)
+	assert(is_equal_approx(shoe.roughness, 0.28) and is_equal_approx(shoe.metallic_specular, 0.15))
+	assert(is_equal_approx(metal.roughness, 0.045) and is_equal_approx(metal.metallic, 1.0))
+
+
 func run() -> void:
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
@@ -247,13 +305,15 @@ func run() -> void:
 	player.reset_physics_interpolation()
 	await _sample(player, 20)
 	_key(KEY_W, true)
-	await _sample(player, 56)
+	await _check_stair_knees(player)
 	_key(KEY_W, false)
 	assert(player.position.y > 40.43, "The player missed the stair treads.")
 
 	_check_model_profiles(player)
+	_check_imported_materials()
+	await _check_grab_wrist(game, player)
 	await create_timer(0.45).timeout
 	game.queue_free()
 	await process_frame
-	print("Locomotion, starts and stops, moving landings, imported stride calibration, crouch and stairs passed.")
+	print("Locomotion, avatar materials, stair knee and grab wrist checks passed.")
 	quit()
