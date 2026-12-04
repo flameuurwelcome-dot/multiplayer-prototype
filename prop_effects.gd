@@ -1,36 +1,107 @@
 extends RefCounted
 
+const PlumeShader := preload("res://blast_plume.gdshader")
+
+static var _plume_noise: NoiseTexture2D
+static var _hot_plume: QuadMesh
+static var _smoke_plume: QuadMesh
+static var _cinder_mesh: SphereMesh
 static var _soft_quad: QuadMesh
 static var _spark_quad: QuadMesh
 
 
 static func blast(parent: Node, where: Vector3) -> void:
+	var camera := parent.get_viewport().get_camera_3d()
+	if camera and camera.global_position.distance_squared_to(where) > 160.0 * 160.0:
+		return
 	var effect := _effect_at(parent, where)
 	effect.name = "BombBlast"
-	_emit(effect, 110, 0.47, 82.0, Vector2(3.0, 9.0), Vector3.UP * 2.5,
-			Vector2(0.38, 1.10), [Color("#ffdf8a"), Color("#f96a26d0"), Color("#bd432300")], 0.5, 0.18)
-	_emit(effect, 128, 2.55, 74.0, Vector2(1.9, 7.1), Vector3.UP * 1.45,
-			Vector2(0.95, 3.05), [Color("#42332fcc"), Color("#4d4744de"), Color("#75736e00")], 0.68, 0.3)
-	var sparks := _emit(effect, 160, 1.15, 94.0, Vector2(7.0, 23.0), Vector3.DOWN * 15.0,
-			Vector2(0.035, 0.14), [Color("#fff3b0"), Color("#ff6e27"), Color("#ff542000")], 0.6, 0.14)
+	# A tight flash and fire core lead the burst. Dark plumes expand more slowly behind them.
+	var flash := _emit(effect, 12, 0.14, 52.0, Vector2(2.5, 6.0), Vector3.ZERO,
+			Vector2(0.9, 2.6), [Color("#fff4c8"), Color("#ffb55dd0"), Color("#ff7b2d00")], 7.0, 0.25)
+	flash.draw_pass_1 = _plume_quad(true)
+	var fire := _emit(effect, 34, 0.58, 88.0, Vector2(5.0, 14.0), Vector3.UP * 0.8,
+			Vector2(0.85, 2.85), [Color.WHITE, Color("#ffffffe6"), Color("#ffffff00")], 11.0, 0.48)
+	fire.draw_pass_1 = _plume_quad(true)
+	var smoke := _emit(effect, 46, 2.9, 81.0, Vector2(2.8, 8.4), Vector3.UP * 0.50,
+			Vector2(1.25, 3.5), [Color("#ffffff00"), Color("#ffffffe8"), Color("#ffffff00")], 2.1, 0.70)
+	smoke.draw_pass_1 = _plume_quad(false)
+	var growth := Curve.new()
+	growth.add_point(Vector2(0.0, 0.45))
+	growth.add_point(Vector2(0.33, 0.8))
+	growth.add_point(Vector2(1.0, 1.0))
+	var expansion := CurveTexture.new()
+	expansion.curve = growth
+	smoke.process_material.scale_curve = expansion
+
+	var sparks := _emit(effect, 64, 0.85, 105.0, Vector2(9.0, 23.0), Vector3.DOWN * 15.0,
+			Vector2(0.025, 0.105), [Color("#fff0ba"), Color("#e56c29"), Color("#ff542000")], 0.7, 0.22)
 	if not _spark_quad:
 		_spark_quad = _billboard_quad().duplicate() as QuadMesh
-		_spark_quad.size = Vector2(0.42, 2.6)
+		_spark_quad.size = Vector2(0.19, 3.2)
 	sparks.draw_pass_1 = _spark_quad
 	sparks.process_material.particle_flag_align_y = true
-	_emit(effect, 56, 1.35, 88.0, Vector2(3.5, 10.0), Vector3.UP * 0.35,
-			Vector2(0.48, 1.25), [Color("#9b765767"), Color("#71665c69"), Color("#86786b00")], 0.32, 0.42)
+
+	var fragments := _emit(effect, 24, 1.15, 87.0, Vector2(5.0, 12.0), Vector3.DOWN * 18.0,
+			Vector2(0.065, 0.23), [Color.WHITE, Color.WHITE, Color("#ffffff00")], 0.35, 0.22)
+	fragments.draw_pass_1 = _debris_mesh()
+	fragments.process_material.particle_flag_align_y = true
 
 	var light := OmniLight3D.new()
-	light.light_color = Color("#ffd393")
-	light.light_energy = 7.0
-	light.omni_range = 16.0
+	light.light_color = Color("#ffb56d")
+	light.light_energy = 9.0
+	light.omni_range = 15.0
 	effect.add_child(light)
 	var fade := effect.create_tween()
-	fade.tween_property(light, "light_energy", 0.0, 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	fade.tween_property(light, "light_energy", 0.0, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	fade.tween_callback(light.queue_free)
-	fade.tween_interval(2.55)
+	fade.tween_interval(3.1)
 	fade.tween_callback(effect.queue_free)
+
+
+static func _plume_quad(hot: bool) -> QuadMesh:
+	var cached := _hot_plume if hot else _smoke_plume
+	if cached:
+		return cached
+	if not _plume_noise:
+		var noise := FastNoiseLite.new()
+		noise.frequency = 0.035
+		noise.fractal_octaves = 4
+		_plume_noise = NoiseTexture2D.new()
+		_plume_noise.width = 128
+		_plume_noise.height = 128
+		_plume_noise.seamless = true
+		_plume_noise.noise = noise
+	var material := ShaderMaterial.new()
+	material.shader = PlumeShader
+	material.set_shader_parameter("billows", _plume_noise)
+	if hot:
+		material.set_shader_parameter("fire", true)
+		material.set_shader_parameter("shadow_tint", Color("#961d07"))
+		material.set_shader_parameter("light_tint", Color("#ffc463"))
+	var quad := QuadMesh.new()
+	quad.material = material
+	if hot:
+		_hot_plume = quad
+	else:
+		_smoke_plume = quad
+	return quad
+
+
+static func _debris_mesh() -> SphereMesh:
+	if not _cinder_mesh:
+		_cinder_mesh = SphereMesh.new()
+		_cinder_mesh.radius = 0.5
+		_cinder_mesh.height = 1.3
+		_cinder_mesh.radial_segments = 5
+		_cinder_mesh.rings = 2
+		var stone := StandardMaterial3D.new()
+		stone.albedo_color = Color("#47352b")
+		stone.roughness = 1.0
+		stone.vertex_color_use_as_albedo = true
+		stone.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_cinder_mesh.material = stone
+	return _cinder_mesh
 
 
 static func fuse(parent: Node3D, tip: Vector3) -> void:
@@ -74,6 +145,7 @@ static func _emit(parent: Node3D, count: int, duration: float, spread: float, sp
 	particles.lifetime = duration
 	particles.one_shot = one_shot
 	particles.explosiveness = 0.93 if one_shot else 0.0
+	particles.fixed_fps = 60 if one_shot else 30
 	particles.visibility_aabb = AABB(Vector3.ONE * -14.0, Vector3.ONE * 28.0) if one_shot else AABB(Vector3.ONE * -1.5, Vector3.ONE * 3.0)
 	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	particles.draw_order = GPUParticles3D.DRAW_ORDER_VIEW_DEPTH

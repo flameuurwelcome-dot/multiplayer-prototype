@@ -198,6 +198,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 22 (recorded bomb blast and particles for explosions,
-  fuses, welds, freezes, and hard prop impacts).
+- Published update: version 23 (reworked bomb fire and smoke, mesh debris, and a
+  heavier recorded blast with a limited audio bus).
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
