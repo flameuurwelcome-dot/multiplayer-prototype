@@ -1,9 +1,15 @@
 extends SkeletonModifier3D
 
 const Motion := preload("res://player_motion.gd")
+const Limits := preload("res://player_joint_limits.gd")
 const SOLE_HEIGHT := 0.018
 const MAX_FOOT_REACH := 0.19
 const MAX_PELVIS_DROP := 0.075
+const MIN_KNEE_FLEXION := deg_to_rad(5.0)
+const MAX_KNEE_FLEXION := deg_to_rad(140.0)
+const MAX_HIP_CORRECTION := deg_to_rad(35.0)
+const ANKLE_MIN := Vector3(-55.0, -25.0, -22.0) * PI / 180.0
+const ANKLE_MAX := Vector3(24.0, 25.0, 22.0) * PI / 180.0
 
 var motion: Motion
 var body: CharacterBody3D
@@ -19,6 +25,10 @@ var _anchor_span: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _locked: Array[bool] = [false, false]
 var _correction: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _normal: Array[Vector3] = [Vector3.UP, Vector3.UP]
+var _surface: Array[RID] = [RID(), RID()]
+var _ankle_axes: Array[Basis] = []
+var _ankle_rest: Array[Basis] = []
+var _knee_right := Vector3.RIGHT
 var _last_origin := Vector3.INF
 var _pelvis_drop := 0.0
 
@@ -55,8 +65,14 @@ func _ready() -> void:
 			return
 		_toe.append(toe_rest.affine_inverse() * tip)
 		_foot_length.append((tip - heel).slide(Vector3.UP).length())
+		var forward := -back if not back.is_zero_approx() else Vector3.FORWARD
+		var anatomy := Basis(forward.cross(Vector3.UP), Vector3.UP, -forward)
+		_ankle_axes.append((foot_frame * ankle).basis.orthonormalized().transposed() * anatomy)
+		var shin_rest := skeleton.get_bone_global_rest(leg.y).basis.orthonormalized()
+		_ankle_rest.append(shin_rest.transposed() * ankle.basis.orthonormalized())
 		_legs.append(leg)
 	_pelvis = int(avatar_bones.get("DEF-hips", skeleton.get_bone_parent(_legs[0].x)))
+	_knee_right = (skeleton.get_bone_global_rest(_legs[1].x).origin - skeleton.get_bone_global_rest(_legs[0].x).origin).normalized()
 
 
 func _bone(name: String) -> int:
@@ -73,6 +89,7 @@ func foot_contact(foot: int, space: Transform3D) -> Vector3:
 
 func reset() -> void:
 	_locked.fill(false)
+	_surface.fill(RID())
 	_correction.fill(Vector3.ZERO)
 	_normal.fill(Vector3.UP)
 	_pelvis_drop = 0.0
@@ -113,6 +130,8 @@ func _process_modification_with_delta(delta: float) -> void:
 			_locked[foot] = false
 		if motion.grounded:
 			var hit := _ground_contact(sole)
+			if _locked[foot] and (hit.is_empty() or hit.rid != _surface[foot]):
+				_locked[foot] = false
 			if not hit.is_empty():
 				var support: Vector3 = hit.position + Vector3.UP * SOLE_HEIGHT
 				# Clear the floor on a low swing without pinning a swinging foot.
@@ -123,6 +142,7 @@ func _process_modification_with_delta(delta: float) -> void:
 						_anchor_span[foot] = (toe - heel).slide(Vector3.UP).normalized() * _foot_length[foot]
 						_anchors[foot] = support - _anchor_span[foot] * toe_roll * walk
 						_locked[foot] = true
+						_surface[foot] = hit.rid
 					# Keep the footprint still as support moves from heel to toe.
 					var anchor := _anchors[foot] + _anchor_span[foot] * toe_roll * walk
 					# A step or reversal can pull the body away before the authored toe-off.
@@ -160,7 +180,7 @@ func _process_modification_with_delta(delta: float) -> void:
 			continue
 		var world_rotation := Basis(Quaternion(Vector3.UP, _normal[foot]))
 		var basis := world.basis.orthonormalized()
-		_solve_leg(skeleton, _legs[foot], _correction[foot] + up * _pelvis_drop,
+		_solve_leg(skeleton, foot, _correction[foot] + up * _pelvis_drop,
 			basis.inverse() * world_rotation * basis, forward)
 
 
@@ -171,7 +191,8 @@ func _ground_contact(point: Vector3) -> Dictionary:
 	return hit if not hit.is_empty() and hit.normal.y >= cos(body.floor_max_angle) else {}
 
 
-func _solve_leg(skeleton: Skeleton3D, leg: Vector4i, offset: Vector3, slope: Basis, forward: Vector3) -> void:
+func _solve_leg(skeleton: Skeleton3D, foot: int, offset: Vector3, slope: Basis, forward: Vector3) -> void:
+	var leg := _legs[foot]
 	var hip := skeleton.get_bone_global_pose(leg.x)
 	var knee := skeleton.get_bone_global_pose(leg.y)
 	var ankle := skeleton.get_bone_global_pose(leg.z)
@@ -179,29 +200,37 @@ func _solve_leg(skeleton: Skeleton3D, leg: Vector4i, offset: Vector3, slope: Bas
 	var upper := hip.origin.distance_to(knee.origin)
 	var lower := knee.origin.distance_to(ankle.origin)
 	var line := target - hip.origin
-	if line.length_squared() < 0.0001:
+	if line.is_zero_approx() or minf(upper, lower) < 0.00001:
 		return
 	var axis := line.normalized()
-	var length := clampf(line.length(), absf(upper - lower) + 0.001, upper + lower - 0.001)
-	var knee_offset := (knee.origin - hip.origin).slide(axis)
-	var fallback := forward.slide(axis).normalized()
-	var bend := knee_offset.normalized()
-	if knee_offset.length() < 0.07:
-		bend = fallback.lerp(bend, smoothstep(0.012, 0.07, knee_offset.length())).normalized()
-	if bend.is_zero_approx():
+	var length := clampf(line.length(), Limits.hinge_reach(upper, lower, MAX_KNEE_FLEXION),
+		Limits.hinge_reach(upper, lower, MIN_KNEE_FLEXION))
+	var pole := _knee_right.cross(axis).normalized()
+	if pole.is_zero_approx():
+		pole = forward.slide(axis).normalized()
+	if pole.is_zero_approx():
 		return
+	# Carry the animated bend plane along with the ankle target, with a forward knee pole as it straightens.
+	var authored_axis := (ankle.origin - hip.origin).normalized()
+	var authored_bend := Basis(Quaternion(authored_axis, axis)) * (knee.origin - hip.origin).slide(authored_axis)
+	var bend_direction := authored_bend.normalized()
+	var confidence := smoothstep(0.025, 0.12, authored_bend.length() / (upper + lower))
+	var bend := pole.lerp(bend_direction, confidence * smoothstep(0.0, 0.45, pole.dot(bend_direction))).normalized()
 	var along := (upper * upper - lower * lower + length * length) / (2.0 * length)
 	var target_knee := hip.origin + axis * along + bend * sqrt(maxf(upper * upper - along * along, 0.0))
 	var thigh_turn := Quaternion((knee.origin - hip.origin).normalized(), (target_knee - hip.origin).normalized())
-	hip.basis = Basis(thigh_turn) * hip.basis
+	var hip_turn := Quaternion.IDENTITY.slerp(thigh_turn,
+		minf(1.0, MAX_HIP_CORRECTION / maxf(0.0001, thigh_turn.get_angle())))
+	hip.basis = Basis(hip_turn) * hip.basis
 	skeleton.set_bone_global_pose(leg.x, hip)
 	knee = skeleton.get_bone_global_pose(leg.y)
 	var lifted_ankle := skeleton.get_bone_global_pose(leg.z)
 	var target_ankle := hip.origin + axis * length
-	var shin_turn := Quaternion((lifted_ankle.origin - knee.origin).normalized(), (target_ankle - knee.origin).normalized())
+	var shin_direction := (hip_turn * thigh_turn.inverse()) * (target_ankle - target_knee).normalized()
+	var shin_turn := Quaternion((lifted_ankle.origin - knee.origin).normalized(), shin_direction)
 	knee.basis = Basis(shin_turn) * knee.basis
 	skeleton.set_bone_global_pose(leg.y, knee)
-	# The terrain rotation preserves the captured heel and toe roll.
 	ankle.origin = skeleton.get_bone_global_pose(leg.z).origin
-	ankle.basis = slope * ankle.basis
+	ankle.basis = Limits.limit_rotation(slope * ankle.basis, knee.basis * _ankle_rest[foot],
+		_ankle_axes[foot], ANKLE_MIN, ANKLE_MAX)
 	skeleton.set_bone_global_pose(leg.z, ankle)

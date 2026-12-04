@@ -43,8 +43,10 @@ static func parse(data: PackedByteArray) -> Dictionary:
 		return {"error": RIG_ERROR}
 	var rig := rigs[0] as Skeleton3D
 	var mapped := {}
+	var source_rig := false
 	for index in rig.get_bone_count():
 		var rig_name := rig.get_bone_name(index)
+		source_rig = source_rig or rig_name.begins_with("ValveBiped") or rig_name.begins_with("Bip01_")
 		var bone_name := driver_bone(rig_name)
 		if not bone_name.is_empty() and (not mapped.has(bone_name) or rig_name == bone_name):
 			mapped[bone_name] = index
@@ -70,12 +72,42 @@ static func parse(data: PackedByteArray) -> Dictionary:
 	if Vector2(axis.x, axis.z).length_squared() < 0.00001:
 		visual.free()
 		return {"error": RIG_ERROR}
+	_apply_material_response(state, source_rig)
 	var copy := PackedScene.new()
 	if copy.pack(visual) != OK:
 		visual.free()
 		return {"error": "The model could not be prepared for the game."}
 	visual.free()
 	return {"scene": copy, "bounds": bounds, "yaw": atan2(axis.z, axis.x), "bones": mapped}
+
+
+static func _apply_material_response(state: GLTFState, source_rig: bool) -> void:
+	var entries: Variant = state.json.get("materials", [])
+	if not entries is Array:
+		return
+	var materials := state.get_materials()
+	for i in mini(entries.size(), materials.size()):
+		var material := materials[i] as BaseMaterial3D
+		if not material or not entries[i] is Dictionary:
+			continue
+		var extensions: Variant = entries[i].get("extensions", {})
+		if not extensions is Dictionary:
+			continue
+		var specular: Variant = extensions.get("KHR_materials_specular", {})
+		if not specular is Dictionary:
+			continue
+		var factor: Variant = specular.get("specularFactor", 1.0)
+		if not (factor is float or factor is int) or not is_finite(factor):
+			continue
+		var strength := clampf(float(factor), 0.0, 1.0)
+		if is_equal_approx(material.metallic_specular, 0.5):
+			# glTF scales dielectric reflectance directly. Godot squares the specular setting.
+			material.metallic_specular = 0.5 * sqrt(strength)
+		if (source_rig and strength <= 0.25 and material.metallic <= 0.1
+				and not material.metallic_texture and not material.roughness_texture
+				and not material.clearcoat_enabled and material.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED
+				and not extensions.has("KHR_materials_transmission")):
+			material.roughness = maxf(material.roughness, 0.28)
 
 
 static func instantiate(asset: Dictionary, height: float, turn: float = 0.0) -> Node3D:
