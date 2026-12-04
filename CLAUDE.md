@@ -167,6 +167,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 13 (lower, steadier first-person hand framing).
-  Version 12 added the HD donut, sound effects, and sky photo.
+- Published update: version 14 (centered, simpler menus; hotbar at the bottom).
+  Version 13 lowered and steadied the first-person hands.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
