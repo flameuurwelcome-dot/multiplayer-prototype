@@ -113,6 +113,7 @@ const REMOVE_BEAM := [Vector3(1.0, 0.15, 0.15), Vector3(1.0, 0.65, 0.60)]
 const Car := preload("res://car.gd")
 const Items := preload("res://items.gd")
 const Sfx := preload("res://sfx.gd")
+const Blasters := preload("res://blasters.gd")
 const Protogen := preload("res://protogen.gd")
 const INTERACT_RANGE := 3.5 # how close you must be to press E on something
 
@@ -147,6 +148,13 @@ var target_position := Vector3.ZERO
 var target_yaw := 0.0
 var spawn_position: Vector3
 var spawn_revision := 0
+var combat: Node3D
+var health := 100
+var _blaster := ""
+var _blaster_model: Node3D
+var _fire_held := false
+var _fire_after := 0
+var _recoil := 0.0
 
 
 func _ready() -> void:
@@ -175,6 +183,9 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if health == 0:
+		return
+	_recoil = move_toward(_recoil, 0.0, delta * 9.0)
 	if anim_player:
 		if animation_blend_left > 0.0:
 			animation_blend_left = maxf(animation_blend_left - delta * absf(anim_player.speed_scale), 0.0)
@@ -206,12 +217,15 @@ func _process(delta: float) -> void:
 
 	if reach:
 		var aim := Basis.from_euler(Vector3(look.y, look.x, 0.0))
-		reach.update_pose(aim, grabbing if is_multiplayer_authority() else remote_holding, delta)
+		var holding := grabbing if is_multiplayer_authority() else remote_holding
+		var armed := not _blaster.is_empty()
+		reach.update_pose(aim, health > 0 and (holding or armed), delta, armed)
 		grab_pose.aim = aim
+		grab_pose.holding_tool = armed
 		grab_pose.target = grab_body.to_global(grab_local_point) if is_instance_valid(grab_body) else Vector3.INF
 		grab_pose.influence = reach.influence
 	if view_arms:
-		view_arms.visible = grabbing and first_person
+		view_arms.visible = health > 0 and first_person and (grabbing or not _blaster.is_empty())
 	if not weld_selection.is_empty():
 		if props.has_prop(weld_selection):
 			grab_outline.sync_camera(camera, camera.global_position + get_global_transform_interpolated().origin - global_position)
@@ -228,6 +242,9 @@ func _process(delta: float) -> void:
 
 
 func _on_reach_pose() -> void:
+	if health > 0 and is_instance_valid(_blaster_model):
+		_update_blaster_pose()
+		return
 	if not grabbing and not remote_holding:
 		return
 	var skeleton := reach.get_skeleton()
@@ -252,7 +269,9 @@ func _on_reach_pose() -> void:
 func _physics_process(delta: float) -> void:
 	# Whoever is in a car doesn't collide (on any computer), so they can't shove it.
 	var seat_car: String = props.car_of_driver(get_multiplayer_authority())
-	capsule_node.disabled = seat_car != ""
+	capsule_node.disabled = seat_car != "" or health == 0
+	if health == 0:
+		return
 	if is_multiplayer_authority():
 		if leaving_car != "":
 			if seat_car == leaving_car:
@@ -272,6 +291,11 @@ func _physics_process(delta: float) -> void:
 		var playback := _locomotion_playback(anim)
 		_play_animation(anim, playback)
 		_update_grab()
+		if _fire_held and _blaster == "repeater":
+			if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				_try_fire_blaster()
+			else:
+				_fire_held = false
 		if inventory.current_tool() == "resizer" and driving_car.is_empty() and not settings.menu_open and not settings.spawn_menu_open:
 			resizer.aim(_aim_ray(ResizeTool.RANGE))
 			resizer.send_size(props)
@@ -279,7 +303,7 @@ func _physics_process(delta: float) -> void:
 			resizer.clear()
 		var look := Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
 		var held_prop := grab_prop if grabbing else ""
-		_receive_state.rpc(position, body_pivot.rotation.y, current_anim, animation_target_speed, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, target_jump_tuck, protogen)
+		_receive_state.rpc(position, body_pivot.rotation.y, current_anim, animation_target_speed, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, target_jump_tuck, protogen, vclip)
 	else:
 		var t := clampf(delta * REMOTE_SMOOTHING, 0.0, 1.0)
 		position = position.lerp(target_position, t)
@@ -289,7 +313,10 @@ func _physics_process(delta: float) -> void:
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _receive_state(new_position: Vector3, new_yaw: float, anim: int, playback: float, look: Vector2,
 		new_crouched: bool, held_prop: String, held_part: int, held_point: Vector3, revision: int, jump_tuck: float,
-		new_protogen: bool) -> void:
+		new_protogen: bool, flying: bool) -> void:
+	if health == 0:
+		return
+	vclip = flying and props.session_rules.vclip
 	set_protogen(new_protogen)
 	target_position = new_position
 	target_yaw = new_yaw
@@ -315,6 +342,38 @@ func _receive_state(new_position: Vector3, new_yaw: float, anim: int, playback: 
 
 
 func respawn() -> void:
+	if is_multiplayer_authority():
+		combat.request_respawn()
+
+
+func set_player_health(next_health: int, respawned: bool) -> void:
+	health = next_health
+	body_pivot.visible = health > 0
+	name_tag.visible = health > 0 and (not is_multiplayer_authority() or not first_person)
+	if respawned:
+		if anim_player and not anim_player.is_playing():
+			anim_player.play()
+		if is_multiplayer_authority():
+			_respawn_at_spawn()
+		else:
+			position = spawn_position
+			target_position = spawn_position
+			reset_physics_interpolation()
+	elif health == 0:
+		_fire_held = false
+		remote_holding = false
+		grab_line.hide()
+		if view_arms:
+			view_arms.hide()
+		if anim_player:
+			anim_player.pause()
+		if is_multiplayer_authority():
+			_release_grab()
+			_clear_weld_selection()
+			resizer.clear()
+
+
+func _respawn_at_spawn() -> void:
 	if not is_multiplayer_authority():
 		return
 	if driving_car != "":
@@ -340,7 +399,7 @@ func respawn() -> void:
 
 
 func apply_blast_kick(kick: Vector3) -> void:
-	if not is_multiplayer_authority() or vclip or not driving_car.is_empty() or not kick.is_finite():
+	if not is_multiplayer_authority() or health == 0 or vclip or not driving_car.is_empty() or not kick.is_finite():
 		return
 	var combined := blast_kick + kick
 	if combined.is_finite():
@@ -643,6 +702,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		_release_grab()
 		return
 
+	if health == 0:
+		var respawn_key := event as InputEventKey
+		if respawn_key and respawn_key.pressed and not respawn_key.echo and respawn_key.physical_keycode in [KEY_E, KEY_SPACE]:
+			respawn()
+			get_viewport().set_input_as_handled()
+		return
+
 	var click := event as InputEventMouseButton
 	if click and click.button_index == MOUSE_BUTTON_LEFT:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -748,6 +814,11 @@ func _use_tool(pressed: bool) -> void:
 	if driving_car != "":
 		return # hands on the wheel
 	var tool_id: String = inventory.current_tool()
+	if Blasters.DATA.has(tool_id):
+		_fire_held = pressed
+		if pressed:
+			_try_fire_blaster()
+		return
 	if tool_id == "resizer":
 		if pressed:
 			resizer.aim(_aim_ray(ResizeTool.RANGE))
@@ -864,7 +935,12 @@ func _on_tool_received(tool_id: String) -> void:
 # G: drop the tool you're holding (not your Hands) in front of you.
 func _drop_tool() -> void:
 	var tool_id: String = inventory.current_tool()
-	if driving_car != "" or not Items.DROPPABLE.has(tool_id) or not props.can_spawn(multiplayer.get_unique_id()):
+	if driving_car != "" or not props.can_spawn(multiplayer.get_unique_id()):
+		return
+	if Blasters.DATA.has(tool_id):
+		combat.request_drop_blaster(tool_id)
+		return
+	if not Items.DROPPABLE.has(tool_id):
 		return
 	_release_grab()
 	inventory.remove_tool(tool_id)
@@ -918,11 +994,86 @@ func _set_beam_colors(edge: Vector3, core: Vector3) -> void:
 	grab_line_material.set_shader_parameter("core_color", core)
 
 
-func _on_tool_changed(_tool: String) -> void:
+func _on_tool_changed(tool: String) -> void:
 	_release_grab()
 	_clear_weld_selection()
 	if resizer:
 		resizer.clear()
+	_fire_held = false
+	var id := tool if Blasters.DATA.has(tool) else ""
+	if id != _blaster:
+		set_blaster(id)
+		combat.equip(id)
+
+
+func set_blaster(id: String) -> void:
+	if id == _blaster:
+		return
+	_blaster = id
+	if is_instance_valid(_blaster_model):
+		body_pivot.remove_child(_blaster_model)
+		_blaster_model.queue_free()
+		_blaster_model = null
+	if id.is_empty():
+		return
+	_blaster_model = Blasters.model_for(id)
+	_blaster_model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	body_pivot.add_child(_blaster_model)
+	_update_blaster_pose()
+
+
+func blaster_eye() -> Vector3:
+	return global_position + Vector3.UP * (CROUCH_EYE_HEIGHT if crouched else EYE_HEIGHT)
+
+
+func blaster_muzzle(id: String, fallback: Vector3) -> Vector3:
+	if _blaster != id or not is_instance_valid(_blaster_model) or not _blaster_model.is_visible_in_tree():
+		return fallback
+	return _blaster_model.to_global(Blasters.DATA[id].tip)
+
+
+func _update_blaster_pose() -> void:
+	var local := is_multiplayer_authority()
+	var look := Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x) if local else remote_look
+	var aim := Basis.from_euler(Vector3(look.y, look.x, 0.0))
+	var hand := blaster_eye() + aim * Vector3(0.26, -0.35, -0.40)
+	if reach and reach.get_end_bone(0) >= 0:
+		var skeleton := reach.get_skeleton()
+		var pose := skeleton.get_bone_global_pose(reach.get_end_bone(0))
+		hand = skeleton.to_global(pose * Vector3(0.0, 0.065, 0.0))
+	var model_scale := Blasters.MODEL_SCALE
+	if local and first_person:
+		var depth := 0.54
+		var down := depth * tan(deg_to_rad(camera.fov * 0.5)) * 0.67
+		var camera_hand := camera.to_local(hand)
+		var framed := Vector3(0.18 + clampf(camera_hand.x * 0.16, -0.02, 0.04),
+				-down + clampf(camera_hand.y * 0.12, -0.04, 0.0), -depth + _recoil * 0.04)
+		if view_arms and reach:
+			var skeleton := reach.get_skeleton()
+			view_arms.transform = camera.global_transform.affine_inverse() * skeleton.global_transform
+			view_arms.position += framed - camera_hand
+			for bone in skeleton.get_bone_count():
+				view_arms.set_bone_pose(bone, skeleton.get_bone_pose(bone))
+		hand = camera.to_global(framed)
+		aim = camera.global_basis * Basis(Vector3.RIGHT, _recoil * 0.08)
+		model_scale *= 0.85
+	var gripped: Vector3 = Blasters.DATA[_blaster].grip * model_scale
+	_blaster_model.global_transform = Transform3D(aim.scaled(Vector3.ONE * model_scale), hand - aim * gripped)
+
+
+func _try_fire_blaster() -> void:
+	var now := Time.get_ticks_msec()
+	if now < _fire_after or health == 0 or vclip or not driving_car.is_empty() or settings.menu_open or settings.spawn_menu_open:
+		return
+	var spec: Dictionary = Blasters.DATA[_blaster]
+	var hit := _aim_ray(spec.distance)
+	var end: Vector3 = hit.get("position", camera.global_position - camera.global_basis.z * spec.distance)
+	var aim := (end - blaster_eye()).normalized()
+	if aim.is_zero_approx():
+		return
+	_fire_after = now + int(spec.wait)
+	_recoil = 1.0
+	combat.fire(aim)
 
 
 func _aim_at_prop(max_distance: float) -> Dictionary:
@@ -1143,7 +1294,7 @@ func _set_first_person(on: bool) -> void:
 	var shadow_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if on else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	for mesh in model_meshes:
 		mesh.cast_shadow = shadow_mode
-	name_tag.visible = not on
+	name_tag.visible = not on and health > 0
 	var limits := FIRST_PERSON_PITCH if on else THIRD_PERSON_PITCH
 	cam_pitch.rotation.x = clampf(cam_pitch.rotation.x, limits.x, limits.y)
 

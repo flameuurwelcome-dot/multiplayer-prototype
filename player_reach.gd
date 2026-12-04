@@ -32,7 +32,7 @@ func _connect_targets(index: int, target: Node3D, pole: Node3D) -> void:
 	set_pole_node(index, get_path_to(pole))
 
 
-func update_pose(aim: Basis, holding: bool, delta: float) -> void:
+func update_pose(aim: Basis, holding: bool, delta: float, brace_tool := false) -> void:
 	influence = move_toward(influence, 1.0 if holding else 0.0, delta * 9.0)
 	if influence <= 0.0:
 		return
@@ -43,6 +43,8 @@ func update_pose(aim: Basis, holding: bool, delta: float) -> void:
 		var side := 1.0 if i == 0 else -1.0
 		var shoulder := skeleton.to_global(skeleton.get_bone_global_pose(get_root_bone(i)).origin)
 		var hand_offset := Vector3(side * (0.03 + 0.07 * level_aim), -0.10 if i == 0 else -0.16 - 0.05 * level_aim, -0.49 if i == 0 else -0.40)
+		if brace_tool and i == 1:
+			hand_offset = Vector3(0.22, -0.20, -0.44)
 		_aim_targets[i * 2].global_position = shoulder + aim * hand_offset
 		_aim_targets[i * 2 + 1].global_position = shoulder + aim * Vector3(side * 0.40, -0.55, -0.12)
 

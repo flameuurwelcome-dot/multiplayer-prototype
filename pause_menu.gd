@@ -201,7 +201,7 @@ func _build_controls_screen() -> Control:
 			["F5", "First / third person"],
 		]],
 		["Tools", [
-			["1-6 / Scroll", "Switch tool"],
+			["1–9 / Scroll", "Switch tool"],
 			["Left click", "Use tool"],
 			["Right click", "Freeze (Gravity Gun) / hold (Launcher)"],
 			["Hold R", "Turn what you're holding (+Ctrl snaps)"],
@@ -210,6 +210,7 @@ func _build_controls_screen() -> Control:
 		]],
 		["Things", [
 			["E", "Pick up a tool / get in a car"],
+			["E / Space", "Respawn when knocked out"],
 			["G", "Drop your tool"],
 			["Q", "Spawn menu"],
 			["Z", "Undo your last spawn"],

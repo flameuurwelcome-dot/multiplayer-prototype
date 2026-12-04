@@ -14,7 +14,7 @@ signal tool_changed(tool_id: String)
 const InterfaceTheme := preload("res://interface_theme.tres")
 const Items := preload("res://items.gd")
 
-const SLOT_COUNT := 6
+const SLOT_COUNT := 9
 const SHOW_TIME := 1.6 # seconds the slot row stays up after switching
 
 var settings # shared settings object, set by player.gd
@@ -126,7 +126,10 @@ func _rebuild() -> void:
 		_slot_row.remove_child(child)
 		child.queue_free()
 	var selected_slot: int = Items.TOOLS[selected]["slot"]
-	for slot in SLOT_COUNT:
+	var visible_slots := 6
+	for id in owned:
+		visible_slots = maxi(visible_slots, Items.TOOLS[id].slot + 1)
+	for slot in visible_slots:
 		var tools_here := owned.filter(func(id: String) -> bool: return Items.TOOLS[id]["slot"] == slot)
 		var column := VBoxContainer.new()
 		column.mouse_filter = Control.MOUSE_FILTER_IGNORE

@@ -31,6 +31,7 @@ const MarketWorld := preload("res://market_world.gd")
 const SessionRules := preload("res://session_rules.gd")
 const HostSetup := preload("res://host_setup.gd")
 const SandboxConsole := preload("res://sandbox_console.gd")
+const Combat := preload("res://combat.gd")
 const ToolItems := preload("res://items.gd")
 const AtmosphereScript := preload("res://atmosphere.gd")
 const Car := preload("res://car.gd")
@@ -48,6 +49,7 @@ var game_version: String
 var settings # shared by the players and the pause menu (see settings.gd)
 var online # room codes + NAT traversal (see online.gd)
 var props # physics props: crates, balls, ragdolls (see props.gd)
+var combat: Combat
 var spawn_menu # the Q menu (see spawn_menu.gd)
 var obj_menu: ObjMenu
 var obj_spawn := Transform3D.IDENTITY
@@ -119,6 +121,12 @@ func _ready() -> void:
 	props = PropsScript.new()
 	props.name = "Props" # same name on every computer, so network messages find it
 	add_child(props)
+	combat = Combat.new()
+	combat.name = "Combat"
+	combat.players = players_root
+	combat.props = props
+	props.combat = combat
+	add_child(combat)
 
 	spawn_menu = SpawnMenuScript.new()
 	spawn_menu.settings = settings
@@ -176,7 +184,7 @@ func _process(delta: float) -> void:
 		var pointer := (get_viewport().get_mouse_position() / bounds - Vector2(0.5, 0.5)).clamp(-Vector2.ONE, Vector2.ONE)
 		lobby_pointer = lobby_pointer.lerp(pointer, 1.0 - exp(-8.0 * delta))
 		_move_lobby_camera()
-	crosshair.visible = pause_menu.in_game and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	crosshair.visible = pause_menu.in_game and not combat.is_local_downed() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	fps_label.visible = settings.show_fps
 	if settings.show_fps:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
@@ -306,6 +314,7 @@ func _join(address: String) -> void:
 
 
 func _leave_game(message: String) -> void:
+	combat.reset()
 	sandbox_console.in_game = false
 	sandbox_console.reset()
 	obj_menu.close(false)
@@ -398,11 +407,13 @@ func _on_peer_connected(id: int) -> void:
 	_spawn_player(id)
 	if multiplayer.is_server():
 		props.send_everything_to(id) # show the newcomer what's already been spawned
+		combat.send_state_to(id)
 	if pause_menu.in_game:
 		_notify("A player joined")
 
 
 func _on_peer_disconnected(id: int) -> void:
+	combat.player_removed(id)
 	var player := players_root.get_node_or_null(str(id))
 	if player:
 		players_root.remove_child(player)
@@ -498,9 +509,11 @@ func _spawn_player(id: int) -> void:
 	player.set_multiplayer_authority(id) # only this person controls it
 	player.settings = settings
 	player.props = props
+	player.combat = combat
 	var spawn_x := -3.0 if id == 1 else 3.0
 	player.position = Vector3(spawn_x, SPAWN_HEIGHT, 0.0) if _world_map == "range" else Vector3(spawn_x, 0.45, 7.0)
 	players_root.add_child(player)
+	combat.player_added(id)
 	_update_player_count()
 
 
@@ -882,6 +895,7 @@ func _enter_game(title: String, details := "") -> void:
 	pause_menu.in_game = true
 	spawn_menu.in_game = true
 	sandbox_console.in_game = true
+	combat.hud.show()
 	sandbox_console.cheats_enabled = multiplayer.is_server() and session_rules.cheats
 	get_viewport().gui_release_focus()
 	_set_status("")
