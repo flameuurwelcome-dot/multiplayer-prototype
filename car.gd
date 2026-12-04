@@ -51,6 +51,8 @@ static func build(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
 		# Weight low down, like a real car with its engine and floor at the bottom.
 		chassis.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 		chassis.center_of_mass = Vector3(0, -0.35, 0)
+		chassis.contact_monitor = true # for crash sounds (props.gd)
+		chassis.max_contacts_reported = 1
 	else:
 		chassis.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 		chassis.freeze = true

@@ -17,10 +17,18 @@ const PlayerReach := preload("res://player_reach.gd")
 const PlayerGrip := preload("res://player_grip.gd")
 const GrabBeam := preload("res://grab_beam.gdshader")
 
-const RUN_SPEED := 5.5
+const WALK_SPEED := 2.2
+const JOG_CLIP_SPEED := 5.5
 const SPRINT_SPEED := 8.5 # hold Shift
-const CROUCH_SPEED := 2.2
-const JUMP_VELOCITY := 5.0
+const CROUCH_SPEED := 1.4
+const JUMP_VELOCITY := 5.15
+const PLAYER_GRAVITY_SCALE := 1.40
+const GROUND_ACCELERATION := 14.0
+const GROUND_FRICTION := 8.2
+const STOP_SPEED := 2.0
+const AIR_ACCELERATION := 5.0
+const AIR_SPEED_CAP := 1.15
+const STEP_HEIGHT := 0.28
 const MOUSE_SENSITIVITY := 0.003 # multiplied by the "Mouse sensitivity" setting
 const REMOTE_SMOOTHING := 15.0 # higher = remote players snap faster to where they really are
 
@@ -44,7 +52,15 @@ const ANIMATIONS := ["Idle", "Walk", "Jog_Fwd", "Sprint", "Jump", "Jump_Land", "
 const LOOPING_ANIMATIONS := ["Idle", "Walk", "Jog_Fwd", "Sprint", "Jump", "Crouch_Idle", "Crouch_Fwd", "Fly"]
 enum Anim { IDLE, WALK, RUN, SPRINT, AIR, LAND, CROUCH_IDLE, CROUCH_MOVE, FLY, TAKEOFF }
 
-var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+# Left/right foot-plant phases measured on the mannequin clips, for forward and reverse playback.
+const FOOT_PLANTS := {
+	Anim.WALK: [Vector2(0.985, 0.485), Vector2(0.54, 0.03)],
+	Anim.RUN: [Vector2(0.029, 0.528), Vector2(0.178, 0.678)],
+	Anim.SPRINT: [Vector2(0.05, 0.60), Vector2(0.202, 0.732)],
+	Anim.CROUCH_MOVE: [Vector2(0.99, 0.555), Vector2(0.65, 0.125)],
+}
+
+var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity") * PLAYER_GRAVITY_SCALE
 var settings # shared settings object, set by main.gd before the player is added
 var props # the props manager (props.gd), set by main.gd before the player is added
 
@@ -53,6 +69,7 @@ var model: Node3D
 var model_meshes: Array[MeshInstance3D] = []
 var anim_player: AnimationPlayer
 var current_anim := -1
+var animation_blend_left := 0.0
 var look_modifier: SkeletonModifier3D
 var reach: PlayerReach
 var grab_pose: PlayerGrip
@@ -90,6 +107,14 @@ const Items := preload("res://items.gd")
 const Sfx := preload("res://sfx.gd")
 const INTERACT_RANGE := 3.5 # how close you must be to press E on something
 
+var weld_selection := ""
+var jump_held := false
+var step_camera_offset := 0.0
+var footstep_skeleton: Skeleton3D
+var footstep_bones := Vector2i(-1, -1)
+var footstep_anim := -1
+var footstep_phase := 0.0
+var fall_speed := 0.0
 var inventory # tool slots and HUD (inventory.gd), only on your own player
 var driving_car := "" # the car prop we're sitting in ("" = on foot)
 var leaving_car := "" # respawned out of this car; waiting for the host to agree
@@ -141,12 +166,16 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if anim_player and animation_blend_left > 0.0:
+		animation_blend_left = maxf(animation_blend_left - delta * absf(anim_player.speed_scale), 0.0)
+	_update_footsteps()
 	var look: Vector2
 	if is_multiplayer_authority():
 		camera.fov = settings.fov
 		camera.far = settings.view_distance
 		var eye_height := CROUCH_EYE_HEIGHT if crouched else EYE_HEIGHT
-		cam_yaw.position.y = move_toward(cam_yaw.position.y, eye_height, 5.0 * delta)
+		step_camera_offset *= exp(-18.0 * delta)
+		cam_yaw.position.y = move_toward(cam_yaw.position.y, eye_height + step_camera_offset, 5.0 * delta)
 		if settings.camera_first_person != first_person:
 			_set_first_person(settings.camera_first_person)
 		look = Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
@@ -164,6 +193,11 @@ func _process(delta: float) -> void:
 		grab_pose.influence = reach.influence
 	if view_arms:
 		view_arms.visible = grabbing and first_person
+	if not weld_selection.is_empty():
+		if props.has_prop(weld_selection):
+			grab_outline.sync_camera(camera, camera.global_position + get_global_transform_interpolated().origin - global_position)
+		else:
+			_clear_weld_selection()
 
 	name_tag.position.y = move_toward(name_tag.position.y, 1.5 if crouched else 2.2, 5.0 * delta)
 	if look_modifier:
@@ -183,10 +217,10 @@ func _on_reach_pose() -> void:
 	if first_person:
 		# Frame the animated pose low in camera space without changing its joint rotations.
 		var camera_grip := camera.to_local(grip)
-		var depth := clampf(0.62 + (-camera_grip.z - 0.55) * 0.18, 0.54, 0.70)
+		var depth := clampf(0.57 + (-camera_grip.z - 0.55) * 0.18, 0.49, 0.65)
 		var half_height := depth * tan(deg_to_rad(camera.fov * 0.5))
 		var vertical_motion := clampf((camera_grip.y + 0.4) * 0.13, -0.04, 0.04)
-		var height := -half_height * 0.79 + vertical_motion
+		var height := -half_height * 0.69 + vertical_motion
 		var framing := Vector3(0.0, height - camera_grip.y, -depth - camera_grip.z)
 		view_arms.transform = camera.global_transform.affine_inverse() * skeleton.global_transform
 		view_arms.position += framing
@@ -226,7 +260,8 @@ func _physics_process(delta: float) -> void:
 			resizer.clear()
 		var look := Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
 		var held_prop := grab_prop if grabbing else ""
-		_receive_state.rpc(position, body_pivot.rotation.y, anim, playback, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, target_jump_tuck)
+		var active_playback := anim_player.speed_scale if anim_player else playback
+		_receive_state.rpc(position, body_pivot.rotation.y, current_anim, active_playback, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, target_jump_tuck)
 	else:
 		var t := clampf(delta * REMOTE_SMOOTHING, 0.0, 1.0)
 		position = position.lerp(target_position, t)
@@ -265,17 +300,24 @@ func respawn() -> void:
 		leaving_car = driving_car # don't climb back in while the host catches up
 		driving_car = "" # and don't step out next to the car: go to spawn
 	_release_grab()
+	_clear_weld_selection()
 	_set_crouched(false)
 	vclip = false
 	velocity = Vector3.ZERO
 	land_timer = 0.0
 	takeoff_timer = 0.0
+	step_camera_offset = 0.0
+	footstep_anim = -1
+	fall_speed = 0.0
 	position = spawn_position
 	spawn_revision += 1
 	reset_physics_interpolation()
 
 
 func _move_from_keyboard(delta: float) -> void:
+	var space := Input.is_physical_key_pressed(KEY_SPACE)
+	var jump_pressed := space and not jump_held
+	jump_held = space
 	if vclip:
 		if not settings.menu_open:
 			var horizontal := Vector2(
@@ -283,9 +325,9 @@ func _move_from_keyboard(delta: float) -> void:
 				float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
 			)
 			var lift := float(Input.is_physical_key_pressed(KEY_SPACE)) - float(Input.is_key_pressed(KEY_CTRL) and not _wants_grab_rotation())
-			var direction := cam_yaw.global_basis * Vector3(horizontal.x, lift, horizontal.y).normalized()
+			var direction := cam_yaw.global_basis.x * horizontal.x + cam_pitch.global_basis.z * horizontal.y + Vector3.UP * lift
 			var fly_speed := SPRINT_SPEED * (2.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0)
-			global_position += direction * fly_speed * delta
+			global_position += direction.normalized() * fly_speed * delta
 		_update_body_facing(Vector3.ZERO, delta)
 		return
 	if not is_on_floor():
@@ -295,7 +337,7 @@ func _move_from_keyboard(delta: float) -> void:
 	# While the pause menu is open we ignore the keyboard (but still fall, etc.).
 	var input_dir := Vector2.ZERO
 	var jump := false
-	var speed := RUN_SPEED
+	var speed := WALK_SPEED
 	var wants_crouch: bool = not settings.menu_open and not settings.spawn_menu_open and Input.is_key_pressed(KEY_CTRL) and not _wants_grab_rotation()
 	if wants_crouch:
 		_set_crouched(true)
@@ -310,7 +352,7 @@ func _move_from_keyboard(delta: float) -> void:
 			input_dir.x -= 1.0
 		if Input.is_physical_key_pressed(KEY_D):
 			input_dir.x += 1.0
-		jump = Input.is_physical_key_pressed(KEY_SPACE) and not crouched
+		jump = jump_pressed and not crouched
 		if crouched:
 			speed = CROUCH_SPEED
 		elif Input.is_key_pressed(KEY_SHIFT):
@@ -322,12 +364,19 @@ func _move_from_keyboard(delta: float) -> void:
 	direction.y = 0.0
 	direction = direction.normalized()
 
-	if direction != Vector3.ZERO:
-		velocity.x = direction.x * speed
-		velocity.z = direction.z * speed
-	else:
-		velocity.x = move_toward(velocity.x, 0.0, speed)
-		velocity.z = move_toward(velocity.z, 0.0, speed)
+	var grounded := is_on_floor()
+	var jumping := jump and grounded
+	var horizontal_velocity := Vector3(velocity.x, 0.0, velocity.z)
+	if grounded and not jumping:
+		var current_speed := horizontal_velocity.length()
+		var loss := maxf(current_speed, STOP_SPEED) * GROUND_FRICTION * delta
+		horizontal_velocity = horizontal_velocity.move_toward(Vector3.ZERO, loss)
+	var wish_cap := speed if grounded else AIR_SPEED_CAP
+	var acceleration := GROUND_ACCELERATION if grounded else AIR_ACCELERATION
+	var remaining := maxf(wish_cap - horizontal_velocity.dot(direction), 0.0)
+	horizontal_velocity += direction * minf(remaining, acceleration * speed * delta)
+	velocity.x = horizontal_velocity.x
+	velocity.z = horizontal_velocity.z
 
 	# Keep the foot cycle aligned with travel, reversing the stride when backpedaling.
 	if direction == Vector3.ZERO or input_dir.y < 0.0:
@@ -336,15 +385,45 @@ func _move_from_keyboard(delta: float) -> void:
 		walking_backwards = true
 	_update_body_facing(-direction if walking_backwards else direction, delta)
 
-	if jump and is_on_floor():
+	if jumping:
 		velocity.y = JUMP_VELOCITY
 		takeoff_timer = 0.18
 
+	if grounded and not jumping:
+		_step_up(horizontal_velocity * delta)
+	fall_speed = maxf(-velocity.y, 0.0)
 	move_and_slide()
 
 	# Walked off the edge of the world? Put them back in the middle.
 	if position.y < -30.0:
 		respawn()
+
+
+func _step_up(motion: Vector3) -> void:
+	if motion.length_squared() < 0.0001:
+		return
+	var hit := KinematicCollision3D.new()
+	if not test_move(global_transform, motion, hit) or hit.get_normal().y >= cos(floor_max_angle):
+		return
+	if not hit.get_collider() is StaticBody3D:
+		return
+	var lift := Vector3.UP * STEP_HEIGHT
+	if test_move(global_transform, lift):
+		return
+	var raised := global_transform.translated(lift)
+	if test_move(raised, motion):
+		return
+	# Probe beyond the rounded capsule so its contact with a square edge doesn't look like a ramp.
+	var probe := raised.origin + motion + motion.normalized() * standing_capsule.radius
+	var ray := PhysicsRayQueryParameters3D.create(probe, probe - lift, collision_mask, [get_rid()])
+	var landing := get_world_3d().direct_space_state.intersect_ray(ray)
+	if landing.is_empty() or landing.collider != hit.get_collider() or landing.normal.y < cos(floor_max_angle):
+		return
+	var rise: float = landing.position.y - global_position.y
+	if rise <= 0.025:
+		return
+	global_position.y += rise + safe_margin * 2.0
+	step_camera_offset -= rise
 
 
 func _set_crouched(value: bool) -> void:
@@ -386,8 +465,8 @@ func _choose_animation(delta: float) -> int:
 	var on_floor := is_on_floor()
 	if on_floor and not was_on_floor:
 		land_timer = 0.19
-		if is_multiplayer_authority():
-			Sfx.play(self, "impact", global_position, 0.3)
+		if fall_speed > 2.0:
+			Sfx.play(self, "step", global_position, clampf(fall_speed / 13.0, 0.3, 0.6))
 	was_on_floor = on_floor
 	land_timer = maxf(land_timer - delta, 0.0)
 	takeoff_timer = maxf(takeoff_timer - delta, 0.0)
@@ -408,6 +487,34 @@ func _choose_animation(delta: float) -> int:
 	return Anim.SPRINT
 
 
+func _update_footsteps() -> void:
+	if not footstep_skeleton or not FOOT_PLANTS.has(current_anim) or not anim_player.is_playing():
+		footstep_anim = -1
+		return
+	if is_multiplayer_authority() and not is_on_floor():
+		footstep_anim = -1
+		return
+	var phase := anim_player.current_animation_position / anim_player.current_animation_length
+	var previous := footstep_phase
+	footstep_phase = phase
+	if footstep_anim != current_anim:
+		footstep_anim = current_anim
+		return
+	var backwards := anim_player.get_playing_speed() < 0.0
+	var direction := -1.0 if backwards else 1.0
+	var travelled := fposmod((phase - previous) * direction, 1.0)
+	if travelled <= 0.0 or travelled > 0.5:
+		return
+	var plants: Vector2 = FOOT_PLANTS[current_anim][int(backwards)]
+	for foot in 2:
+		var distance := fposmod((plants[foot] - previous) * direction, 1.0)
+		if distance > travelled or distance == 0.0 or footstep_bones[foot] < 0:
+			continue
+		var pose := footstep_skeleton.get_bone_global_pose(footstep_bones[foot])
+		var point := footstep_skeleton.to_global(pose.origin)
+		Sfx.play(self, "step", point, 0.23 if current_anim == Anim.CROUCH_MOVE else 0.40)
+
+
 func _ground_speed() -> float:
 	var movement := get_real_velocity()
 	return Vector2(movement.x, movement.z).length()
@@ -420,25 +527,56 @@ func _locomotion_playback(anim: int) -> float:
 			return 2.8
 		Anim.FLY:
 			return 0.5
-		Anim.WALK, Anim.CROUCH_MOVE:
-			pace = CROUCH_SPEED
+		Anim.WALK:
+			pace = 1.1
+		Anim.CROUCH_MOVE:
+			pace = 0.78
 		Anim.RUN:
-			pace = RUN_SPEED
+			pace = JOG_CLIP_SPEED
 		Anim.SPRINT:
 			pace = SPRINT_SPEED
 		_:
 			return 1.0
-	return clampf(_ground_speed() / pace, 0.5, 1.5) * (-1.0 if walking_backwards else 1.0)
+	var fastest := 2.15 if anim in [Anim.WALK, Anim.CROUCH_MOVE] else 1.5
+	return clampf(_ground_speed() / pace, 0.5, fastest) * (-1.0 if walking_backwards else 1.0)
 
 
 func _play_animation(anim: int, playback := 1.0) -> void:
 	if anim_player == null or anim < 0 or anim >= ANIMATIONS.size():
 		return
 	if anim != current_anim:
+		var next_stride := FOOT_PLANTS.has(anim)
+		var current_grounded := FOOT_PLANTS.has(current_anim) or current_anim in [Anim.IDLE, Anim.CROUCH_IDLE]
+		var next_grounded := next_stride or anim in [Anim.IDLE, Anim.CROUCH_IDLE]
+		# Let the current crossfade finish before another quick ground input changes the pose.
+		if current_grounded and next_grounded and animation_blend_left > 0.0:
+			return
+		var stride_phase := -1.0
+		if FOOT_PLANTS.has(current_anim) and next_stride and anim_player.is_playing():
+			stride_phase = _matching_stride_phase(anim, playback)
 		current_anim = anim
-		var blend_time := 0.075 if anim in [Anim.TAKEOFF, Anim.AIR, Anim.LAND] else 0.16
+		var blend_time := 0.075 if anim in [Anim.TAKEOFF, Anim.AIR, Anim.LAND] else 0.11
+		animation_blend_left = blend_time if anim_player.is_playing() else 0.0
 		anim_player.play(ANIMATIONS[anim], blend_time, 1.0, playback < 0.0)
+		if stride_phase >= 0.0:
+			anim_player.seek(stride_phase * anim_player.current_animation_length)
+			footstep_anim = anim
+			footstep_phase = stride_phase
 	anim_player.speed_scale = playback
+
+
+func _matching_stride_phase(next_anim: int, next_playback: float) -> float:
+	var backwards := anim_player.get_playing_speed() < 0.0 and next_playback < 0.0
+	var previous: Vector2 = FOOT_PLANTS[current_anim][int(backwards)]
+	var next: Vector2 = FOOT_PLANTS[next_anim][int(backwards)]
+	var phase := anim_player.current_animation_position / anim_player.current_animation_length
+	var since_left := fposmod(phase - previous.x, 1.0)
+	var previous_right := fposmod(previous.y - previous.x, 1.0)
+	var next_right := fposmod(next.y - next.x, 1.0)
+	# Match progress between foot plants so the crossfade keeps the same leg leading.
+	var offset := remap(since_left, 0.0, previous_right, 0.0, next_right) if since_left <= previous_right \
+			else remap(since_left, previous_right, 1.0, next_right, 1.0)
+	return fposmod(next.x + offset, 1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -547,6 +685,7 @@ const LAUNCH_SPEED := 30.0
 const LAUNCHER_PICKUP_RANGE := 10.0
 const LAUNCHER_HOLD_DISTANCE := 2.5
 const REMOVE_RANGE := 60.0
+const WELD_RANGE := 20.0
 
 
 # Left mouse button pressed (or let go).
@@ -588,6 +727,8 @@ func _use_tool(pressed: bool) -> void:
 				var speed := LAUNCH_SPEED * (0.3 if props.kind_of(hit.collider.get_meta("prop_name")) == "car" else 1.0)
 				props.request_push(hit.collider.get_meta("prop_name"), direction * speed)
 				_flash_beam(hit.position)
+		"welder":
+			_use_welder(false)
 		"remover":
 			var hit := _aim_at_prop(REMOVE_RANGE)
 			if not hit.is_empty():
@@ -600,6 +741,8 @@ func _use_tool_secondary() -> void:
 	if driving_car != "":
 		return
 	match inventory.current_tool():
+		"welder":
+			_use_welder(true)
 		"gravity":
 			if grabbing: # freeze it right where it is
 				_release_grab(true)
@@ -609,6 +752,35 @@ func _use_tool_secondary() -> void:
 				_release_grab()
 			else:
 				_try_grab("launcher", LAUNCHER_PICKUP_RANGE)
+
+
+func _use_welder(secondary: bool) -> void:
+	if secondary and not weld_selection.is_empty():
+		_clear_weld_selection()
+		return
+	var hit := _aim_at_prop(WELD_RANGE)
+	if hit.is_empty():
+		return
+	var target: String = hit.collider.get_meta("prop_name")
+	if not props.can_weld(target):
+		return
+	if secondary:
+		props.request_weld(target)
+	elif weld_selection.is_empty():
+		weld_selection = target
+		grab_outline.show_prop(hit.collider.get_parent())
+	elif weld_selection == target:
+		_clear_weld_selection()
+	else:
+		props.request_weld(weld_selection, target)
+		_clear_weld_selection()
+		_flash_beam(hit.position)
+
+
+func _clear_weld_selection() -> void:
+	if not weld_selection.is_empty():
+		weld_selection = ""
+		grab_outline.clear()
 
 
 # E: get in/out of a car, or pick up a tool you're looking at.
@@ -693,6 +865,7 @@ func _set_beam_colors(edge: Vector3, core: Vector3) -> void:
 
 func _on_tool_changed(_tool: String) -> void:
 	_release_grab()
+	_clear_weld_selection()
 	if resizer:
 		resizer.clear()
 
@@ -925,6 +1098,7 @@ func _set_first_person(on: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func _build_body() -> void:
+	floor_snap_length = STEP_HEIGHT + 0.02
 	var owner_id := get_multiplayer_authority()
 	var is_me := is_multiplayer_authority()
 
@@ -970,6 +1144,8 @@ func _build_body() -> void:
 
 	var skeleton := model.find_child("Skeleton3D", true, false) as Skeleton3D
 	if skeleton:
+		footstep_skeleton = skeleton
+		footstep_bones = Vector2i(skeleton.find_bone("DEF-toe.L"), skeleton.find_bone("DEF-toe.R"))
 		look_modifier = PlayerLook.new()
 		skeleton.add_child(look_modifier)
 		reach = PlayerReach.new()

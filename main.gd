@@ -24,6 +24,7 @@ const PauseMenuScript := preload("res://pause_menu.gd")
 const OnlineScript := preload("res://online.gd")
 const PropsScript := preload("res://props.gd")
 const SpawnMenuScript := preload("res://spawn_menu.gd")
+const ObjMenu := preload("res://obj_import_menu.gd")
 const WorldScript := preload("res://world.gd")
 const Car := preload("res://car.gd")
 const InterfaceTheme := preload("res://interface_theme.tres")
@@ -35,6 +36,10 @@ var settings # shared by the players and the pause menu (see settings.gd)
 var online # room codes + NAT traversal (see online.gd)
 var props # physics props: crates, balls, ragdolls (see props.gd)
 var spawn_menu # the Q menu (see spawn_menu.gd)
+var obj_menu: ObjMenu
+var obj_spawn := Transform3D.IDENTITY
+var download_stack: VBoxContainer
+var download_rows := {}
 
 # UI
 var menu: Control
@@ -42,6 +47,11 @@ var lobby_content: Control
 var lobby_camera: Camera3D
 var lobby_preview: Node3D
 var lobby_time := 0.0
+var lobby_card: PanelContainer
+var lobby_dragging := false
+var lobby_orbit := Vector2.ZERO
+var lobby_orbit_velocity := Vector2.ZERO
+var lobby_pointer := Vector2.ZERO
 var lobby_tween: Tween
 var settings_button: Button
 var host_button: Button
@@ -96,7 +106,17 @@ func _ready() -> void:
 	spawn_menu.settings = settings
 	spawn_menu.spawn_requested.connect(_on_spawn_requested)
 	spawn_menu.clear_requested.connect(_on_clear_requested)
+	spawn_menu.import_requested.connect(_open_obj_import)
 	add_child(spawn_menu)
+
+	obj_menu = ObjMenu.new()
+	obj_menu.settings = settings
+	obj_menu.import_requested.connect(func(data: PackedByteArray, options: Dictionary) -> void:
+		props.request_import(data, options, obj_spawn)
+	)
+	props.model_import_result.connect(obj_menu.finish)
+	props.model_download.connect(_show_model_download)
+	add_child(obj_menu)
 
 	game_version = FileAccess.get_file_as_string("res://version.txt").strip_edges()
 	var scene_multiplayer := multiplayer as SceneMultiplayer
@@ -118,11 +138,38 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if menu.visible:
 		lobby_time += delta
+		if not lobby_dragging:
+			lobby_orbit += lobby_orbit_velocity * delta
+			lobby_orbit_velocity *= exp(-6.0 * delta)
+		lobby_orbit.x = wrapf(lobby_orbit.x, -PI, PI)
+		lobby_orbit.y = clampf(lobby_orbit.y, -1.15, 1.8)
+		var bounds := get_viewport().get_visible_rect().size
+		var pointer := (get_viewport().get_mouse_position() / bounds - Vector2(0.5, 0.5)).clamp(-Vector2.ONE, Vector2.ONE)
+		lobby_pointer = lobby_pointer.lerp(pointer, 1.0 - exp(-8.0 * delta))
 		_move_lobby_camera()
 	crosshair.visible = pause_menu.in_game and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	fps_label.visible = settings.show_fps
 	if settings.show_fps:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+
+
+func _input(event: InputEvent) -> void:
+	if not is_instance_valid(lobby_card) or not menu.visible or not lobby_content.visible:
+		lobby_dragging = false
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed and not lobby_card.get_global_rect().has_point(event.position):
+			lobby_dragging = true
+			lobby_orbit_velocity = Vector2.ZERO
+			get_viewport().set_input_as_handled()
+		elif not event.pressed and lobby_dragging:
+			lobby_dragging = false
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion and lobby_dragging:
+		var motion: Vector2 = event.relative * Vector2(-0.008, 0.022)
+		lobby_orbit += motion
+		lobby_orbit_velocity = (motion * 22.0).limit_length(4.0)
+		get_viewport().set_input_as_handled()
 
 
 # Lets a shortcut start the game already hosting or joining (used by "Test multiplayer.bat"):
@@ -225,6 +272,11 @@ func _join(address: String) -> void:
 
 
 func _leave_game(message: String) -> void:
+	obj_menu.close(false)
+	for row in download_stack.get_children():
+		row.hide()
+		row.queue_free()
+	download_rows.clear()
 	props.clear_local()
 	spawn_menu.in_game = false
 	online.close()
@@ -334,6 +386,13 @@ func _on_spawn_requested(kind: String) -> void:
 		props.request_spawn(kind, where)
 
 
+func _open_obj_import(restore_mouse: int) -> void:
+	var me = players_root.get_node_or_null(str(multiplayer.get_unique_id()))
+	if me and pause_menu.in_game:
+		obj_spawn = me.get_spawn_transform()
+		obj_menu.open(restore_mouse)
+
+
 func _on_clear_requested() -> void:
 	props.request_clear()
 
@@ -423,8 +482,9 @@ func _build_lobby_preview() -> void:
 
 
 func _move_lobby_camera() -> void:
-	var angle := 0.47 + sin(lobby_time * 0.19) * 0.20
-	lobby_camera.position = Vector3(sin(angle) * 10.5, 5.3, cos(angle) * 10.5)
+	var angle := 0.47 + sin(lobby_time * 0.19) * 0.20 + lobby_pointer.x * 0.12 + lobby_orbit.x
+	var height := 5.3 + lobby_orbit.y + lobby_pointer.y * 0.38
+	lobby_camera.position = Vector3(sin(angle) * 10.5, height, cos(angle) * 10.5)
 	lobby_camera.look_at(Vector3(0.0, 1.6, 0.0))
 
 
@@ -441,14 +501,15 @@ func _build_ui() -> void:
 	lobby_content = CenterContainer.new()
 	lobby_content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.add_child(lobby_content)
-	var card := PanelContainer.new()
-	lobby_content.add_child(card)
+	lobby_card = PanelContainer.new()
+	lobby_content.add_child(lobby_card)
 	var layout := VBoxContainer.new()
 	layout.custom_minimum_size.x = 340
 	layout.add_theme_constant_override("separation", 14)
-	card.add_child(layout)
+	lobby_card.add_child(layout)
 	_build_lobby_actions(layout)
 	_build_notification(layer)
+	_build_download_stack()
 	_build_crosshair(layer)
 
 	fps_label = Label.new()
@@ -540,6 +601,70 @@ func _build_notification(layer: CanvasLayer) -> void:
 	notifications.offset_left = -404
 	notifications.offset_right = -24
 	notifications.offset_top = 60 # under the FPS counter
+
+
+func _build_download_stack() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 12
+	add_child(layer)
+	download_stack = VBoxContainer.new()
+	download_stack.theme = InterfaceTheme
+	download_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	download_stack.add_theme_constant_override("separation", 7)
+	layer.add_child(download_stack)
+	download_stack.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	download_stack.offset_left = -296
+	download_stack.offset_right = -20
+	download_stack.offset_top = -20
+	download_stack.offset_bottom = -20
+	download_stack.grow_vertical = Control.GROW_DIRECTION_BEGIN
+
+
+func _show_model_download(id: String, filename: String, loaded: int, total: int) -> void:
+	if not download_rows.has(id):
+		var row := PanelContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var surface := StyleBoxFlat.new()
+		surface.bg_color = Color(0.075, 0.083, 0.096, 0.91)
+		surface.content_margin_left = 10
+		surface.content_margin_right = 10
+		surface.content_margin_top = 6
+		surface.content_margin_bottom = 6
+		row.add_theme_stylebox_override("panel", surface)
+		download_stack.add_child(row)
+		# Keep the most recent few cards visible when a newcomer receives the whole session.
+		if download_stack.get_child_count() > 5:
+			download_stack.get_child(download_stack.get_child_count() - 6).hide()
+		var column := VBoxContainer.new()
+		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(column)
+		var text := Label.new()
+		text.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		text.add_theme_font_size_override("font_size", 13)
+		column.add_child(text)
+		var progress := ProgressBar.new()
+		progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		progress.show_percentage = false
+		progress.custom_minimum_size.y = 2
+		var track := StyleBoxFlat.new()
+		track.bg_color = Color("#323942")
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = Color("#a4bed0")
+		progress.add_theme_stylebox_override("background", track)
+		progress.add_theme_stylebox_override("fill", fill)
+		column.add_child(progress)
+		download_rows[id] = [row, text, progress]
+	var entry: Array = download_rows[id]
+	var percent := clampi(roundi(100.0 * loaded / total), 0, 100)
+	entry[1].text = "Receiving %s · %d%%" % [filename, percent]
+	entry[2].value = percent
+	if loaded < 0 or loaded == total:
+		entry[1].text = ("Import failed · " if loaded < 0 else "Received · ") + filename
+		download_rows.erase(id)
+		var animation: Tween = entry[0].create_tween()
+		animation.tween_interval(2.2)
+		animation.tween_property(entry[0], "modulate:a", 0.0, 0.25)
+		animation.tween_callback(entry[0].queue_free)
 
 
 # Small "+" in the middle of the screen, so you can see what you'll grab.

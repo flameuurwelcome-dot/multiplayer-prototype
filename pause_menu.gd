@@ -199,14 +199,15 @@ func _build_controls_screen() -> Control:
 			["WASD", "Walk"],
 			["Shift / Ctrl", "Sprint / crouch"],
 			["Space", "Jump"],
-			["V", "Fly (Space up, Ctrl down)"],
+			["V", "Fly along your aim (Space up, Ctrl down)"],
 			["F5", "First / third person"],
 		]],
 		["Tools", [
-			["1-5 / Scroll", "Switch tool"],
+			["1-6 / Scroll", "Switch tool"],
 			["Left click", "Use tool"],
 			["Right click", "Freeze (Gravity Gun) / hold (Launcher)"],
 			["Hold R", "Turn what you're holding (+Ctrl snaps)"],
+			["Welder", "Click two props to weld. Right click to unweld."],
 			["Scroll", "Move what you're holding closer / farther"],
 		]],
 		["Things", [
