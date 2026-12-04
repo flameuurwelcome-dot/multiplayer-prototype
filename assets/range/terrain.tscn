@@ -1,0 +1,71 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://assets/range/surfaces/meadow_albedo_height.png" id="a0"]
+[ext_resource type="Texture2D" path="res://assets/range/surfaces/meadow_normal_roughness.png" id="n0"]
+[ext_resource type="Texture2D" path="res://assets/range/surfaces/earth_albedo_height.png" id="a1"]
+[ext_resource type="Texture2D" path="res://assets/range/surfaces/earth_normal_roughness.png" id="n1"]
+[ext_resource type="Texture2D" path="res://assets/range/surfaces/slate_albedo_height.png" id="a2"]
+[ext_resource type="Texture2D" path="res://assets/range/surfaces/slate_normal_roughness.png" id="n2"]
+[ext_resource type="Texture2D" path="res://assets/range/surfaces/snow_albedo_height.png" id="a3"]
+[ext_resource type="Texture2D" path="res://assets/range/surfaces/snow_normal_roughness.png" id="n3"]
+
+[sub_resource type="Terrain3DMaterial" id="terrain_material"]
+world_background = 0
+projection_enabled = true
+texture_filtering = 1
+max_regions = 64
+_shader_parameters = {
+"blend_sharpness": 0.52,
+"bias_distance": 180.0,
+"distant_normal_scale": 0.6
+}
+
+[sub_resource type="Terrain3DTextureAsset" id="texture_0"]
+name = "Meadow"
+id = 0
+albedo_texture = ExtResource("a0")
+normal_texture = ExtResource("n0")
+uv_scale = 0.37
+normal_depth = 0.82
+detiling_rotation = 0.20
+detiling_shift = 0.39
+
+[sub_resource type="Terrain3DTextureAsset" id="texture_1"]
+name = "Earth and needles"
+id = 1
+albedo_texture = ExtResource("a1")
+normal_texture = ExtResource("n1")
+uv_scale = 0.42
+normal_depth = 0.83
+detiling_rotation = 0.35
+detiling_shift = 0.44
+
+[sub_resource type="Terrain3DTextureAsset" id="texture_2"]
+name = "Slate"
+id = 2
+albedo_texture = ExtResource("a2")
+normal_texture = ExtResource("n2")
+uv_scale = 0.065
+normal_depth = 0.76
+detiling_rotation = 0.18
+detiling_shift = 0.5
+
+[sub_resource type="Terrain3DTextureAsset" id="texture_3"]
+name = "Old snow"
+id = 3
+albedo_texture = ExtResource("a3")
+normal_texture = ExtResource("n3")
+uv_scale = 0.17
+normal_depth = 0.65
+
+[sub_resource type="Terrain3DAssets" id="terrain_assets"]
+texture_list = Array[Terrain3DTextureAsset]([SubResource("texture_0"), SubResource("texture_1"), SubResource("texture_2"), SubResource("texture_3")])
+
+[node name="Ground" type="Terrain3D"]
+free_editor_textures = false
+data_directory = "res://assets/range/terrain"
+material = SubResource("terrain_material")
+assets = SubResource("terrain_assets")
+collision_mode = 3
+mesh_lods = 6
+mesh_size = 32
