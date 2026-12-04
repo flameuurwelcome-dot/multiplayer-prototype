@@ -401,6 +401,7 @@ func _build_graphics_screen() -> Control:
 		list.add_child(grid)
 		for option in section[1]:
 			_add_graphics_row(grid, option)
+	_add_secret_row(list)
 
 	graphics_done = _add_button(box, "Done", _close_graphics)
 	graphics_done.theme_type_variation = &"AccentButton"
@@ -431,6 +432,29 @@ func _add_graphics_row(grid: GridContainer, option: Array) -> void:
 		control = choice
 	_graphics_widgets[setting] = [control, option]
 	_add_row(grid, option[1], control)
+
+
+# The secret: a nearly invisible switch below everything else that only shows up when
+# the mouse is over it. It turns your player into a protogen (everyone sees it).
+func _add_secret_row(list: VBoxContainer) -> void:
+	var spacer := Control.new()
+	spacer.custom_minimum_size.y = 40 # tucked away below the last option
+	list.add_child(spacer)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.modulate.a = 0.06
+	list.add_child(grid)
+	_add_graphics_row(grid, ["protogen", "Protogen mode"])
+	var fade := [null]
+	var reveal := func(alpha: float) -> void:
+		if fade[0]:
+			fade[0].kill()
+		fade[0] = grid.create_tween()
+		fade[0].tween_property(grid, "modulate:a", alpha, 0.2)
+	for control in [grid] + grid.get_children():
+		control.mouse_entered.connect(reveal.bind(1.0))
+		control.mouse_exited.connect(reveal.bind(0.06))
 
 
 func _graphics_changed(setting: String, value) -> void:

@@ -187,6 +187,8 @@ func _handle_launch_args() -> void:
 		_run_items_test.call_deferred()
 	if "--test-car" in args:
 		_run_car_test.call_deferred()
+	if "--protogen" in args:
+		settings.protogen = true # for testing the look over the network (not saved)
 	if "--test-bomb" in args:
 		_run_bomb_test.call_deferred()
 	if "--test-fps" in args:
@@ -1085,6 +1087,33 @@ func _run_ui_test() -> void:
 	await snap.call("graphics_low")
 	pause_menu._graphics_widgets["shadows"][0].item_selected.emit(4) # change one option by hand
 	await snap.call("graphics_custom")
+	# The secret switch at the bottom of the Graphics list (shown as if hovered).
+	var secret: CheckButton = pause_menu._graphics_widgets["protogen"][0]
+	var scroll := secret.get_parent().get_parent().get_parent() as ScrollContainer
+	await get_tree().process_frame
+	scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
+	await snap.call("graphics_secret_hidden")
+	secret.get_parent().modulate.a = 1.0
+	await snap.call("graphics_secret_shown")
+	secret.toggled.emit(true)
+	pause_menu.close_all()
+	# Look at yourself from the front and the side with a separate camera.
+	var me: Node3D = players_root.get_node("1")
+	settings.camera_first_person = false # your own body is hidden in first person
+	await get_tree().process_frame
+	var look_camera := Camera3D.new()
+	add_child(look_camera)
+	for view in [["front", Vector3(0.4, 1.6, -2.0)], ["side", Vector3(2.0, 1.4, -0.6)], ["back", Vector3(-0.8, 1.7, 2.2)]]:
+		var forward: Vector3 = -me.body_pivot.global_basis.z
+		var eye: Vector3 = me.global_position + me.body_pivot.global_basis * view[1]
+		look_camera.look_at_from_position(eye, me.global_position + Vector3.UP * 1.25)
+		look_camera.make_current()
+		await snap.call("protogen_" + view[0])
+	settings.protogen = false
+	await get_tree().create_timer(0.3).timeout
+	print("UI TEST protogen parts after switching off: ", me.protogen_parts.size(), ", meshes ", me.model_meshes.size())
+	look_camera.queue_free()
+	me.camera.make_current()
 	pause_menu._on_preset_pressed("Max")
 	pause_menu.close_all()
 	await snap.call("game_max")
@@ -1172,6 +1201,7 @@ func _run_client_test() -> void:
 	var host_player = players_root.get_node_or_null("1")
 	if host_player:
 		print("CLIENT TEST host player animation as seen here: ", host_player.anim_player.current_animation)
+		print("CLIENT TEST host is a protogen here: %s (%d parts)" % [host_player.protogen, host_player.protogen_parts.get("meshes", []).size()])
 
 	# Tools from the guest's side: launching, freezing (Gravity Gun right click) and removing.
 	var crate: Node3D = props.get_node("prop_2").get_meta("bodies")[0]

@@ -68,6 +68,10 @@ var props # the props manager (props.gd), set by main.gd before the player is ad
 var body_pivot: Node3D # turns to face the way you walk (in third person)
 var model: Node3D
 var model_meshes: Array[MeshInstance3D] = []
+var body_material: StandardMaterial3D
+var joint_material: StandardMaterial3D
+var protogen := false # the secret look (settings.protogen), shown to everyone
+var protogen_parts := {} # what Protogen.build added: {"nodes": [...], "meshes": [...]}
 var anim_player: AnimationPlayer
 var current_anim := -1
 var animation_blend_left := 0.0
@@ -107,6 +111,7 @@ const REMOVE_BEAM := [Vector3(1.0, 0.15, 0.15), Vector3(1.0, 0.65, 0.60)]
 const Car := preload("res://car.gd")
 const Items := preload("res://items.gd")
 const Sfx := preload("res://sfx.gd")
+const Protogen := preload("res://protogen.gd")
 const INTERACT_RANGE := 3.5 # how close you must be to press E on something
 
 var weld_selection := ""
@@ -182,6 +187,8 @@ func _process(delta: float) -> void:
 		cam_yaw.position.y = move_toward(cam_yaw.position.y, eye_height + step_camera_offset, 5.0 * delta)
 		if settings.camera_first_person != first_person:
 			_set_first_person(settings.camera_first_person)
+		if settings.protogen != protogen:
+			set_protogen(settings.protogen)
 		look = Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
 	else:
 		var weight := 1.0 - exp(-REMOTE_SMOOTHING * delta)
@@ -265,7 +272,7 @@ func _physics_process(delta: float) -> void:
 		var look := Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
 		var held_prop := grab_prop if grabbing else ""
 		var active_playback := anim_player.speed_scale if anim_player else playback
-		_receive_state.rpc(position, body_pivot.rotation.y, current_anim, active_playback, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, target_jump_tuck)
+		_receive_state.rpc(position, body_pivot.rotation.y, current_anim, active_playback, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, target_jump_tuck, protogen)
 	else:
 		var t := clampf(delta * REMOTE_SMOOTHING, 0.0, 1.0)
 		position = position.lerp(target_position, t)
@@ -274,7 +281,9 @@ func _physics_process(delta: float) -> void:
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _receive_state(new_position: Vector3, new_yaw: float, anim: int, playback: float, look: Vector2,
-		new_crouched: bool, held_prop: String, held_part: int, held_point: Vector3, revision: int, jump_tuck: float) -> void:
+		new_crouched: bool, held_prop: String, held_part: int, held_point: Vector3, revision: int, jump_tuck: float,
+		new_protogen: bool) -> void:
+	set_protogen(new_protogen)
 	target_position = new_position
 	target_yaw = new_yaw
 	target_look = look
@@ -1131,10 +1140,10 @@ func _build_body() -> void:
 	model.rotation.y = PI # the model faces +Z; Godot's "forward" is -Z
 	body_pivot.add_child(model)
 
-	var body_material := StandardMaterial3D.new()
+	body_material = StandardMaterial3D.new()
 	body_material.albedo_color = _color_for(owner_id)
 	body_material.roughness = 0.6
-	var joint_material := StandardMaterial3D.new()
+	joint_material = StandardMaterial3D.new()
 	joint_material.albedo_color = Color(0.12, 0.12, 0.14)
 	for node in model.find_children("*", "MeshInstance3D", true, false):
 		var mesh := node as MeshInstance3D
@@ -1192,6 +1201,31 @@ func _build_camera() -> void:
 	camera.position = THIRD_PERSON_OFFSET
 	cam_pitch.add_child(camera)
 	camera.make_current()
+
+
+# The secret protogen look: a dark suit with glowing joints in this player's color,
+# plus the visor head, ears, fluff and tail from protogen.gd.
+func set_protogen(on: bool) -> void:
+	var skeleton := model.find_child("Skeleton3D", true, false) as Skeleton3D if model else null
+	if on == protogen or skeleton == null:
+		return
+	protogen = on
+	var color := _color_for(get_multiplayer_authority())
+	body_material.albedo_color = Protogen.SUIT if on else color
+	joint_material.albedo_color = color if on else Color(0.12, 0.12, 0.14)
+	if on:
+		protogen_parts = Protogen.build(skeleton, model, color)
+		var hidden := is_multiplayer_authority() and first_person # your own body only casts a shadow
+		for mesh: MeshInstance3D in protogen_parts["meshes"]:
+			model_meshes.append(mesh)
+			if hidden:
+				mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	else:
+		for mesh in protogen_parts.get("meshes", []):
+			model_meshes.erase(mesh)
+		for node: Node in protogen_parts.get("nodes", []):
+			node.queue_free()
+		protogen_parts = {}
 
 
 func _color_for(id: int) -> Color:

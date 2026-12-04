@@ -57,6 +57,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `online.gd`, `mqtt_client.gd` | Room codes: STUN, MQTT signaling, UDP hole punching |
 | `interface_theme.tres` | Shared UI theme (FlimLick's). Use its type variations for new UI |
 | `assets/` | Mannequin model (Quaternius, CC0), Space Mono font (OFL), credits, the sky photo |
+| `protogen.gd` | Secret player look: an original protogen-style robot (visor face, ears, tail) pinned to mannequin bones. Toggled by the faint switch at the very bottom of the Graphics menu (`settings.protogen`), sent to everyone in `_receive_state` |
 | `donut.gd` | The very detailed donut prop (kind `donut`): mesh built once in code from a fixed seed |
 | `sfx.gd` | Recorded positional sounds, including the bomb blast. The host plays prop impacts and tool effects for everyone. Sources are in `assets/audio/SOURCES.md`. |
 | `tools/make_update.py` | Builds `dist/update-N.zip` + `dist/version.json` |
@@ -138,6 +139,9 @@ has in memory, not what's on disk.
   Launcher toss and being waved on the Gravity Gun, then go off when slammed down; prints
   how fast nearby props flew. Both play offline (no `--host` needed, so port 7777 can be
   in use by a copy of the game the owner is playing).
+- `--protogen` (any run) turns the protogen look on without saving it; the client test
+  prints whether it sees the host as a protogen. `--test-ui` also screenshots the secret
+  switch and the protogen from the front, side and back.
 - `--test-fps` (not headless): prints FPS, slowest frame and window focus once a second
   for 30 s. Uses the saved settings (so fullscreen if that's on).
 - `--test-items` (guest; host with plain `--host` and a long `--quit-after`, e.g. 4000, or
@@ -200,4 +204,5 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 - Published update: version 23 (reworked bomb fire and smoke, mesh debris, and a
   heavier recorded blast with a limited audio bus).
+- Not yet published: the secret protogen look.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
