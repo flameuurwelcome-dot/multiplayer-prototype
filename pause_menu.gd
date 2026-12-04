@@ -5,8 +5,10 @@ extends CanvasLayer
 ## your own player just stops listening to your keys while the menu is open.
 
 signal leave_requested
+signal lobby_settings_closed
 
 const MAX_FPS_CHOICES := [0, 60, 144, 240, 360] # 0 = unlimited
+const InterfaceTheme := preload("res://interface_theme.tres")
 
 var settings # the shared settings object, handed to us by main.gd
 var in_game := false # main.gd sets this; Esc only opens the menu during a game
@@ -15,6 +17,7 @@ var backdrop: ColorRect
 var pause_root: Control
 var settings_root: Control
 var settings_opened_from_main_menu := false
+var resume_button: Button
 
 # Settings widgets (kept so we can show the current values when the screen opens)
 var camera_choice: OptionButton
@@ -33,7 +36,7 @@ func _ready() -> void:
 	layer = 10 # draw on top of the HUD and main menu
 
 	backdrop = ColorRect.new()
-	backdrop.color = Color(0.0, 0.0, 0.0, 0.55)
+	backdrop.color = Color(0.026, 0.04, 0.031, 0.76)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(backdrop) # also stops clicks from reaching the game
 
@@ -67,6 +70,7 @@ func open_pause() -> void:
 	backdrop.visible = true
 	pause_root.visible = true
 	settings_root.visible = false
+	resume_button.grab_focus()
 
 
 func resume() -> void:
@@ -91,11 +95,13 @@ func open_settings(from_main_menu: bool) -> void:
 	backdrop.visible = true
 	pause_root.visible = false
 	settings_root.visible = true
+	camera_choice.grab_focus()
 
 
 func _close_settings() -> void:
 	if settings_opened_from_main_menu:
 		close_all()
+		lobby_settings_closed.emit()
 	else:
 		open_pause()
 
@@ -106,16 +112,17 @@ func _close_settings() -> void:
 
 func _build_pause_screen() -> Control:
 	var root := CenterContainer.new()
-	var box := _make_panel(root, "Paused")
+	var box := _make_panel(root, "Paused", 340)
 
 	var note := Label.new()
-	note.text = "The game keeps running while this menu is open."
-	note.modulate = Color(1, 1, 1, 0.6)
-	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.text = "Your session is still running."
+	note.theme_type_variation = &"MutedLabel"
 	box.add_child(note)
 
-	_add_button(box, "Resume", resume)
+	resume_button = _add_button(box, "Resume", resume)
+	resume_button.theme_type_variation = &"AccentButton"
 	_add_button(box, "Settings", _on_settings_pressed)
+	box.add_child(HSeparator.new())
 	_add_button(box, "Leave game", _on_leave_pressed)
 	_add_button(box, "Quit to desktop", _on_quit_pressed)
 	return root
@@ -139,57 +146,68 @@ func _on_quit_pressed() -> void:
 
 func _build_settings_screen() -> Control:
 	var root := CenterContainer.new()
-	var box := _make_panel(root, "Settings")
+	var box := _make_panel(root, "Settings", 760)
 
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 24)
-	grid.add_theme_constant_override("v_separation", 10)
-	box.add_child(grid)
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 36)
+	box.add_child(columns)
+	var gameplay := _add_settings_group(columns, "Gameplay")
+	var display := _add_settings_group(columns, "Display")
 
 	camera_choice = OptionButton.new()
 	camera_choice.add_item("Third person")
 	camera_choice.add_item("First person")
 	camera_choice.item_selected.connect(_on_camera_selected)
-	_add_row(grid, "Camera (F5)", camera_choice)
+	_add_row(gameplay, "Camera (F5)", camera_choice)
 
 	var sens_row := _make_slider(0.1, 3.0, 0.05)
 	sensitivity_slider = sens_row.get_child(0)
+	sensitivity_slider.accessibility_name = "Mouse sensitivity"
 	sensitivity_value = sens_row.get_child(1)
 	sensitivity_slider.value_changed.connect(_on_sensitivity_changed)
-	_add_row(grid, "Mouse sensitivity", sens_row)
+	_add_row(gameplay, "Mouse sensitivity", sens_row)
 
 	invert_y_box = CheckButton.new()
 	invert_y_box.toggled.connect(_on_invert_y_toggled)
-	_add_row(grid, "Invert mouse Y", invert_y_box)
+	_add_row(gameplay, "Invert mouse Y", invert_y_box)
 
 	var fov_row := _make_slider(60.0, 110.0, 1.0)
 	fov_slider = fov_row.get_child(0)
+	fov_slider.accessibility_name = "Field of view"
 	fov_value = fov_row.get_child(1)
 	fov_slider.value_changed.connect(_on_fov_changed)
-	_add_row(grid, "Field of view", fov_row)
+	_add_row(gameplay, "Field of view", fov_row)
 
 	fullscreen_box = CheckButton.new()
 	fullscreen_box.toggled.connect(_on_fullscreen_toggled)
-	_add_row(grid, "Fullscreen", fullscreen_box)
+	_add_row(display, "Fullscreen", fullscreen_box)
 
 	vsync_box = CheckButton.new()
 	vsync_box.toggled.connect(_on_vsync_toggled)
-	_add_row(grid, "VSync", vsync_box)
+	_add_row(display, "VSync", vsync_box)
 
 	max_fps_choice = OptionButton.new()
 	for fps in MAX_FPS_CHOICES:
 		max_fps_choice.add_item("Unlimited" if fps == 0 else str(fps))
 	max_fps_choice.item_selected.connect(_on_max_fps_selected)
-	_add_row(grid, "Max FPS", max_fps_choice)
+	_add_row(display, "Max FPS", max_fps_choice)
 
 	show_fps_box = CheckButton.new()
 	show_fps_box.toggled.connect(_on_show_fps_toggled)
-	_add_row(grid, "Show FPS counter", show_fps_box)
+	_add_row(display, "Show FPS counter", show_fps_box)
 
 	box.add_child(HSeparator.new())
-	_add_button(box, "Reset to defaults", _on_reset_pressed)
-	_add_button(box, "Back", _close_settings)
+	var footer := HBoxContainer.new()
+	box.add_child(footer)
+	var save_note := Label.new()
+	save_note.text = "Changes save automatically."
+	save_note.theme_type_variation = &"MutedLabel"
+	save_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.add_child(save_note)
+	_add_button(footer, "Reset to defaults", _on_reset_pressed)
+	var back := _add_button(footer, "Back", _close_settings)
+	back.custom_minimum_size.x = 100
+	back.theme_type_variation = &"AccentButton"
 	return root
 
 
@@ -267,47 +285,64 @@ func _show_current_values() -> void:
 
 # Fills `root` (a full-screen CenterContainer) with a panel and returns the
 # vertical box inside it, already holding a title.
-func _make_panel(root: CenterContainer, title_text: String) -> VBoxContainer:
+func _make_panel(root: CenterContainer, title_text: String, min_width: int) -> VBoxContainer:
+	root.theme = InterfaceTheme
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(root)
 
 	var panel := PanelContainer.new()
-	var style := StyleBoxFlat.new() # solid background so nothing shows through
-	style.bg_color = Color(0.12, 0.13, 0.15)
-	style.set_corner_radius_all(8)
-	panel.add_theme_stylebox_override("panel", style)
 	root.add_child(panel)
 
-	var margin := MarginContainer.new()
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 24)
-	panel.add_child(margin)
-
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(380, 0)
-	box.add_theme_constant_override("separation", 10)
-	margin.add_child(box)
+	box.custom_minimum_size.x = min_width
+	box.add_theme_constant_override("separation", 14)
+	panel.add_child(box)
 
 	var title := Label.new()
 	title.text = title_text
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 28)
+	title.add_theme_font_size_override("font_size", 36)
 	box.add_child(title)
 	return box
 
 
-func _add_button(parent: Control, text: String, on_pressed: Callable) -> void:
+func _add_button(parent: Control, text: String, on_pressed: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
+	button.custom_minimum_size.y = 44
 	button.pressed.connect(on_pressed)
 	parent.add_child(button)
+	return button
+
+
+func _add_settings_group(parent: HBoxContainer, title_text: String) -> GridContainer:
+	var group := VBoxContainer.new()
+	group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	group.add_theme_constant_override("separation", 12)
+	parent.add_child(group)
+
+	var title := Label.new()
+	title.text = title_text
+	title.theme_type_variation = &"AccentLabel"
+	group.add_child(title)
+	group.add_child(HSeparator.new())
+
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 10)
+	group.add_child(grid)
+	return grid
 
 
 func _add_row(grid: GridContainer, label_text: String, control: Control) -> void:
 	var label := Label.new()
 	label.text = label_text
+	label.custom_minimum_size.y = 36
 	grid.add_child(label)
+	if control is BaseButton:
+		control.accessibility_name = label_text
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	grid.add_child(control)
 
 
@@ -318,7 +353,7 @@ func _make_slider(min_value: float, max_value: float, step: float) -> HBoxContai
 	slider.min_value = min_value
 	slider.max_value = max_value
 	slider.step = step
-	slider.custom_minimum_size = Vector2(180, 0)
+	slider.custom_minimum_size = Vector2(96, 0)
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(slider)

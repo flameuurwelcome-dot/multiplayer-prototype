@@ -23,6 +23,8 @@ const PlayerScript := preload("res://player.gd")
 const SettingsScript := preload("res://settings.gd")
 const PauseMenuScript := preload("res://pause_menu.gd")
 const OnlineScript := preload("res://online.gd")
+const InterfaceTheme := preload("res://interface_theme.tres")
+const LobbyMapShader := preload("res://lobby_map.gdshader")
 
 # A simple checkerboard floor so you can actually see yourself moving.
 const CHECKER_SHADER := """
@@ -52,6 +54,8 @@ var online # room codes + NAT traversal (see online.gd)
 
 # UI
 var menu: Control
+var lobby_content: Control
+var settings_button: Button
 var host_button: Button
 var join_button: Button
 var ip_input: LineEdit
@@ -59,13 +63,18 @@ var code_input: LineEdit
 var join_code_button: Button
 var status_label: Label
 var hud: Control
-var hud_label: Label
-var hud_header := ""
+var hud_title: Label
+var hud_details: Label
+var hud_count: Label
 var fps_label: Label
 var pause_menu # the Esc menu (see pause_menu.gd)
 
 
 func _ready() -> void:
+	get_window().content_scale_size = Vector2i(1280, 720)
+	get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+
 	settings = SettingsScript.new()
 	settings.load_from_disk()
 	settings.apply_display()
@@ -84,6 +93,7 @@ func _ready() -> void:
 	pause_menu = PauseMenuScript.new()
 	pause_menu.settings = settings
 	pause_menu.leave_requested.connect(_on_leave_requested)
+	pause_menu.lobby_settings_closed.connect(_show_lobby_actions)
 	add_child(pause_menu)
 
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -133,18 +143,18 @@ func _host() -> void:
 		return
 	multiplayer.multiplayer_peer = peer
 	_spawn_player(1) # the host is always ID 1
-	_enter_game("HOSTING  -  getting a room code...")
+	_enter_game("Hosting", "Getting a room code…")
 
 	var code: String = await online.open_room(peer, PORT, public_address)
 	if multiplayer.multiplayer_peer != peer:
 		return # left the game while that was happening
 	if code.is_empty():
-		hud_header = "HOSTING  -  room codes aren't working right now (%s)\nSame Wi-Fi friends can still join by IP: %s" % [online.last_error, _local_ip()]
+		hud_details.text = "Room codes unavailable (%s).\nJoin on the same Wi-Fi by IP: %s" % [online.last_error, _local_ip()]
 	else:
-		hud_header = "ROOM CODE:  %s\nGive your friend this code. (Same Wi-Fi? They can also join by IP: %s)" % [code, _local_ip()]
+		hud_title.text = "Room code   %s" % code
+		hud_details.text = "Share the code, or join on the same Wi-Fi by IP: %s" % _local_ip()
 	if public_address.is_empty():
-		hud_header += "\nWarning: couldn't find your public address, so only same-network joining may work."
-	_update_hud()
+		hud_details.text += "\nPublic address unavailable. Try joining on the same Wi-Fi."
 
 
 func _join_with_code() -> void:
@@ -186,8 +196,10 @@ func _leave_game(message: String) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	hud.visible = false
 	menu.visible = true
+	lobby_content.show()
 	_set_buttons_disabled(false)
 	_set_status(message)
+	host_button.grab_focus()
 
 
 # ---------------------------------------------------------------------------
@@ -211,7 +223,7 @@ func _on_peer_disconnected(id: int) -> void:
 # Joining player only: we made it in.
 func _on_connected_to_server() -> void:
 	_spawn_player(multiplayer.get_unique_id())
-	_enter_game("CONNECTED to host")
+	_enter_game("Connected to host")
 
 
 # Joining player only: couldn't reach the host.
@@ -333,79 +345,152 @@ func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 
-	# --- Main menu ---
-	menu = CenterContainer.new()
+	menu = Control.new()
+	menu.theme = InterfaceTheme
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(menu)
 
-	var panel := PanelContainer.new()
-	menu.add_child(panel)
+	var background := ColorRect.new()
+	background.color = Color("#101613")
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu.add_child(background)
 
-	var margin := MarginContainer.new()
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 24)
-	panel.add_child(margin)
+	lobby_content = CenterContainer.new()
+	lobby_content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu.add_child(lobby_content)
 
-	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(360, 0)
-	box.add_theme_constant_override("separation", 8)
-	margin.add_child(box)
+	var layout := HBoxContainer.new()
+	layout.add_theme_constant_override("separation", 68)
+	lobby_content.add_child(layout)
+	_build_lobby_identity(layout)
+	_build_lobby_actions(layout)
+	_build_hud(layer)
+
+	fps_label = Label.new()
+	fps_label.theme = InterfaceTheme
+	fps_label.anchor_left = 1.0
+	fps_label.anchor_right = 1.0
+	fps_label.offset_left = -150.0
+	fps_label.offset_right = -24.0
+	fps_label.offset_top = 24.0
+	fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	fps_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	fps_label.add_theme_constant_override("outline_size", 6)
+	fps_label.visible = false
+	layer.add_child(fps_label)
+
+
+func _build_lobby_identity(layout: HBoxContainer) -> void:
+	var identity := VBoxContainer.new()
+	identity.custom_minimum_size.x = 548
+	identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	identity.add_theme_constant_override("separation", 14)
+	layout.add_child(identity)
+
+	var version := Label.new()
+	version.text = "VERSION %s" % _game_version()
+	version.theme_type_variation = &"AccentLabel"
+	version.add_theme_font_size_override("font_size", 14)
+	identity.add_child(version)
 
 	var title := Label.new()
-	title.text = "Multiplayer Prototype"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 28)
-	box.add_child(title)
+	title.text = "Multiplayer\nPrototype"
+	var title_font := FontVariation.new()
+	title_font.base_font = ThemeDB.fallback_font
+	title_font.variation_embolden = 0.8
+	title.add_theme_font_override("font", title_font)
+	title.add_theme_font_size_override("font_size", 72)
+	title.add_theme_constant_override("line_spacing", -13)
+	identity.add_child(title)
 
-	var version_label := Label.new()
-	version_label.text = "Version %s" % _game_version()
-	version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	version_label.modulate = Color(1, 1, 1, 0.5)
-	box.add_child(version_label)
+	var subtitle := Label.new()
+	subtitle.text = "A two-player sandbox."
+	subtitle.theme_type_variation = &"MutedLabel"
+	subtitle.add_theme_font_size_override("font_size", 21)
+	identity.add_child(subtitle)
+
+	var map := ColorRect.new()
+	map.custom_minimum_size.y = 228
+	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var map_material := ShaderMaterial.new()
+	map_material.shader = LobbyMapShader
+	map.material = map_material
+	identity.add_child(map)
+
+
+func _build_lobby_actions(layout: HBoxContainer) -> void:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size.x = 444
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	layout.add_child(panel)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 13)
+	panel.add_child(box)
+
+	var heading := Label.new()
+	heading.text = "Play together"
+	heading.add_theme_font_size_override("font_size", 30)
+	box.add_child(heading)
 
 	host_button = Button.new()
 	host_button.text = "Host game"
+	host_button.theme_type_variation = &"AccentButton"
+	host_button.custom_minimum_size.y = 50
 	host_button.pressed.connect(_host)
 	box.add_child(host_button)
 
 	box.add_child(HSeparator.new())
 
 	var code_label := Label.new()
-	code_label.text = "Room code:"
+	code_label.text = "Room code"
 	box.add_child(code_label)
 
+	var code_row := HBoxContainer.new()
+	box.add_child(code_row)
 	code_input = LineEdit.new()
+	code_input.accessibility_name = code_label.text
 	code_input.placeholder_text = "e.g. K7QM2X"
 	code_input.max_length = OnlineScript.ROOM_CODE_LENGTH
+	code_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	code_input.text_submitted.connect(func(_text: String) -> void: _join_with_code())
-	box.add_child(code_input)
+	code_row.add_child(code_input)
 
 	join_code_button = Button.new()
 	join_code_button.text = "Join with code"
+	join_code_button.custom_minimum_size = Vector2(144, 42)
 	join_code_button.pressed.connect(_join_with_code)
-	box.add_child(join_code_button)
-
-	box.add_child(HSeparator.new())
+	code_row.add_child(join_code_button)
 
 	var ip_label := Label.new()
-	ip_label.text = "Or join by IP (same Wi-Fi / port-forwarded):"
-	ip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ip_label.text = "IP address"
 	box.add_child(ip_label)
 
+	var ip_row := HBoxContainer.new()
+	box.add_child(ip_row)
 	ip_input = LineEdit.new()
+	ip_input.accessibility_name = ip_label.text
 	ip_input.text = "127.0.0.1"
 	ip_input.placeholder_text = "e.g. 192.168.1.20"
+	ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ip_input.text_submitted.connect(func(_text: String) -> void: _join())
-	box.add_child(ip_input)
+	ip_row.add_child(ip_input)
 
 	join_button = Button.new()
 	join_button.text = "Join by IP"
+	join_button.custom_minimum_size = Vector2(144, 42)
 	join_button.pressed.connect(_join)
-	box.add_child(join_button)
+	ip_row.add_child(join_button)
+
+	var ip_hint := Label.new()
+	ip_hint.text = "For same Wi-Fi or port-forwarded games."
+	ip_hint.theme_type_variation = &"MutedLabel"
+	box.add_child(ip_hint)
 
 	status_label = Label.new()
+	status_label.theme_type_variation = &"AccentLabel"
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_label.hide()
 	box.add_child(status_label)
 
 	box.add_child(HSeparator.new())
@@ -413,7 +498,7 @@ func _build_ui() -> void:
 	var bottom_row := HBoxContainer.new()
 	box.add_child(bottom_row)
 
-	var settings_button := Button.new()
+	settings_button = Button.new()
 	settings_button.text = "Settings"
 	settings_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	settings_button.pressed.connect(_on_main_menu_settings_pressed)
@@ -422,46 +507,76 @@ func _build_ui() -> void:
 	var quit_button := Button.new()
 	quit_button.text = "Quit"
 	quit_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	quit_button.pressed.connect(_on_main_menu_quit_pressed)
+	quit_button.pressed.connect(func() -> void: get_tree().quit())
 	bottom_row.add_child(quit_button)
 
-	# --- In-game overlay (top-left) ---
-	hud = VBoxContainer.new()
-	hud.position = Vector2(16, 16)
-	hud.visible = false
+
+func _build_hud(layer: CanvasLayer) -> void:
+	hud = Control.new()
+	hud.theme = InterfaceTheme
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hud.hide()
 	layer.add_child(hud)
 
-	hud_label = Label.new()
-	hud_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	hud_label.add_theme_constant_override("outline_size", 6)
-	hud.add_child(hud_label)
+	var card := PanelContainer.new()
+	card.theme_type_variation = &"OverlayPanel"
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.position = Vector2(24, 24)
+	card.custom_minimum_size.x = 410
+	hud.add_child(card)
 
-	# --- FPS counter (top-right, turned on in Settings) ---
-	fps_label = Label.new()
-	fps_label.anchor_left = 1.0
-	fps_label.anchor_right = 1.0
-	fps_label.offset_left = -140.0
-	fps_label.offset_right = -16.0
-	fps_label.offset_top = 16.0
-	fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	fps_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	fps_label.add_theme_constant_override("outline_size", 6)
-	fps_label.visible = false
-	layer.add_child(fps_label)
+	var status := VBoxContainer.new()
+	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(status)
+
+	hud_title = Label.new()
+	hud_title.theme_type_variation = &"AccentLabel"
+	hud_title.add_theme_font_size_override("font_size", 22)
+	status.add_child(hud_title)
+
+	hud_details = Label.new()
+	hud_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.add_child(hud_details)
+
+	hud_count = Label.new()
+	hud_count.theme_type_variation = &"MutedLabel"
+	status.add_child(hud_count)
+
+	var help_position := CenterContainer.new()
+	help_position.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	help_position.offset_top = -70
+	help_position.offset_bottom = -16
+	help_position.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(help_position)
+
+	var help_card := PanelContainer.new()
+	help_card.theme_type_variation = &"OverlayPanel"
+	help_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	help_position.add_child(help_card)
+
+	var help := Label.new()
+	help.text = "WASD  Move     •     Space  Jump     •     Click  Look     •     F5  Camera     •     Esc  Menu"
+	help_card.add_child(help)
 
 
 func _on_main_menu_settings_pressed() -> void:
+	lobby_content.hide()
 	pause_menu.open_settings(true)
 
 
-func _on_main_menu_quit_pressed() -> void:
-	get_tree().quit()
+func _show_lobby_actions() -> void:
+	lobby_content.show()
+	settings_button.grab_focus()
 
 
-func _enter_game(header: String) -> void:
-	hud_header = header
-	menu.visible = false
-	hud.visible = true
+func _enter_game(title: String, details := "") -> void:
+	hud_title.text = title
+	hud_details.text = details
+	hud_details.visible = not details.is_empty()
+	menu.hide()
+	hud.show()
+	pause_menu.close_all()
 	pause_menu.in_game = true
 	get_viewport().gui_release_focus()
 	_set_status("")
@@ -469,20 +584,20 @@ func _enter_game(header: String) -> void:
 
 
 func _update_hud() -> void:
-	if hud_label == null:
-		return
-	hud_label.text = "%s\nPlayers in game: %d\n\nWASD move  |  Space jump  |  F5 camera  |  Click to look around  |  Esc menu" % [
-		hud_header, players_root.get_child_count()]
+	hud_count.text = "%d / %d players" % [players_root.get_child_count(), MAX_CLIENTS + 1]
 
 
 func _set_status(text: String) -> void:
 	status_label.text = text
+	status_label.visible = not text.is_empty()
 
 
 func _set_buttons_disabled(disabled: bool) -> void:
 	host_button.disabled = disabled
 	join_button.disabled = disabled
 	join_code_button.disabled = disabled
+	code_input.editable = not disabled
+	ip_input.editable = not disabled
 
 
 # The game's version number (version.txt; updates replace this file too).

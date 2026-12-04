@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+
+project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+godot_bin=${GODOT_BIN:-"$HOME/Desktop/Godot_v4.7.2-stable_linux.x86_64"}
+
+if ! command -v "$godot_bin" >/dev/null 2>&1; then
+    printf 'Godot was not found at %s. Set GODOT_BIN to your Godot executable.\n' "$godot_bin" >&2
+    exit 1
+fi
+
+if [ "$#" -eq 0 ]; then
+    set -- --editor
+fi
+exec "$godot_bin" --path "$project_dir" "$@"

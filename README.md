@@ -6,6 +6,8 @@ Two players, one empty world, moving around together. Made with Godot 4.7 (stand
 1. Open Godot, click **Import**, pick this folder's `project.godot`.
 2. Press **F5** (or the play button).
 
+On Linux, run `./tools/open-godot.sh` from the repository to open it in the editor. It looks for Godot 4.7.2 on your Desktop. Set `GODOT_BIN` to use an executable at a different path. To play straight from the terminal, run `./tools/open-godot.sh main.tscn`.
+
 ## Test multiplayer on one PC
 1. In Godot: **Debug > Customize Run Instances**, tick **Enable Multiple Instances**, set it to 2.
 2. Press F5. Two windows open.
@@ -40,6 +42,7 @@ a new full download.
 
 ## Files
 - `main.gd` builds the world and menu, and handles hosting/joining.
+- `interface_theme.tres` styles the lobby, HUD, pause menu, and settings. Each screen is built in GDScript.
 - `player.gd` is the player: movement, camera, and sending position to the other player.
 - `pause_menu.gd` is the Esc menu and the Settings screen.
 - `settings.gd` holds the settings and saves/loads them.
