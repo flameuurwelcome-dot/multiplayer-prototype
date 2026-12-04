@@ -5,6 +5,7 @@ extends CanvasLayer
 ## until you tap Q again. You can still walk while it's open.
 
 signal spawn_requested(kind: String)
+signal import_requested(restore_mouse: int)
 signal clear_requested
 
 const ITEMS := [
@@ -18,6 +19,7 @@ const ITEMS := [
 	["Launcher", "pickup_launcher"],
 	["Remover", "pickup_remover"],
 	["Cube Resizer", "pickup_resizer"],
+	["Welder", "pickup_welder"],
 ]
 
 const InterfaceTheme := preload("res://interface_theme.tres")
@@ -62,6 +64,14 @@ func _ready() -> void:
 
 	_add_section(box, "Things", ITEMS.filter(func(item: Array) -> bool: return not item[1].begins_with("pickup_")))
 	_add_section(box, "Tools", ITEMS.filter(func(item: Array) -> bool: return item[1].begins_with("pickup_")))
+
+	var import_button := _small_button("Import OBJ…")
+	import_button.pressed.connect(func() -> void:
+		var restore := Input.MOUSE_MODE_CAPTURED if _mouse_was_captured else Input.MOUSE_MODE_VISIBLE
+		close(false)
+		import_requested.emit(restore)
+	)
+	box.add_child(import_button)
 
 	var clear_button := _small_button("Clear all")
 	clear_button.modulate.a = 0.75
@@ -143,9 +153,9 @@ func open() -> void:
 		get_viewport().warp_mouse(_panel_root.get_global_rect().get_center())
 
 
-func close() -> void:
+func close(restore_mouse := true) -> void:
 	_last_cursor = get_viewport().get_mouse_position()
 	visible = false
 	settings.spawn_menu_open = false
-	if _mouse_was_captured and in_game and not settings.menu_open:
+	if restore_mouse and _mouse_was_captured and in_game and not settings.menu_open:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
