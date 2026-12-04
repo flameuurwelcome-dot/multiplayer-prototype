@@ -168,6 +168,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 14 (centered, simpler menus; hotbar at the bottom).
-  Version 13 lowered and steadied the first-person hands.
+- Published update: version 15 (graphics menu with presets, slim left spawn menu,
+  pop-ups top right, credits screen). Version 14 centered and simplified the menus.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
