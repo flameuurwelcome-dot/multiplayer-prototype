@@ -221,6 +221,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Update 44 aligns sprint foot locks to touchdown and reduces excess ankle twist.
-  Updates 42 and 43 added stride calibration and foot IK for imported rigs.
+- Update 45 adds acceleration and braking poses, finishes the last step at a stop,
+  and blends moving landings into the ongoing gait. It also softens the sprint and jump poses.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

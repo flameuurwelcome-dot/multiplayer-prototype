@@ -264,7 +264,7 @@ func _physics_process(delta: float) -> void:
 			_move_from_keyboard(delta)
 		current_anim = _choose_animation(delta)
 		var actual := body_pivot.global_basis.inverse() * get_real_velocity()
-		motion_velocity = Vector2(actual.x, -actual.z) if current_anim == PlayerMotion.State.GROUND else Vector2.ZERO
+		motion_velocity = Vector2(actual.x, -actual.z) if current_anim <= PlayerMotion.State.LAND else Vector2.ZERO
 		_update_grab()
 		if _fire_held and _blaster == "repeater":
 			if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -532,7 +532,7 @@ func _choose_animation(delta: float) -> int:
 		return PlayerMotion.State.FLY
 	var on_floor := is_on_floor()
 	if on_floor and not was_on_floor:
-		land_timer = 0.20 if fall_speed > 3.2 else 0.09
+		land_timer = 0.20 if fall_speed > 3.2 else 0.13
 		if fall_speed > 2.0:
 			Sfx.play(self, "step", global_position, clampf(fall_speed / 13.0, 0.3, 0.6))
 	was_on_floor = on_floor
@@ -1293,6 +1293,7 @@ func _build_body() -> void:
 		stride.body = self
 		skeleton.add_child(stride)
 		look_modifier = PlayerLook.new()
+		look_modifier.motion = motion
 		skeleton.add_child(look_modifier)
 		reach = PlayerReach.new()
 		skeleton.add_child(reach)

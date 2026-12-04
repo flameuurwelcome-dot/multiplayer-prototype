@@ -8,6 +8,8 @@ const POINTS := [Vector2.DOWN, Vector2.RIGHT, Vector2.UP, Vector2.LEFT]
 const WALK_FORWARD_SPEED := 2.70
 const WALK_BACK_SPEED := 1.65
 const WALK_SIDE_SPEED := 1.80
+const SETTLE_SPEED := 0.72
+const SETTLE_TIME := 0.26
 
 var phase := 0.0
 var moving := 0.0
@@ -18,6 +20,9 @@ var direction := Vector2.DOWN
 var grounded := false
 var forward_walk := 0.0
 var steps := 0
+var lean := Vector2.ZERO
+var landing_drop := 0.0
+var settling := false
 
 var _tree: AnimationTree
 var _graph: AnimationNodeBlendTree
@@ -28,6 +33,14 @@ var _crouch := 0.0
 var _jog := 0.0
 var _sprint := 0.0
 var _remote_phase := -1.0
+var _settle_time := 0.0
+var _settle_step := 0.0
+var _settle_weight := 0.0
+var _landing_in_stride := false
+var _previous_state := -1
+var _air_time := 0.0
+var _landing_age := 1.0
+var _landing_depth := 0.0
 
 
 func setup(player: AnimationPlayer) -> void:
@@ -54,7 +67,11 @@ func setup(player: AnimationPlayer) -> void:
 
 	var transition := AnimationNodeTransition.new()
 	transition.input_count = STATES.size()
-	transition.xfade_time = 0.13
+	transition.xfade_time = 0.15
+	var blend_curve := Curve.new()
+	blend_curve.add_point(Vector2.ZERO)
+	blend_curve.add_point(Vector2.ONE)
+	transition.xfade_curve = blend_curve
 	for i in STATES.size():
 		transition.set("input_%d/name" % i, STATES[i])
 		transition.set_input_reset(i, i != State.GROUND)
@@ -115,6 +132,15 @@ func reset() -> void:
 	_jog = 0.0
 	_sprint = 0.0
 	_remote_phase = -1.0
+	_settle_time = 0.0
+	settling = false
+	lean = Vector2.ZERO
+	_air_time = 0.0
+	_landing_age = 1.0
+	_landing_depth = 0.0
+	landing_drop = 0.0
+	_landing_in_stride = false
+	_previous_state = -1
 	_state = -1
 	steps = 0
 
@@ -128,14 +154,14 @@ static func walk_speed(travel: Vector2) -> float:
 func update(state: int, travel: Vector2, low: bool, delta: float) -> void:
 	if not _tree:
 		return
-	var previous := phase
+	var previous_velocity := _velocity
 	_velocity = _velocity.lerp(travel, 1.0 - exp(-18.0 * delta))
 	var speed := _velocity.length()
+	var settling_advance := _update_grounding(state, previous_velocity, delta)
+	var previous := phase
 	_crouch = move_toward(_crouch, float(low), delta * 6.5)
 	if speed > 0.1:
 		direction = _velocity / (absf(_velocity.x) + absf(_velocity.y))
-	grounded = state == State.GROUND
-	moving = move_toward(moving, smoothstep(0.12, 0.95, speed), delta * 9.0) if grounded else 0.0
 	# A full walking input stays in the walk cycle. Blend up with actual momentum.
 	var walk_pace := walk_speed(direction)
 	var jog := smoothstep(walk_pace + 0.12, lerpf(3.65, 4.25, maxf(direction.y, 0.0)), speed)
@@ -150,8 +176,9 @@ func update(state: int, travel: Vector2, low: bool, delta: float) -> void:
 	# Use the extra travel per cycle to lengthen each step at the walking cadence.
 	var standing_cadence := lerpf(1.6, 2.6, _jog) - 0.3 * forward_walk
 	var cadence := minf(speed / gait.x, lerpf(standing_cadence, 2.1, _crouch))
-	if grounded and moving > 0.02:
-		phase = fposmod(phase + delta * cadence, 1.0)
+	if grounded and (settling or moving > 0.02):
+		var stride_advance := settling_advance if settling else delta * cadence
+		phase = fposmod(phase + stride_advance, 1.0)
 	var advance := fposmod(phase - previous, 1.0)
 	if _remote_phase >= 0.0:
 		phase = fposmod(phase + wrapf(_remote_phase - phase, -0.5, 0.5) * (1.0 - exp(-9.0 * delta)), 1.0)
@@ -170,7 +197,7 @@ func update(state: int, travel: Vector2, low: bool, delta: float) -> void:
 		var reach := 0.5 - since / stance if since < stance else smoothstep(stance, 1.0, since) - 0.5
 		stride_offset[foot] = clampf(reach * extra_stride * stance, -warp_limit, warp_limit) * moving
 		var hit := fposmod(float(foot) * 0.5 - previous, 1.0)
-		if grounded and moving > 0.6 and hit > 0.0 and hit <= advance:
+		if state == State.GROUND and moving > 0.6 and hit > 0.0 and hit <= advance:
 			steps |= 1 << foot
 
 	_tree.set("parameters/walk/blend_position", direction)
@@ -183,10 +210,58 @@ func update(state: int, travel: Vector2, low: bool, delta: float) -> void:
 	_tree.set("parameters/standing/blend_amount", moving)
 	_tree.set("parameters/crouched/blend_amount", moving)
 	_tree.set("parameters/ground/blend_amount", _crouch)
-	if state != _state:
-		_state = state
-		_tree.set("parameters/state/transition_request", STATES[state])
+	var pose := State.GROUND if state == State.LAND and _landing_in_stride else state
+	if pose != _state:
+		_state = pose
+		_tree.set("parameters/state/transition_request", STATES[pose])
 	_tree.advance(delta)
+
+
+func _update_grounding(state: int, previous_velocity: Vector2, delta: float) -> float:
+	grounded = state == State.GROUND or state == State.LAND
+	var speed := _velocity.length()
+	var previous_speed := previous_velocity.length()
+	var acceleration := (_velocity - previous_velocity) / maxf(delta, 0.001)
+	var lean_target := (acceleration / 38.0).limit_length() * 0.095 if grounded else Vector2.ZERO
+	lean = lean.lerp(lean_target, 1.0 - exp(-13.0 * delta))
+
+	if state == State.TAKEOFF or state == State.AIR:
+		_air_time += delta
+	elif not grounded:
+		_air_time = 0.0
+	if grounded and _air_time > 0.0:
+		_landing_in_stride = speed > 1.1
+		_landing_age = 0.0
+		_landing_depth = minf(0.055, 0.025 + _air_time * 0.042) if _landing_in_stride else 0.0
+		_air_time = 0.0
+	if state == State.LAND and _previous_state != State.LAND:
+		_landing_in_stride = speed > 1.1
+	_previous_state = state
+	_landing_age += delta
+	var impact := smoothstep(0.0, 0.045, _landing_age) * (1.0 - smoothstep(0.045, 0.22, _landing_age))
+	landing_drop = _landing_depth * impact if grounded else 0.0
+
+	var advance := 0.0
+	if not grounded or speed >= SETTLE_SPEED:
+		_settle_time = 0.0
+	elif previous_speed >= SETTLE_SPEED and moving > 0.12:
+		# Finish the swinging leg before the gait fades to the idle stance.
+		var since_plant := fposmod(phase, 0.5)
+		_settle_step = (0.545 - since_plant) if since_plant > 0.11 else maxf(0.0, 0.045 - since_plant)
+		_settle_weight = moving
+		_settle_time = SETTLE_TIME
+
+	settling = _settle_time > 0.0
+	if settling:
+		var before := 1.0 - _settle_time / SETTLE_TIME
+		_settle_time = maxf(0.0, _settle_time - delta)
+		var after := 1.0 - _settle_time / SETTLE_TIME
+		advance = _settle_step * (smoothstep(0.0, 1.0, after) - smoothstep(0.0, 1.0, before))
+		moving = _settle_weight * (1.0 - smoothstep(0.08, 1.0, after))
+	else:
+		var weight := smoothstep(0.14, 1.40, speed)
+		moving = lerpf(moving, weight, 1.0 - exp(-15.0 * delta))
+	return advance
 
 
 func _profile(gait: String) -> Vector3:

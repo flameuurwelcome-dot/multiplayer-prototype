@@ -718,6 +718,29 @@ def write_animation(target, motions, path):
     )
 
 
+def soften_pose(target, rotations, idle, groups):
+    for prefixes, strength in groups:
+        for i, name in enumerate(target.names):
+            if name.startswith(prefixes):
+                rest = idle[i]
+                delta = Rotation.from_matrix(rest.T @ rotations[:, i]).as_rotvec()
+                rotations[:, i] = rest @ Rotation.from_rotvec(delta * strength).as_matrix()
+
+
+def soften_sprint_lean(target, rotations, positions, idle_rot, idle_pos):
+    spine = target.i("DEF-spine.001")
+    neck = target.i("DEF-neck")
+    world, points = forward(target, rotations, positions)
+    _, idle = forward(target, idle_rot, idle_pos)
+    torso = points[:, neck] - points[:, spine]
+    rest = idle[neck] - idle[spine]
+    pitch = np.arctan2(torso[:, 2], torso[:, 1])
+    rest_pitch = np.arctan2(rest[2], rest[1])
+    turn = Rotation.from_euler("x", (rest_pitch - pitch) * 0.32).as_matrix()
+    parent = world[:, target.parent[spine]]
+    rotations[:, spine] = np.swapaxes(parent, -1, -2) @ turn @ world[:, spine]
+
+
 def bake(root, out, rest):
     asset = json.loads(rest.read_text())
     target = Skeleton(
@@ -752,6 +775,16 @@ def bake(root, out, rest):
     motions["takeoff"] = ual_at(ual, "Jump_take_off", target, 0, 0.48, 0.19)
     motions["air"] = ual_at(ual, "Jump_in_the_air", target, 0, 0.87, 0.48)
     motions["land"] = ual_at(ual, "Jump_landing", target, 0, 0.72, 0.25)
+    idle_rot, idle_pos = motions["idle"][0][0], motions["idle"][1][0]
+    arms = ("DEF-shoulder.", "DEF-upper_arm.", "DEF-forearm.", "DEF-hand.")
+    legs = ("DEF-thigh.", "DEF-shin.", "DEF-foot.", "DEF-toe.")
+    spine = ("DEF-spine.",)
+    hips = target.i("DEF-hips")
+    for state in ("takeoff", "air", "land"):
+        rotations, positions = motions[state][:2]
+        soften_pose(target, rotations, idle_rot, ((arms, 0.56), (legs, 0.70), (spine, 0.75)))
+        positions[:, hips] = idle_pos[hips] + (positions[:, hips] - idle_pos[hips]) * 0.72
+    ground_height(target, *motions["land"][:2])
     # Use an airborne stance for the hover and keep it moving with a restrained idle sway.
     hover_rot, hover_pos, *_ = ual_at(ual, "Jump_in_the_air", target, 0.34, 0.34, 2.4)
     sway = 2 * np.pi * np.linspace(0, 1, len(hover_pos))
@@ -776,6 +809,8 @@ def bake(root, out, rest):
     motions["seated"] = (*close_loop(seated[0], seated[1]), *seated[2:])
     motions["fly"] = (hover_rot, hover_pos, 2.4, 0.0, [0.0, 0.0])
     motions["sprint"] = sprint_at(ual, target)
+    soften_pose(target, motions["sprint"][0], idle_rot, ((arms, 0.67), (spine, 0.78)))
+    soften_sprint_lean(target, *motions["sprint"][:2], idle_rot, idle_pos)
     motions["strike"] = ual_at(
         ual, "Punch_cross_right_2", target, 0, 1, 0.46, True, 0.25
     )

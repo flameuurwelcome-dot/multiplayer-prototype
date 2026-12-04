@@ -92,6 +92,47 @@ func _check_sprint_feet(player: CharacterBody3D) -> void:
 	assert(mini(contacts.x, contacts.y) >= 4, "Both sprint feet should take weight.")
 
 
+func _check_walk_transitions(player: CharacterBody3D) -> void:
+	_key(KEY_W, false)
+	var stepped := false
+	var braced := false
+	var previous: float = player.motion.phase
+	for frame in 40:
+		await physics_frame
+		await process_frame
+		var advance := fposmod(player.motion.phase - previous, 1.0)
+		assert(advance < 0.12, "Stopping jumped to an unrelated gait pose.")
+		stepped = stepped or (player.motion.settling and advance > 0.001)
+		braced = braced or player.motion.lean.y < -0.012
+		previous = player.motion.phase
+	assert(stepped and braced and player.motion.moving < 0.025)
+	assert(fposmod(player.motion.phase, 0.5) < 0.12, "The stop ended before the foot plant.")
+
+	_key(KEY_W, true)
+	await _sample(player, 7)
+	assert(player.motion.moving > 0.2 and player.motion.moving < 0.93)
+	assert(player.motion.lean.y > 0.01)
+	await _sample(player, 44)
+
+
+func _check_moving_landing(player: CharacterBody3D) -> void:
+	_key(KEY_W, true)
+	await _sample(player, 24)
+	_key(KEY_SPACE, true)
+	await _sample(player, 3)
+	_key(KEY_SPACE, false)
+	var absorbed := false
+	for frame in 72:
+		await physics_frame
+		await player.stride.modification_processed
+		if player.current_anim == Motion.State.LAND:
+			assert(player.motion_velocity.y > 1.1 and player.motion._state == Motion.State.GROUND,
+				"A moving landing interrupted the stride.")
+			absorbed = absorbed or player.motion.landing_drop > 0.015
+	assert(absorbed and player.motion.moving > 0.9)
+	_key(KEY_W, false)
+
+
 func _check_model_profiles(player: CharacterBody3D) -> void:
 	var rig := AvatarModel.parse(FileAccess.get_file_as_bytes("res://assets/mannequin.glb"))
 	assert(not rig.has("error"))
@@ -142,6 +183,7 @@ func run() -> void:
 	assert(absf(player.motion_velocity.y - Motion.WALK_FORWARD_SPEED) < 0.04)
 	assert(player.motion.moving > 0.9 and player.motion._jog < 0.01)
 	await _check_forward_plant(player)
+	await _check_walk_transitions(player)
 	_key(KEY_SHIFT, true)
 	var blended := false
 	var previous_phase: float = player.motion.phase
@@ -196,6 +238,7 @@ func run() -> void:
 	var landing := await _sample(player, 75)
 	assert(air.has(Motion.State.TAKEOFF) and air.has(Motion.State.AIR))
 	assert(landing.has(Motion.State.LAND) and landing.has(Motion.State.GROUND))
+	await _check_moving_landing(player)
 
 	for i in 3:
 		_platform(game, Vector3(20.0, 40.2, -1.2 - i * 1.15),
@@ -212,5 +255,5 @@ func run() -> void:
 	await create_timer(0.45).timeout
 	game.queue_free()
 	await process_frame
-	print("Directional motions, imported stride calibration, deep crouch, airborne transitions and stair contacts passed.")
+	print("Locomotion, starts and stops, moving landings, imported stride calibration, crouch and stairs passed.")
 	quit()
