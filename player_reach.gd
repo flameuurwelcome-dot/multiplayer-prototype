@@ -47,12 +47,10 @@ func update_pose(aim: Basis, holding: bool, delta: float) -> void:
 
 
 # Reuse the mannequin's skinned arm triangles so first-person hands match the world model.
-func build_view_arms(sources: Array[MeshInstance3D], camera: Camera3D, body: Node3D) -> Skeleton3D:
+func build_view_arms(sources: Array[MeshInstance3D], camera: Camera3D) -> Skeleton3D:
 	var skeleton := get_skeleton()
 	var view_skeleton := Skeleton3D.new()
 	camera.add_child(view_skeleton)
-	view_skeleton.transform = body.global_transform.affine_inverse() * skeleton.global_transform
-	view_skeleton.position += Vector3(0.0, -1.61, -0.08)
 	for bone in skeleton.get_bone_count():
 		view_skeleton.add_bone(skeleton.get_bone_name(bone))
 	for bone in skeleton.get_bone_count():
@@ -61,11 +59,17 @@ func build_view_arms(sources: Array[MeshInstance3D], camera: Camera3D, body: Nod
 	view_skeleton.reset_bone_poses()
 	view_skeleton.hide()
 
-	var elbow_right := skeleton.find_bone("DEF-forearm.R")
-	var elbow_left := skeleton.find_bone("DEF-forearm.L")
+	var elbows := [skeleton.find_bone("DEF-forearm.R"), skeleton.find_bone("DEF-forearm.L")]
+	var elbow_positions := PackedVector3Array()
+	var forearm_directions := PackedVector3Array()
+	for i in setting_count:
+		var elbow := skeleton.get_bone_global_rest(elbows[i]).origin
+		elbow_positions.append(elbow)
+		forearm_directions.append((skeleton.get_bone_global_rest(get_end_bone(i)).origin - elbow).normalized())
 	for source in sources:
 		if not source.mesh or not source.skin:
 			continue
+		var source_to_skeleton := skeleton.global_transform.affine_inverse() * source.global_transform
 		var arm_binds := PackedByteArray()
 		arm_binds.resize(source.skin.get_bind_count())
 		for bind_index in arm_binds.size():
@@ -73,8 +77,9 @@ func build_view_arms(sources: Array[MeshInstance3D], camera: Camera3D, body: Nod
 			if bone < 0:
 				bone = skeleton.find_bone(source.skin.get_bind_name(bind_index))
 			while bone >= 0:
-				if bone == elbow_right or bone == elbow_left:
-					arm_binds[bind_index] = 1
+				var side := elbows.find(bone)
+				if side != -1:
+					arm_binds[bind_index] = side + 1
 					break
 				bone = skeleton.get_bone_parent(bone)
 
@@ -91,12 +96,20 @@ func build_view_arms(sources: Array[MeshInstance3D], camera: Camera3D, body: Nod
 			var influences := bones.size() / vertices.size()
 			var arm_vertices := PackedByteArray()
 			arm_vertices.resize(vertices.size())
+			var colors := PackedColorArray()
+			colors.resize(vertices.size())
 			for vertex in vertices.size():
-				var weight := 0.0
+				var weight := Vector2.ZERO
 				for i in influences:
 					var offset := vertex * influences + i
-					weight += weights[offset] * arm_binds[bones[offset]]
-				arm_vertices[vertex] = int(weight > 0.5)
+					var side := arm_binds[bones[offset]]
+					if side > 0:
+						weight[side - 1] += weights[offset]
+				arm_vertices[vertex] = int(weight.x + weight.y > 0.5)
+				var side := 0 if weight.x > weight.y else 1
+				var arm_position := source_to_skeleton * vertices[vertex] - elbow_positions[side]
+				var fade := smoothstep(0.015, 0.12, arm_position.dot(forearm_directions[side]))
+				colors[vertex] = Color(1.0, 1.0, 1.0, fade)
 			var triangles := PackedInt32Array()
 			for i in range(0, indices.size(), 3):
 				if arm_vertices[indices[i]] + arm_vertices[indices[i + 1]] + arm_vertices[indices[i + 2]] == 3:
@@ -106,16 +119,22 @@ func build_view_arms(sources: Array[MeshInstance3D], camera: Camera3D, body: Nod
 			if triangles.is_empty():
 				continue
 			arrays[Mesh.ARRAY_INDEX] = triangles
+			arrays[Mesh.ARRAY_COLOR] = colors
 			var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if influences == 8 else 0
 			arms.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
 			var material := source.get_surface_override_material(surface)
-			materials.append(material if material else source.mesh.surface_get_material(surface))
+			if not material:
+				material = source.mesh.surface_get_material(surface)
+			var view_material := material.duplicate() as StandardMaterial3D
+			view_material.vertex_color_use_as_albedo = true
+			view_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+			materials.append(view_material)
 
 		if arms.get_surface_count() > 0:
 			var view := MeshInstance3D.new()
 			view.mesh = arms
 			view.skin = source.skin
-			view.transform = skeleton.global_transform.affine_inverse() * source.global_transform
+			view.transform = source_to_skeleton
 			view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			view_skeleton.add_child(view)
 			view.skeleton = view.get_path_to(view_skeleton)
