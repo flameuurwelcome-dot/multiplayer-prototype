@@ -26,3 +26,13 @@ Color maps were sourced at 1K. Normal maps were downsampled to 512 pixels.
 
 Sedan mesh and embedded textures
 Provided from the Casual Driving Simulator project (Models/sedan/sedan.glb).
+
+Wide Awake Market materials from Poly Haven, CC0 1.0
+Square Floor by Rob Tuytel — https://polyhaven.com/a/square_floor
+Long White Tiles by Jenelle van Heerden and Sergej Majboroda — https://polyhaven.com/a/long_white_tiles
+
+Douglas fir meshes generated for this project with Blender Sapling Tree Gen
+https://extensions.blender.org/add-ons/sapling-tree-gen/
+Pine bark and needle texture from Poly Haven, CC0 1.0
+Pine Bark by Dimitrios Savva — https://polyhaven.com/a/pine_bark
+Pine Tree 01 twig color and opacity maps, cropped and combined — https://polyhaven.com/a/pine_tree_01

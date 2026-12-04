@@ -13,6 +13,8 @@ extends Node3D
 ##   - Industrial yard: warehouses, workshop and site office northwest of spawn.
 ##   - Mountains rise from about 250 m out and fill the edge of the map.
 
+const Atmosphere := preload("res://atmosphere.gd")
+const Forest := preload("res://forest.gd")
 const IndustrialYard := preload("res://industrial_yard.gd")
 const INDUSTRIAL_LOTS := [IndustrialYard.YARD, IndustrialYard.ACCESS]
 
@@ -20,7 +22,6 @@ const SEED := 20261203
 
 const TERRAIN_HALF_SIZE := 480.0 # terrain reaches 480 m from the center in every direction
 const TERRAIN_CHUNK_CELLS := 40
-const TREE_CHUNK_SIZE := 96.0
 const CELL := 3.0 # meters between terrain points
 const PLAY_HALF_SIZE := 330.0 # invisible walls stop walking players here (deep in the foothills)
 
@@ -202,36 +203,9 @@ func is_in_test_area(x: float, z: float) -> bool:
 # ---------------------------------------------------------------------------
 
 func _build_sky_and_sun() -> void:
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color(0.32, 0.52, 0.82)
-	sky_material.sky_horizon_color = Color(0.70, 0.78, 0.86)
-	sky_material.ground_horizon_color = Color(0.70, 0.78, 0.86)
-	sky_material.ground_bottom_color = Color(0.25, 0.32, 0.25)
-	var sky := Sky.new()
-	sky.sky_material = sky_material
-
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	# Distant haze so the mountains fade into the sky.
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.70, 0.78, 0.86)
-	env.fog_density = 0.0008
-	env.fog_sky_affect = 0.0
-	env.fog_aerial_perspective = 0.4
-	var world_env := WorldEnvironment.new()
-	world_env.environment = env
-	world_env.add_to_group("world_environment") # graphics.gd changes its effects
-	add_child(world_env)
-
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50.0, -30.0, 0.0)
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 140.0
-	sun.add_to_group("sun") # graphics.gd sets its shadows
-	add_child(sun)
+	var air := Atmosphere.new()
+	air.name = "Atmosphere"
+	add_child(air)
 
 	# A barely-there face high above the spawn. You only notice it if you look up.
 	var face_material := StandardMaterial3D.new()
@@ -479,7 +453,6 @@ func _build_trees() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = SEED + 2
 	var spots: Array[Transform3D] = []
-	var chunks := {}
 	var attempts := 0
 	while spots.size() < TREE_COUNT and attempts < TREE_COUNT * 20:
 		attempts += 1
@@ -498,67 +471,21 @@ func _build_trees() -> void:
 			continue
 		spots.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * tree_scale), Vector3(x, y - 0.2, z)))
 
-	var trunk_mesh := CylinderMesh.new()
-	trunk_mesh.top_radius = 0.22
-	trunk_mesh.bottom_radius = 0.32
-	trunk_mesh.height = 3.0
-	trunk_mesh.radial_segments = 8
-	trunk_mesh.rings = 0
-	var trunk_material := StandardMaterial3D.new()
-	trunk_material.albedo_color = Color(0.40, 0.27, 0.17)
-	trunk_mesh.material = trunk_material
-
-	# Pine-style foliage: three stacked cones.
-	var leaf_material := StandardMaterial3D.new()
-	leaf_material.albedo_color = Color(0.16, 0.38, 0.17)
-	leaf_material.roughness = 0.9
-	var foliage := SurfaceTool.new()
-	foliage.begin(Mesh.PRIMITIVE_TRIANGLES)
-	foliage.set_material(leaf_material)
-	for dimensions in [Vector3(2.3, 3.0, 3.4), Vector3(1.8, 2.6, 4.8), Vector3(1.2, 2.2, 6.1)]:
-		var cone := CylinderMesh.new()
-		cone.top_radius = 0.0
-		cone.bottom_radius = dimensions.x
-		cone.height = dimensions.y
-		cone.radial_segments = 10
-		cone.rings = 0
-		foliage.append_from(cone, 0, Transform3D(Basis(), Vector3.UP * dimensions.z))
-	var leaf_mesh := foliage.commit()
 	spots = spots.filter(func(spot: Transform3D) -> bool:
-		var point := Vector2(spot.origin.x, spot.origin.z)
-		return not IndustrialYard.YARD.grow(4.0).has_point(point) and not IndustrialYard.ACCESS.grow(3.0).has_point(point))
-	for spot in spots:
-		var cell := Vector2i(floori(spot.origin.x / TREE_CHUNK_SIZE), floori(spot.origin.z / TREE_CHUNK_SIZE))
-		if not chunks.has(cell):
-			var batch: Array[Transform3D] = []
-			chunks[cell] = batch
-		chunks[cell].append(spot)
-	for cell in chunks:
-		_add_multimesh("TreeTrunks_%d_%d" % [cell.x, cell.y], trunk_mesh, chunks[cell], Vector3.UP * 1.5)
-		_add_multimesh("TreeLeaves_%d_%d" % [cell.x, cell.y], leaf_mesh, chunks[cell], Vector3.ZERO)
-
-	# Each trunk gets a solid cylinder so players and props bump into it.
-	var collisions := StaticBody3D.new()
-	collisions.name = "Trees"
-	add_child(collisions)
-	var trunk_shape := CylinderShape3D.new()
-	trunk_shape.radius = 0.32
-	trunk_shape.height = 6.0
-	for spot in spots:
-		var collision := CollisionShape3D.new()
-		collision.shape = trunk_shape
-		collision.position = spot.origin + Vector3(0.0, 3.0 * spot.basis.get_scale().x, 0.0)
-		collisions.add_child(collision)
+		return _is_plantable(Vector2(spot.origin.x, spot.origin.z)))
+	var grass: Array[Transform3D] = []
+	for tree in spots:
+		for tuft in 5:
+			var point := tree.origin + Vector3(rng.randf_range(-4.0, 4.0), 0.0, rng.randf_range(-4.0, 4.0))
+			if not _is_plantable(Vector2(point.x, point.z)):
+				continue
+			point.y = height_at(point.x, point.z) - 0.035
+			var rotation := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * rng.randf_range(0.85, 1.7))
+			grass.append(Transform3D(rotation, point))
+	Forest.populate(self, spots, grass)
 
 
-func _add_multimesh(node_name: String, mesh: Mesh, spots: Array[Transform3D], offset: Vector3) -> void:
-	var multimesh := MultiMesh.new()
-	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.mesh = mesh
-	multimesh.instance_count = spots.size()
-	for i in spots.size():
-		multimesh.set_instance_transform(i, spots[i] * Transform3D(Basis(), offset))
-	var instance := MultiMeshInstance3D.new()
-	instance.name = node_name
-	instance.multimesh = multimesh
-	add_child(instance)
+func _is_plantable(point: Vector2) -> bool:
+	return point.length() >= SPAWN_CLEAR_RADIUS + 3.0 and not is_in_test_area(point.x, point.y) \
+			and not IndustrialYard.YARD.grow(4.0).has_point(point) \
+			and not IndustrialYard.ACCESS.grow(3.0).has_point(point)

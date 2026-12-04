@@ -91,7 +91,7 @@ static func apply(s, viewport: Viewport) -> void:
 		sun.shadow_enabled = s.shadows > 0
 		sun.directional_shadow_max_distance = s.shadow_distance
 	for lamp: Light3D in viewport.get_tree().get_nodes_in_group("industrial_lights"):
-		lamp.shadow_enabled = s.shadows > 1
+		lamp.shadow_enabled = s.shadows > 1 and lamp.get_meta("shadow_fixture", true)
 
 	for world_env in viewport.get_tree().get_nodes_in_group("world_environment"):
 		var env: Environment = world_env.environment
