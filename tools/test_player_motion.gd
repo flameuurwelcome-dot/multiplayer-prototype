@@ -107,6 +107,7 @@ func run() -> void:
 	root.add_child(game)
 	game._start_offline_test_game()
 	var player: CharacterBody3D = game.players_root.get_node("1")
+	player.set_avatar({})
 	_platform(game, Vector3(0.0, 40.0, 0.0), Vector3(120.0, 0.4, 120.0))
 	player.position = Vector3(0.0, 40.6, 0.0)
 	player.reset_physics_interpolation()
