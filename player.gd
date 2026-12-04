@@ -104,6 +104,7 @@ func _ready() -> void:
 	if is_multiplayer_authority():
 		_build_camera()
 		_build_grab_line()
+		props.prop_frozen.connect(_on_prop_frozen)
 		grab_outline = GrabOutline.new()
 		add_child(grab_outline)
 		inventory = Inventory.new()
@@ -131,8 +132,7 @@ func _process(delta: float) -> void:
 
 	if reach:
 		var aim := Basis.from_euler(Vector3(look.y, look.x, 0.0))
-		var eye := global_position + Vector3.UP * (CROUCH_EYE_HEIGHT if crouched else EYE_HEIGHT)
-		reach.update_pose(eye, aim, grabbing if is_multiplayer_authority() else remote_holding, first_person, delta)
+		reach.update_pose(aim, grabbing if is_multiplayer_authority() else remote_holding, first_person, delta)
 	if is_multiplayer_authority():
 		_update_grab_visuals()
 
@@ -448,10 +448,8 @@ func _use_tool(pressed: bool) -> void:
 func _use_tool_secondary() -> void:
 	match inventory.current_tool():
 		"grabber":
-			if grabbing: # freeze it right where it is
-				var prop_name := grab_prop
-				_release_grab()
-				props.request_freeze(prop_name)
+			if grabbing:
+				_release_grab(true)
 		"launcher":
 			var hit := _aim_at_prop(LAUNCH_RANGE)
 			if not hit.is_empty():
@@ -503,19 +501,25 @@ func _try_grab() -> void:
 	grab_local_point = grab_body.to_local(hit.position) # the exact spot you clicked on
 	grab_distance = clampf(camera.global_position.distance_to(hit.position), GRAB_MIN_DISTANCE, GRAB_MAX_DISTANCE)
 	grabbing = true
+	props.begin_grab(grab_prop, grab_part, grab_local_point, _grab_target())
 	grab_rotation_goal = Quaternion(0, 0, 0, 0)
 	_set_beam_colors(GRAB_BEAM_EDGE, GRAB_BEAM_CORE)
 	grab_outline.show_prop(grab_body.get_parent())
 
 
-func _release_grab() -> void:
+func _release_grab(freeze_prop := false) -> void:
 	if grabbing:
 		grabbing = false
 		grab_rotating = false
 		grab_line.hide()
 		grab_outline.clear()
 		grab_body = null
-		props.end_grab()
+		props.end_grab(freeze_prop)
+
+
+func _on_prop_frozen(prop_name: String, holder: int) -> void:
+	if grabbing and grab_prop == prop_name and holder != multiplayer.get_unique_id():
+		_release_grab()
 
 
 # While holding: keep telling the host where we want the object to be.
@@ -525,13 +529,16 @@ func _update_grab() -> void:
 	if settings.menu_open or settings.spawn_menu_open or not is_instance_valid(grab_body) or not props.has_prop(grab_prop):
 		_release_grab()
 		return
-	var target := camera.global_position - camera.global_transform.basis.z * grab_distance
 	if _wants_grab_rotation():
 		_begin_grab_rotation()
 		grab_rotation_goal = _grab_rotation_target(Input.is_key_pressed(KEY_CTRL))
 	else:
 		grab_rotating = false
-	props.update_grab(grab_prop, grab_part, grab_local_point, target, grab_rotation_goal)
+	props.update_grab(_grab_target(), grab_rotation_goal)
+
+
+func _grab_target() -> Vector3:
+	return camera.global_position - camera.global_basis.z * grab_distance
 
 
 func _wants_grab_rotation() -> bool:
