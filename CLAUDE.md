@@ -50,7 +50,8 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `player_stride.gd` | Holds the walking toes in place during contact and adjusts knee and pelvis poses for reach |
 | `inventory.gd` | Hotbar inventory (tools you own, keys 1–9 / scroll) and its HUD at the bottom center; local player only |
 | `combat.gd`, `blasters.gd`, `sparring_bot.gd` | Host-owned health, recovery and blaster fire, CC0 blaster pickups, and bots that collapse into physics ragdolls |
-| `avatar_import_menu.gd`, `avatar_converter.gd`, `avatar_model.gd`, `avatar_rig.gd` | Player model picker and preview, local Blender/SourceIO conversion, and animation retargeting for shared GLBs |
+| `avatar_import_menu.gd`, `avatar_converter.gd`, `avatar_model.gd`, `avatar_rig.gd` | Player model picker and preview, Blender/SourceIO conversion, and animation retargeting for shared GLBs |
+| `avatar_workshop.gd`, `avatar_tools.gd` | Steam Workshop lookup, collections, required addons, and portable Blender/SteamCMD tools |
 | `items.gd` | Tool list (names, slots, colors) and the tool pickup props you press E on |
 | `car.gd` | Sedan, host-side four-wheel suspension and tire forces, guest wheel animation and self-righting |
 | `props.gd` | Spawned physics props (ragdoll, crate, ball, car, bomb, tool pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, pickups, bomb blasts |
@@ -220,8 +221,7 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Published update: version 34 makes optional Blender discovery quiet on Windows.
-  Version 33 sends changed prop poses in small packets, skips impact work
-  for settled props, and uses the supplied sedan's paint and materials. Version 32 adds
-  Source player model conversion, the avatar preview, and multiplayer sharing.
+- Published update 35 imports player models from Steam Workshop links, including
+  collections and required texture addons. Version 33 improved prop replication
+  and added the supplied sedan materials.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

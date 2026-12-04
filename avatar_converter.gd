@@ -9,7 +9,15 @@ const TOOLS := "user://model-tools"
 const SCRIPT := "res://assets/importer/convert_source.py"
 const AVATAR := preload("res://avatar_model.gd")
 
-var _process_id := -1
+const Toolchain := preload("res://avatar_tools.gd")
+
+var _tools: Toolchain
+
+
+func _ready() -> void:
+	_tools = Toolchain.new()
+	_tools.status_changed.connect(status_changed.emit)
+	add_child(_tools)
 
 
 static func find_blender() -> String:
@@ -41,80 +49,71 @@ static func find_blender() -> String:
 	return ""
 
 
-func convert(source: String, blender: String) -> Dictionary:
+func inspect_workshop(workshop: Dictionary, blender: String) -> Dictionary:
+	return await _run_job({
+		"mode": "inspect", "primary": workshop.primary,
+		"dependencies": Array(workshop.get("dependencies", [])),
+		"cache": ProjectSettings.globalize_path(TOOLS.path_join("workshop/prepared"))
+	}, blender, "Reading player models…")
+
+
+func convert(source: String, blender: String, roots := PackedStringArray(), mounts := PackedStringArray(),
+		skin := 0, bodygroups := {}) -> Dictionary:
+	return await _run_job({
+		"mode": "convert", "source": source, "roots": Array(roots), "mounts": Array(mounts),
+		"skin": skin, "bodygroups": bodygroups
+	}, blender, "Converting the model and materials…")
+
+
+func _run_job(job: Dictionary, blender: String, message: String) -> Dictionary:
 	if blender.is_empty() or not FileAccess.file_exists(blender):
-		return {"error": "Choose the Blender executable to convert a Source model."}
-	if DirAccess.make_dir_recursive_absolute(TOOLS) != OK:
-		return {"error": "The game could not create its conversion folder."}
-	var suffix := "%s-%s" % [OS.get_process_id(), Time.get_ticks_usec()]
+		blender = await _tools.ensure_blender()
+	if blender.is_empty():
+		return {"error": "Could not install portable Blender. Retry or set a Blender location."}
 	var archive := TOOLS.path_join(SOURCE_IO_COMMIT + ".zip")
-	var issue := await _ensure_sourceio(archive, suffix)
-	if not issue.is_empty():
-		return {"error": issue}
-	var job := TOOLS.path_join(suffix)
-	var script := job + ".py"
-	var target := job + ".glb"
-	var report := job + ".txt"
-	var runner := FileAccess.open(script, FileAccess.WRITE)
-	if not runner or not runner.store_string(FileAccess.get_file_as_string(SCRIPT)):
-		return {"error": "The game could not write the Blender conversion script."}
-	runner.close()
-	status_changed.emit("Converting the Source model in Blender…")
-	var args := PackedStringArray(["--background", "--factory-startup", "--disable-autoexec", "--python-exit-code", "2",
-			"--python", ProjectSettings.globalize_path(script), "--", source, ProjectSettings.globalize_path(archive),
-			ProjectSettings.globalize_path(target), ProjectSettings.globalize_path(report)])
-	_process_id = OS.create_process(blender, args, false)
-	if _process_id < 0:
-		DirAccess.remove_absolute(script)
-		return {"error": "Blender could not be started. Check the selected executable."}
-	var deadline := Time.get_ticks_msec() + 180000
-	while OS.is_process_running(_process_id) and Time.get_ticks_msec() < deadline:
-		await get_tree().create_timer(0.13).timeout
-	if OS.is_process_running(_process_id):
-		OS.kill(_process_id)
-	_process_id = -1
-	var message := FileAccess.get_file_as_string(report) if FileAccess.file_exists(report) else ""
-	var data := PackedByteArray()
-	if message == "OK" and FileAccess.file_exists(target):
-		var file := FileAccess.open(target, FileAccess.READ)
-		if file and file.get_length() <= AVATAR.MAX_BYTES:
-			data = file.get_buffer(file.get_length())
-		message = AVATAR.FILE_ERROR if data.is_empty() else ""
-	for path in [script, target, report]:
+	if not await _tools.download(SOURCE_IO_URL, archive, 8 * 1024 * 1024,
+			"Downloading SourceIO for Blender", SOURCE_IO_SHA256):
+		return {"error": "Could not verify the SourceIO download. Try the import again."}
+	var directory := TOOLS.path_join("job-%s-%s" % [OS.get_process_id(), Time.get_ticks_usec()])
+	if DirAccess.make_dir_recursive_absolute(directory) != OK:
+		return {"error": "Could not create the model conversion folder."}
+	var script := directory.path_join("convert.py")
+	var input := directory.path_join("job.json")
+	var output := directory.path_join("model.glb")
+	var report := directory.path_join("result.json")
+	var result := {"error": "Blender stopped before finishing the model."}
+	if _write(script, FileAccess.get_file_as_string(SCRIPT)) and _write(input, JSON.stringify(job)):
+		status_changed.emit(message)
+		await _tools.run(blender, ["--background", "--factory-startup", "--disable-autoexec",
+			"--python-exit-code", "2", "--python", ProjectSettings.globalize_path(script), "--",
+			ProjectSettings.globalize_path(input), ProjectSettings.globalize_path(archive),
+			ProjectSettings.globalize_path(output), ProjectSettings.globalize_path(report)], 240.0)
+		if FileAccess.file_exists(report):
+			var parsed = JSON.parse_string(FileAccess.get_file_as_string(report))
+			if parsed is Dictionary:
+				result = parsed
+				if result.has("error"):
+					result.error = str(result.error).left(285)
+				elif job.mode == "convert":
+					var file := FileAccess.open(output, FileAccess.READ)
+					if not file or file.get_length() == 0 or file.get_length() > AVATAR.MAX_BYTES:
+						result = {"error": AVATAR.FILE_ERROR}
+					else:
+						result.data = file.get_buffer(file.get_length())
+						file.close()
+	else:
+		result.error = "Could not write the Source conversion job."
+	for path in [script, input, output, report]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)
-	if data.is_empty():
-		return {"error": message.left(250) if not message.is_empty() else "Blender stopped before converting the model."}
-	return {"data": data}
+	DirAccess.remove_absolute(directory)
+	return result
 
 
-func _ensure_sourceio(archive: String, suffix: String) -> String:
-	if FileAccess.file_exists(archive) and FileAccess.get_sha256(archive) == SOURCE_IO_SHA256:
-		return ""
-	status_changed.emit("Downloading SourceIO for Blender…")
-	var request := HTTPRequest.new()
-	request.timeout = 60.0
-	request.body_size_limit = 8 * 1024 * 1024
-	var partial := TOOLS.path_join(suffix + ".download")
-	request.download_file = partial
-	add_child(request)
-	if request.request(SOURCE_IO_URL) != OK:
-		request.queue_free()
-		return "Could not start the SourceIO download."
-	var result: Array = await request.request_completed
-	request.queue_free()
-	if result[0] != HTTPRequest.RESULT_SUCCESS or result[1] != 200 \
-			or not FileAccess.file_exists(partial) or FileAccess.get_sha256(partial) != SOURCE_IO_SHA256:
-		if FileAccess.file_exists(partial):
-			DirAccess.remove_absolute(partial)
-		return "Could not verify the SourceIO download. Try the import again."
-	if DirAccess.rename_absolute(partial, archive) != OK:
-		DirAccess.remove_absolute(partial)
-		if not FileAccess.file_exists(archive) or FileAccess.get_sha256(archive) != SOURCE_IO_SHA256:
-			return "Could not save the SourceIO download."
-	return ""
-
-
-func _exit_tree() -> void:
-	if _process_id > 0 and OS.is_process_running(_process_id):
-		OS.kill(_process_id)
+static func _write(path: String, content: String) -> bool:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if not file:
+		return false
+	var success := file.store_string(content)
+	file.close()
+	return success
