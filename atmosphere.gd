@@ -27,6 +27,7 @@ func _ready() -> void:
 		environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		environment.ambient_light_color = Color("#bac7d1")
 		environment.ambient_light_energy = 0.39
+		environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 		environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 		environment.ssao_enabled = true
 		environment.ssao_radius = 0.8

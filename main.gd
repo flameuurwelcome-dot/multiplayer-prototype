@@ -34,6 +34,7 @@ const StudioMenu := preload("res://studio_menu.gd")
 const SessionRules := preload("res://session_rules.gd")
 const HostSetup := preload("res://host_setup.gd")
 const SandboxConsole := preload("res://sandbox_console.gd")
+const PhotoMode := preload("res://photo_mode.gd")
 const Combat := preload("res://combat.gd")
 const ToolItems := preload("res://items.gd")
 const AtmosphereScript := preload("res://atmosphere.gd")
@@ -67,6 +68,8 @@ var map_select: OptionButton
 var host_setup: HostSetup
 var sandbox_console: SandboxConsole
 var studio_menu: StudioMenu
+var photo_mode: PhotoMode
+var hud_layer: CanvasLayer
 var lobby_tween: Tween
 var settings_button: Button
 var host_button: Button
@@ -106,6 +109,7 @@ func _ready() -> void:
 	pause_menu.settings = settings
 	pause_menu.leave_requested.connect(_on_leave_requested)
 	pause_menu.respawn_requested.connect(_on_respawn_requested)
+	pause_menu.photo_requested.connect(_on_photo_requested)
 	pause_menu.avatar_requested.connect(_open_avatar_menu)
 	pause_menu.lobby_settings_closed.connect(func() -> void:
 		_show_lobby_actions()
@@ -122,6 +126,9 @@ func _ready() -> void:
 	combat.props = props
 	props.combat = combat
 	add_child(combat)
+	photo_mode = PhotoMode.new()
+	photo_mode.closed.connect(pause_menu.open_pause)
+	add_child(photo_mode)
 
 	spawn_menu = SpawnMenuScript.new()
 	spawn_menu.settings = settings
@@ -291,6 +298,9 @@ func _join(address: String) -> void:
 
 
 func _leave_game(message: String) -> void:
+	photo_mode.close_to_game()
+	if world is StudioWorld:
+		world.console.close()
 	combat.reset()
 	avatar_menu.session_ended()
 	sandbox_console.in_game = false
@@ -385,6 +395,8 @@ func _on_peer_connected(id: int) -> void:
 	if multiplayer.is_server():
 		props.send_everything_to(id) # show the newcomer what's already been spawned
 		combat.send_state_to(id)
+		if world is StudioWorld:
+			world.lighting.send_to(id)
 	if pause_menu.in_game:
 		_notify("A player joined")
 
@@ -432,6 +444,15 @@ func _on_respawn_requested() -> void:
 	if player:
 		player.respawn()
 		pause_menu.resume()
+
+
+func _on_photo_requested() -> void:
+	var player := players_root.get_node_or_null(str(multiplayer.get_unique_id())) as CharacterBody3D
+	if not player or not pause_menu.in_game:
+		return
+	pause_menu.close_all()
+	var layers: Array[CanvasLayer] = [hud_layer, combat.hud, player.inventory, download_stack.get_parent()]
+	photo_mode.open(player, players_root, layers)
 
 
 func _open_avatar_menu(from_settings: bool) -> void:
@@ -514,6 +535,8 @@ func _spawn_player(id: int) -> void:
 	if not appearance.is_empty():
 		player.set_avatar(appearance)
 	combat.player_added(id)
+	if photo_mode.active:
+		player.set_photo_view(true)
 	_update_player_count()
 
 
@@ -590,6 +613,7 @@ func _sync_studio_avatar() -> void:
 
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
+	hud_layer = layer
 	add_child(layer)
 
 	menu = Control.new()

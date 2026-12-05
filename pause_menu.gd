@@ -7,6 +7,7 @@ extends CanvasLayer
 
 signal leave_requested
 signal respawn_requested
+signal photo_requested
 signal lobby_settings_closed
 signal avatar_requested(from_settings: bool)
 
@@ -163,6 +164,7 @@ func _build_pause_screen() -> Control:
 	resume_button = _add_button(box, "Resume", resume)
 	resume_button.theme_type_variation = &"AccentButton"
 	_add_button(box, "Respawn", respawn_requested.emit)
+	_add_button(box, "Photo Mode", photo_requested.emit)
 	_add_button(box, "Player Model", avatar_requested.emit.bind(false))
 	_add_button(box, "Settings", _on_settings_pressed)
 	_add_button(box, "Controls", _open_controls)
