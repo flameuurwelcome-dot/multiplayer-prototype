@@ -45,6 +45,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `assets/range/terrain.tscn`, `range_terrain.gd` | Editable Terrain3D Range terrain and native loading for older exports. Open the terrain scene in the editor to sculpt or paint it. |
 | `meadow.gd`, `meadow_particles.gdshader`, `meadow.gdshader` | GPU-planted, curved blade meshes with wind and distance LODs. The Terrain3D paint layers and slopes control placement. |
 | `market_world.gd`, `map_geometry.gd` | Wide Awake Market, with shared structure batching for the market and warehouses |
+| `garage.gd` | Enclosed five-deck Parking Garage with parking aisles, linked vehicle ramps, and a pedestrian stairwell |
 | `host_setup.gd`, `session_rules.gd`, `sandbox_console.gd` | Map and server setup, validated join rules, and the backtick console |
 | `atmosphere.gd`, `atmosphere.gdshader`, `clouds.gdshader` | Sun and moon clock, analytic atmospheric scattering, stars, and an animated, depth-tested cloud layer |
 | `forest.gd`, `tools/generate_trees.py` | Chunked Sapling firs with custom branch LODs, shadow meshes, and eight-view impostors baked by `tools/bake_tree_lods.gd` |

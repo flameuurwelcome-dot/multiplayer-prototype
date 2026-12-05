@@ -80,6 +80,8 @@ var cam_yaw: Node3D
 var cam_pitch: Node3D
 var camera: Camera3D
 var first_person := false
+var clip_follow_camera := false
+var _follow_distance := 1.0
 var was_on_floor := true
 var land_timer := 0.0
 var takeoff_timer := 0.0
@@ -207,7 +209,17 @@ func _process(delta: float) -> void:
 		var zoom: float = Guns.held(_gun).get("zoom", 1.0)
 		camera.fov = settings.fov / lerpf(1.0, zoom, smoothstep(0.0, 1.0, _aim))
 		if not first_person:
-			camera.position = THIRD_PERSON_OFFSET.lerp(SHOULDER_OFFSET, smoothstep(0.0, 1.0, _aim))
+			var offset := THIRD_PERSON_OFFSET.lerp(SHOULDER_OFFSET, smoothstep(0.0, 1.0, _aim))
+			if clip_follow_camera:
+				var origin := cam_pitch.global_position
+				var end := cam_pitch.to_global(offset)
+				# The garage ceiling can cut across the normal shoulder camera on ramps.
+				var ray := PhysicsRayQueryParameters3D.create(origin, end, collision_mask, [get_rid()])
+				var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+				var space := 1.0 if hit.is_empty() else clampf((origin.distance_to(hit.position) - 0.24) / offset.length(), 0.08, 1.0)
+				_follow_distance = minf(space, _follow_distance + 2.8 * delta)
+				offset *= _follow_distance
+			camera.position = offset
 		camera.far = settings.view_distance
 		var eye_height := CROUCH_EYE_HEIGHT if crouched else EYE_HEIGHT
 		if not seated_prop.is_empty():

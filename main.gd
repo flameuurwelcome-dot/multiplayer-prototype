@@ -29,6 +29,7 @@ const AvatarMenu := preload("res://avatar_import_menu.gd")
 const WorldScript := preload("res://world.gd")
 const MarketWorld := preload("res://market_world.gd")
 const StudioWorld := preload("res://studio.gd")
+const GarageWorld := preload("res://garage.gd")
 const StudioMenu := preload("res://studio_menu.gd")
 const SessionRules := preload("res://session_rules.gd")
 const HostSetup := preload("res://host_setup.gd")
@@ -270,7 +271,7 @@ func _host(rules := {}) -> void:
 	_spawn_player(1) # the host is always ID 1
 	_enter_game("Hosting", "Getting a room code…")
 	if session_rules.starter_props and not "--test-props" in OS.get_cmdline_user_args():
-		props.spawn_starting_props()
+		props.spawn_starting_props(GarageWorld.STARTER_OFFSET if world is GarageWorld else Vector3.ZERO)
 
 	var code: String = await online.open_room(peer, PORT, public_address)
 	if multiplayer.multiplayer_peer != peer:
@@ -577,6 +578,9 @@ func _spawn_player(id: int) -> void:
 	player.combat = combat
 	var spawn_x := -3.0 if id == 1 else 3.0
 	player.position = Vector3(spawn_x, SPAWN_HEIGHT, 0.0) if _world_map == "range" else Vector3(spawn_x, 0.45, 7.0)
+	if world is GarageWorld:
+		player.position = GarageWorld.SPAWN + Vector3.RIGHT * spawn_x
+		player.clip_follow_camera = true
 	players_root.add_child(player)
 	var appearance: Dictionary = props.avatar_for(id)
 	if not appearance.is_empty():
@@ -607,6 +611,8 @@ func _set_world(map_id: String) -> void:
 			world = StudioWorld.new()
 		"market":
 			world = MarketWorld.new()
+		"garage":
+			world = GarageWorld.new()
 		_:
 			world = WorldScript.new()
 	world.name = "World"

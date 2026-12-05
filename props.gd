@@ -272,9 +272,9 @@ func _give_tool(tool_id: String) -> void:
 
 
 # Host only, when a game starts.
-func spawn_starting_props() -> void:
-	request_spawn("car", Transform3D(Basis(Vector3.UP, PI * 0.75), Vector3(9.0, 0.05, 9.0)))
-	request_spawn("donut", Transform3D(Basis(), Vector3(-6.0, 0.05, 6.0)))
+func spawn_starting_props(offset := Vector3.ZERO) -> void:
+	request_spawn("car", Transform3D(Basis(Vector3.UP, PI * 0.75), Vector3(9.0, 0.05, 9.0) + offset))
+	request_spawn("donut", Transform3D(Basis(), Vector3(-6.0, 0.05, 6.0) + offset))
 
 
 # ---------------------------------------------------------------------------
