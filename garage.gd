@@ -17,6 +17,9 @@ const FLOOR_NORMAL := preload("res://assets/textures/garage/garage_floor_normal.
 const WALL_COLOR := preload("res://assets/textures/garage/concrete_wall_009_color.jpg")
 const WALL_NORMAL := preload("res://assets/textures/garage/concrete_wall_009_normal.png")
 const LEVEL_COLORS := ["#b38e50", "#4e8d83", "#567ca4", "#ab6c54", "#827594"]
+const SHADOW_SLOTS := [0, 2, 3, 4, 6]
+const SHADOW_REFRESH := 0.15
+const SHADOW_HANDOFF := 0.70
 
 var _slab := _surface(FLOOR_COLOR, 2.7, FLOOR_NORMAL)
 var _walls_concrete := _surface(WALL_COLOR, 2.5, WALL_NORMAL)
@@ -30,9 +33,24 @@ var _paint := _color_material(Color("#e2decd"))
 var _yellow := _color_material(Color("#d4a746"))
 var _tube := _color_material(Color("#f5f0df"), true)
 var _exit := _color_material(Color("#479274"), true)
+var _shadow_fixtures: Array[Light3D] = []
+var _active_shadows: Array[Light3D] = []
+var _shadow_limit := 0
+var _shadow_range := 0.0
+var _shadow_timer := 0.0
+var _shadow_origin := Vector3.INF
+var _old_atlas_size := 0
+var _old_atlas_layout := PackedInt32Array()
 
 
 func _ready() -> void:
+	var viewport := get_viewport()
+	_old_atlas_size = viewport.positional_shadow_atlas_size
+	# Give the small group of nearby casters equal-sized atlas tiles.
+	for quadrant in 4:
+		_old_atlas_layout.append(viewport.get_positional_shadow_atlas_quadrant_subdiv(quadrant))
+		viewport.set_positional_shadow_atlas_quadrant_subdiv(quadrant, Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_4)
+	add_to_group("garage_lighting")
 	var atmosphere := Atmosphere.new()
 	atmosphere.name = "Atmosphere"
 	atmosphere.indoor = true
@@ -40,7 +58,7 @@ func _ready() -> void:
 	var env := atmosphere.environment
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#dce1e9")
-	env.ambient_light_energy = 0.49
+	env.ambient_light_energy = 0.29
 	env.sdfgi_energy = 1.2
 	env.sdfgi_bounce_feedback = 0.40
 	env.sdfgi_min_cell_size = 0.24
@@ -59,8 +77,14 @@ func _ready() -> void:
 	_tube.emission_energy_multiplier = 2.45
 	_glass.roughness = 0.24
 	_glass.metallic = 0.16
+	_ambient_fill(_walls_concrete, 0.14)
+	_ambient_fill(_soffit, 0.10)
+	_ambient_fill(_slab, 0.07)
+	for material in [_curb, _steel, _galvanized, _paint, _yellow, _pipe]:
+		_ambient_fill(material, 0.085)
 	for deck in DECKS:
 		var accent := _color_material(Color(LEVEL_COLORS[deck]))
+		_ambient_fill(accent, 0.12)
 		_build_deck(deck, accent)
 		_build_parking(deck, -1.0, accent)
 		_build_parking(deck, 1.0, accent)
@@ -71,6 +95,82 @@ func _ready() -> void:
 	_begin("Roof", Vector3.ZERO)
 	_box(Vector3(0, DECKS * RISE - 0.13, 0), Vector3(2.0 * HALF_X, 0.6, 2.0 * HALF_Z), _walls_concrete)
 	_finish()
+
+
+func _exit_tree() -> void:
+	var viewport := get_viewport()
+	if viewport:
+		viewport.positional_shadow_atlas_size = _old_atlas_size
+		for quadrant in _old_atlas_layout.size():
+			viewport.set_positional_shadow_atlas_quadrant_subdiv(quadrant, _old_atlas_layout[quadrant])
+	super._exit_tree()
+
+
+func _ambient_fill(material: StandardMaterial3D, energy: float) -> void:
+	# Keep distant concrete readable through both the light fades and the SDFGI cascade transition.
+	material.emission_enabled = true
+	material.emission = material.albedo_color
+	if material.albedo_texture:
+		material.emission_texture = material.albedo_texture
+		material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	material.emission_energy_multiplier = energy
+
+
+func set_shadow_quality(level: int, distance: float, atlas_size: int) -> void:
+	get_viewport().positional_shadow_atlas_size = mini(atlas_size, 4096)
+	_shadow_limit = SHADOW_SLOTS[level]
+	_shadow_range = distance
+	_shadow_origin = Vector3.INF
+	_shadow_timer = 0.0
+	if _shadow_limit == 0:
+		for lamp in _active_shadows:
+			lamp.shadow_enabled = false
+		_active_shadows.clear()
+
+
+func _process(delta: float) -> void:
+	super._process(delta)
+	if _shadow_limit == 0:
+		return
+	_shadow_timer -= delta
+	if _shadow_timer > 0.0:
+		return
+	var camera := get_viewport().get_camera_3d()
+	if camera and _shadow_origin.distance_squared_to(camera.global_position) > 0.16:
+		_update_nearby_shadows(camera.global_position)
+	_shadow_timer = SHADOW_REFRESH
+
+
+func _update_nearby_shadows(origin: Vector3) -> void:
+	_shadow_origin = origin
+	var candidates := []
+	for lamp in _shadow_fixtures:
+		var distance := origin.distance_to(lamp.global_position)
+		if distance <= _shadow_range and distance < lamp.distance_fade_begin:
+			# Keep an existing caster until another fixture is meaningfully closer.
+			var rank := distance - SHADOW_HANDOFF if lamp.shadow_enabled else distance
+			candidates.append([rank, lamp])
+	candidates.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var selected: Array[Light3D] = []
+	var space := get_world_3d().direct_space_state
+	var ray := PhysicsRayQueryParameters3D.create(origin, origin)
+	for candidate: Array in candidates:
+		var lamp: Light3D = candidate[1]
+		ray.to = lamp.global_position
+		var obstruction := space.intersect_ray(ray)
+		var collider: Variant = obstruction.get("collider")
+		if collider is StaticBody3D and collider.get_parent() == self:
+			continue
+		selected.append(lamp)
+		if selected.size() == _shadow_limit:
+			break
+	for lamp in _active_shadows:
+		if lamp not in selected:
+			lamp.shadow_enabled = false
+	for lamp in selected:
+		if not lamp.shadow_enabled:
+			lamp.shadow_enabled = true
+	_active_shadows = selected
 
 
 func _build_deck(deck: int, accent: StandardMaterial3D) -> void:
@@ -91,7 +191,7 @@ func _build_deck(deck: int, accent: StandardMaterial3D) -> void:
 			var label := "P%d   /   UP" % (deck + 2) if going_up else "P%d   /   DOWN" % deck
 			_board(label, Vector3(lane * RAMP_X, 3.20, end * 27.0), Vector2(4.0, 0.52), end, _steel)
 		for x in [-7.7, 0.0, 7.7]:
-			_fixture(Vector3(x, 3.67, landing_z - 1.6), true, true)
+			_fixture(Vector3(x, 3.67, landing_z - 1.6), true)
 		_light(Vector3(0, 2.72, landing_z), Vector3.UP, Color("#f8edde"), 0.65, 5.0, 64.0, false)
 		var plate := _sign("P%d" % (deck + 1), Vector3(0, 2.40, end * (HALF_Z - 0.27)), 0.024)
 		plate.rotation.y = PI if end > 0.0 else 0.0
@@ -357,11 +457,11 @@ func _shutter(at: Vector3, label: String, accent: StandardMaterial3D, face := 1.
 		_box(at + Vector3(x, 0.71, face * 0.73), Vector3(0.17, 0.13, 0.17), _steel, false)
 
 
-func _fixture(at: Vector3, along_z: bool, shadows := false) -> void:
+func _fixture(at: Vector3, along_z: bool) -> void:
 	var housing := Vector3(0.22, 0.125, 2.24) if along_z else Vector3(2.24, 0.125, 0.22)
 	_box(at, housing, _steel, false)
 	_box(at - Vector3.UP * 0.074, housing * Vector3(0.89, 0.29, 0.89), _tube, false)
-	_light(at - Vector3.UP * 0.10, Vector3.DOWN, Color("#faf3e3"), 3.15, 8.6, 69.0, shadows)
+	_light(at - Vector3.UP * 0.10, Vector3.DOWN, Color("#faf3e3"), 3.15, 8.6, 69.0, true)
 
 
 func _ramp_lamp(at: Vector3, side: float) -> void:
@@ -386,10 +486,14 @@ func _pier_light(at: Vector3, side: float) -> void:
 	light.distance_fade_enabled = true
 	light.distance_fade_begin = 33.0
 	light.distance_fade_length = 14.0
+	light.distance_fade_shadow = light.distance_fade_begin
+	light.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
+	light.shadow_enabled = false
 	_body.add_child(light)
+	_shadow_fixtures.append(light)
 
 
-func _light(at: Vector3, direction: Vector3, tint: Color, energy: float, reach: float, angle: float, shadows: bool) -> void:
+func _light(at: Vector3, direction: Vector3, tint: Color, energy: float, reach: float, angle: float, casts_nearby: bool) -> void:
 	var light := SpotLight3D.new()
 	light.position = at
 	light.basis = Basis.looking_at(direction, Vector3.BACK if absf(direction.y) == 1.0 else Vector3.UP)
@@ -403,10 +507,10 @@ func _light(at: Vector3, direction: Vector3, tint: Color, energy: float, reach: 
 	light.light_indirect_energy = 2.6
 	light.distance_fade_enabled = true
 	light.distance_fade_begin = 47.0
-	light.distance_fade_shadow = 18.0
+	light.distance_fade_shadow = light.distance_fade_begin
 	light.distance_fade_length = 14.0
-	light.shadow_enabled = shadows
+	light.shadow_enabled = false
 	light.light_volumetric_fog_energy = 0.24
-	light.set_meta("shadow_fixture", shadows)
-	light.add_to_group("industrial_lights")
 	_body.add_child(light)
+	if casts_nearby:
+		_shadow_fixtures.append(light)

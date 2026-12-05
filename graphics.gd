@@ -85,6 +85,8 @@ static func apply(s, viewport: Viewport) -> void:
 			_apply_viewport(s, studio_view, renderer)
 		# The console monitor has a 480×270 render target.
 		studio_view.positional_shadow_atlas_size = shadow_atlas >> 2 if studio_view is SubViewport and not studio_view.own_world_3d else shadow_atlas
+	for garage in viewport.get_tree().get_nodes_in_group("garage_lighting"):
+		garage.set_shadow_quality(s.shadows, s.shadow_distance, shadow_atlas)
 
 	for meadow in viewport.get_tree().get_nodes_in_group("meadow"):
 		meadow.set_detail(s.model_detail)
