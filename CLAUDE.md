@@ -61,7 +61,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `items.gd` | Tool list (names, slots, colors) and the tool pickup props you press E on |
 | `car.gd` | Sedan, host-side four-wheel suspension and tire forces, guest wheel animation and self-righting |
 | `props.gd` | Spawned physics props (ragdoll, crate, ball, car, bomb, tool pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, pickups, bomb blasts |
-| `spawn_menu.gd` | Q spawn menu: slim panel on the left edge, sections fold up when you click their heading |
+| `spawn_menu.gd` | Q catalog with categories, global search and a scrolling thumbnail grid. Add built-in props to `CATALOG` and run `tools/bake_spawn_thumbnails.gd` with a display after changing the thumbnail slots. |
 | `obj_import_menu.gd`, `obj_model.gd` | Import menu, spinning preview, bounded OBJ geometry, and rigid-body mesh/collision building |
 | `grab_outline.gd`, `grab_outline.gdshader` | Outline drawn on props you can grab |
 | `pause_menu.gd` | Esc menu (room code and players at the top), Settings, Graphics, Controls, a small Credits link (picture: `assets/credits_picture.webp`). Centered panels using `interface_theme.tres` |

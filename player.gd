@@ -448,11 +448,12 @@ func apply_blast_kick(kick: Vector3) -> void:
 
 
 func _move_from_keyboard(delta: float) -> void:
-	var space := Input.is_physical_key_pressed(KEY_SPACE)
+	var typing: bool = settings.spawn_menu_open and get_viewport().gui_get_focus_owner() is LineEdit
+	var space := not typing and Input.is_physical_key_pressed(KEY_SPACE)
 	var jump_pressed := space and not jump_held
 	jump_held = space
 	if vclip:
-		if not settings.menu_open:
+		if not settings.menu_open and not typing:
 			var horizontal := Vector2(
 				float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 				float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
@@ -481,7 +482,7 @@ func _move_from_keyboard(delta: float) -> void:
 		_set_crouched(true)
 	elif crouched and _has_headroom():
 		_set_crouched(false)
-	if not settings.menu_open:
+	if not settings.menu_open and not typing:
 		if Input.is_physical_key_pressed(KEY_W):
 			input_dir.y -= 1.0
 		if Input.is_physical_key_pressed(KEY_S):
