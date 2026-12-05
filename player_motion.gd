@@ -39,6 +39,8 @@ var lean := Vector2.ZERO
 var landing_drop := 0.0
 var settling := false
 var static_pose: StringName = &""
+var holding_weapon := false
+var armed_sprint := 0.0
 
 var _tree: AnimationTree
 var _graph: AnimationNodeBlendTree
@@ -49,6 +51,7 @@ var _velocity := Vector2.ZERO
 var _crouch := 0.0
 var _jog := 0.0
 var _sprint := 0.0
+var _armed_upper := 0.0
 var _remote_phase := -1.0
 var _settle_time := 0.0
 var _settle_step := 0.0
@@ -80,7 +83,21 @@ func setup(player: AnimationPlayer) -> void:
 	_clip("crouch_idle")
 	_blend("standing", "idle", "stride")
 	_blend("crouched", "crouch_idle", "crouch_stride")
-	_blend("ground", "standing", "crouched")
+	_blend("ground_gait", "standing", "crouched")
+	var armed_idle := AnimationNodeAnimation.new()
+	armed_idle.animation = &"motion/idle"
+	_graph.add_node(&"armed_idle", armed_idle)
+	_blend("ground", "ground_gait", "armed_idle")
+	var upper := _graph.get_node(&"ground") as AnimationNodeBlend2
+	upper.filter_enabled = true
+	var idle := CLIPS.get_animation(&"idle")
+	for track in idle.get_track_count():
+		var path := idle.track_get_path(track)
+		if path.get_subname_count() == 0:
+			continue
+		var bone := String(path.get_subname(0)).get_slice(".", 0)
+		if bone in ["DEF-spine", "DEF-neck", "DEF-head", "DEF-shoulder", "DEF-upper_arm", "DEF-forearm", "DEF-hand"]:
+			upper.set_filter_path(path, true)
 
 	var transition := AnimationNodeTransition.new()
 	transition.input_count = _inputs.size()
@@ -148,6 +165,8 @@ func reset() -> void:
 	stride_offset = Vector2.ZERO
 	_jog = 0.0
 	_sprint = 0.0
+	_armed_upper = 0.0
+	armed_sprint = 0.0
 	_remote_phase = -1.0
 	_settle_time = 0.0
 	settling = false
@@ -227,7 +246,10 @@ func update(state: int, travel: Vector2, low: bool, delta: float) -> void:
 	_tree.set("parameters/crouch_stride/seek_request", phase)
 	_tree.set("parameters/standing/blend_amount", moving)
 	_tree.set("parameters/crouched/blend_amount", moving)
-	_tree.set("parameters/ground/blend_amount", _crouch)
+	_armed_upper = move_toward(_armed_upper, float(holding_weapon), delta * 8.0)
+	armed_sprint = _armed_upper * _sprint * (1.0 - _crouch) if grounded else 0.0
+	_tree.set("parameters/ground_gait/blend_amount", _crouch)
+	_tree.set("parameters/ground/blend_amount", _armed_upper)
 	var locomotion := State.GROUND if state == State.LAND and _landing_in_stride else state
 	var pose := _inputs.find(static_pose) if static_pose != &"" else locomotion
 	if pose != _state:

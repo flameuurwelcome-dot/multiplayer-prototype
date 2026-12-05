@@ -44,7 +44,25 @@ func run() -> void:
 			assert(error.x < 0.02 and error.y < 0.03, "%s world grip slipped: %s" % [id, error])
 		game.settings.camera_first_person = true
 		await process_frame
-	print("WEAPON POSE: mannequin grips stay attached in first and third person, including while pumping and loading shells.")
+	for first_person in [true, false]:
+		game.settings.camera_first_person = first_person
+		player.set_gun("rifle" if first_person else "gravity")
+		player.global_position = player.spawn_position
+		player.velocity = Vector3.ZERO
+		player.reset_physics_interpolation()
+		await create_timer(0.3).timeout
+		_key(KEY_W, true)
+		_key(KEY_SHIFT, true)
+		await create_timer(0.58).timeout
+		_key(KEY_W, false)
+		_key(KEY_SHIFT, false)
+		assert(Vector2(player.velocity.x, player.velocity.z).length() > 8.0)
+		assert(player.motion.armed_sprint > 0.85)
+		assert(is_zero_approx(player._lowered), "Sprinting lowered the equipped tool.")
+	await create_timer(0.5).timeout
+	game._leave_game("")
+	await process_frame
+	print("WEAPON POSE: grips hold through both views, reloads, shotgun pumps and sprinting.")
 	quit()
 
 
@@ -57,3 +75,11 @@ func contact_error(pose) -> Vector2:
 		var contact: Vector3 = pose.weapon.to_global(pose.weapon.palm_frame(side).origin)
 		error[side] = palm.distance_to(contact)
 	return error
+
+
+func _key(code: int, pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.physical_keycode = code
+	event.pressed = pressed
+	Input.parse_input_event(event)
