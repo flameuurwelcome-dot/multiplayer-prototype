@@ -275,7 +275,7 @@ func _drop_as_host(peer_id: int, id: String) -> void:
 	var player := players.get_node_or_null(str(peer_id)) as CharacterBody3D
 	if id == "hands" or not _owned_items.get(peer_id, []).has(id):
 		return
-	if not player or player.health == 0 or not props.car_of_driver(peer_id).is_empty():
+	if not player or player.health == 0 or not props.seat_of_player(peer_id).is_empty():
 		return
 	var yaw: float = player.cam_yaw.rotation.y if player.is_multiplayer_authority() else player.target_look.x
 	if not is_finite(yaw) or not player.global_position.is_finite():
@@ -346,7 +346,7 @@ func _fire_as_host(peer_id: int, direction: Vector3) -> void:
 	var now := Time.get_ticks_msec()
 	if not Guns.DATA.has(id) or player == null or player.health == 0 or player.vclip or not direction.is_finite() or not direction.is_normalized():
 		return
-	if now < int(_next_shot.get(peer_id, 0)) or not props.car_of_driver(peer_id).is_empty():
+	if now < int(_next_shot.get(peer_id, 0)) or not props.seat_of_player(peer_id).is_empty():
 		return
 	var spec: Dictionary = Guns.DATA[id]
 	_next_shot[peer_id] = now + int(spec.wait) - 15 # Allow packet jitter without changing the firing cadence.

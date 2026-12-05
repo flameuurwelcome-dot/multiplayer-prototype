@@ -98,6 +98,7 @@ const LAUNCH_BEAM := [Vector3(0.15, 0.55, 1.0), Vector3(0.70, 0.90, 1.0)] # edge
 const REMOVE_BEAM := [Vector3(1.0, 0.15, 0.15), Vector3(1.0, 0.65, 0.60)]
 
 const Car := preload("res://car.gd")
+const Furniture := preload("res://furniture_props.gd")
 const Items := preload("res://items.gd")
 const Sfx := preload("res://sfx.gd")
 const Guns := preload("res://guns.gd")
@@ -114,8 +115,9 @@ var footstep_skeleton: Skeleton3D
 var footstep_bones := Vector2i(-1, -1)
 var fall_speed := 0.0
 var inventory # tool slots and HUD (inventory.gd), only on your own player
-var driving_car := "" # the car prop we're sitting in ("" = on foot)
-var leaving_car := "" # respawned out of this car; waiting for the host to agree
+var seated_prop := ""
+var leaving_seat := "" # Ignore the old seat while the host catches up to a respawn.
+var chair_seat := {}
 var grab_mode := "" # "gravity" or "launcher": which gun is holding the prop
 var grab_line: MeshInstance3D
 var grab_line_material: ShaderMaterial
@@ -204,8 +206,8 @@ func _process(delta: float) -> void:
 			camera.position = THIRD_PERSON_OFFSET.lerp(SHOULDER_OFFSET, smoothstep(0.0, 1.0, _aim))
 		camera.far = settings.view_distance
 		var eye_height := CROUCH_EYE_HEIGHT if crouched else EYE_HEIGHT
-		if not driving_car.is_empty():
-			eye_height = Car.SEATED_EYE_HEIGHT
+		if not seated_prop.is_empty():
+			eye_height = Car.SEATED_EYE_HEIGHT if chair_seat.is_empty() else float(chair_seat.seat.y) + 0.74
 		step_camera_offset *= exp(-18.0 * delta)
 		cam_yaw.position.y = move_toward(cam_yaw.position.y, eye_height + step_camera_offset, 5.0 * delta)
 		if settings.camera_first_person != first_person:
@@ -228,7 +230,7 @@ func _process(delta: float) -> void:
 		var aim := Basis.from_euler(Vector3(look.y, look.x, 0.0))
 		var holding := grabbing if is_multiplayer_authority() else remote_holding
 		if armed: # put away while knocked out, driving or posing
-			_gun_model.visible = health > 0 and driving_car.is_empty() and not posing
+			_gun_model.visible = health > 0 and seated_prop.is_empty() and not posing
 			armed = _gun_model.visible
 			if not armed:
 				_equip = 0.0 # drawn again when it comes back out
@@ -243,7 +245,7 @@ func _process(delta: float) -> void:
 		grab_pose.target = grab_body.to_global(grab_local_point) if is_instance_valid(grab_body) else Vector3.INF
 		grab_pose.influence = 0.0 if posing else reach.influence
 	if view_arms:
-		var showing := health > 0 and first_person and not photo_view and not posing and (grabbing or (not _gun.is_empty() and driving_car.is_empty()))
+		var showing := health > 0 and first_person and not photo_view and not posing and (grabbing or (not _gun.is_empty() and seated_prop.is_empty()))
 		view_arms.visible = showing and not avatar_arms
 		if avatar_arms:
 			avatar_arms.visible = showing
@@ -253,7 +255,10 @@ func _process(delta: float) -> void:
 		else:
 			_clear_weld_selection()
 
-	name_tag.position.y = move_toward(name_tag.position.y, 1.5 if crouched else 2.2, 5.0 * delta)
+	var name_height := 1.5 if crouched else 2.2
+	if not chair_seat.is_empty():
+		name_height = float(chair_seat.seat.y) + 1.10
+	name_tag.position.y = move_toward(name_tag.position.y, name_height, 5.0 * delta)
 	if look_modifier:
 		var twist: float = float(Guns.held(_gun).get("twist", 0.0)) * lerpf(0.55, 1.0, _aim) if armed else 0.0
 		look_modifier.twist = move_toward(look_modifier.twist, twist, delta * 2.5)
@@ -261,12 +266,16 @@ func _process(delta: float) -> void:
 		look_modifier.facing = body_basis
 		look_modifier.yaw = angle_difference(body_basis.get_euler().y, look.x)
 		look_modifier.pitch = look.y
+		if not chair_seat.is_empty():
+			look_modifier.yaw = clampf(look_modifier.yaw, -0.85, 0.85)
+			look_modifier.pitch -= deg_to_rad(chair_seat.recline) * 0.62
 	if motion:
 		var feet := avatar.stride if avatar and avatar.stride else stride
 		if feet:
 			feet.influence = 0.0 if posing else 1.0
 		motion.holding_weapon = armed
-		motion.update(current_anim, motion_velocity, crouched, delta)
+		var in_chair := not chair_seat.is_empty()
+		motion.update(PlayerMotion.State.SEATED if in_chair else current_anim, motion_velocity, crouched, delta, chair_seat)
 		_update_footsteps()
 
 
@@ -295,23 +304,27 @@ func _on_reach_pose() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	# Whoever is in a car doesn't collide (on any computer), so they can't shove it.
-	var seat_car: String = props.car_of_driver(get_multiplayer_authority())
-	capsule_node.disabled = seat_car != "" or health == 0
+	# Disable the standing capsule so that riders don't shove their own seat.
+	var seat: String = props.seat_of_player(get_multiplayer_authority())
+	if seat == leaving_seat:
+		seat = ""
+	else:
+		leaving_seat = ""
+	capsule_node.disabled = seat != "" or health == 0
 	if health == 0:
 		return
+	if seat != seated_prop:
+		_seat_changed(seat)
+	if not chair_seat.is_empty():
+		var chair: RigidBody3D = props.get_prop_body(seated_prop, 0)
+		if chair:
+			global_position = chair.to_global(-Furniture.BODY_CENTER)
+			body_pivot.basis = chair.global_basis.orthonormalized()
 	if is_multiplayer_authority():
-		if leaving_car != "":
-			if seat_car == leaving_car:
-				seat_car = ""
-			else:
-				leaving_car = ""
-		if seat_car != driving_car:
-			_seat_changed(seat_car)
-		if driving_car != "":
-			_drive()
-		else:
+		if seated_prop.is_empty():
 			_move_from_keyboard(delta)
+		elif chair_seat.is_empty():
+			_drive()
 		current_anim = _choose_animation(delta)
 		var actual := body_pivot.global_basis.inverse() * get_real_velocity()
 		motion_velocity = Vector2(actual.x, -actual.z) if current_anim <= PlayerMotion.State.LAND else Vector2.ZERO
@@ -325,7 +338,7 @@ func _physics_process(delta: float) -> void:
 				_try_fire()
 			else:
 				_fire_held = false
-		if inventory.current_tool() == "resizer" and driving_car.is_empty() and not settings.menu_open and not settings.spawn_menu_open:
+		if inventory.current_tool() == "resizer" and seated_prop.is_empty() and not settings.menu_open and not settings.spawn_menu_open:
 			resizer.aim(_aim_ray(ResizeTool.RANGE))
 			resizer.send_size(props)
 		else:
@@ -333,7 +346,7 @@ func _physics_process(delta: float) -> void:
 		var look := Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
 		var held_prop := grab_prop if grabbing else ""
 		_receive_state.rpc(position, body_pivot.rotation.y, current_anim, motion_velocity, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, motion.phase if motion else 0.0, protogen, vclip, motion.static_pose if motion else &"", _aim)
-	else:
+	elif chair_seat.is_empty():
 		var t := clampf(delta * REMOTE_SMOOTHING, 0.0, 1.0)
 		position = position.lerp(target_position, t)
 		body_pivot.rotation.y = lerp_angle(body_pivot.rotation.y, target_yaw, t)
@@ -365,7 +378,7 @@ func _receive_state(new_position: Vector3, new_yaw: float, anim: int, travel: Ve
 	grab_prop = held_prop
 	grab_part = held_part
 	grab_local_point = held_point
-	_set_crouched(new_crouched)
+	_set_crouched(new_crouched and seated_prop.is_empty())
 	current_anim = clampi(anim, PlayerMotion.State.GROUND, PlayerMotion.State.SEATED)
 	motion_velocity = travel if travel.is_finite() else Vector2.ZERO
 	if motion:
@@ -374,7 +387,7 @@ func _receive_state(new_position: Vector3, new_yaw: float, anim: int, travel: Ve
 
 
 func set_static_pose(pose: StringName) -> void:
-	if not motion or health == 0 or not driving_car.is_empty():
+	if not motion or health == 0 or not seated_prop.is_empty():
 		return
 	motion.static_pose = pose if PlayerMotion.STATIC_POSES.has(pose) else &""
 	if motion.static_pose != &"":
@@ -418,10 +431,12 @@ func set_player_health(next_health: int, respawned: bool) -> void:
 func _respawn_at_spawn() -> void:
 	if not is_multiplayer_authority():
 		return
-	if driving_car != "":
-		props.request_exit_car()
-		leaving_car = driving_car # don't climb back in while the host catches up
-		driving_car = "" # and don't step out next to the car: go to spawn
+	if seated_prop != "":
+		props.request_exit_seat()
+		leaving_seat = seated_prop # don't climb back in while the host catches up
+		seated_prop = "" # Go straight to spawn without stepping out beside the seat.
+		chair_seat = {}
+		body_pivot.rotation = Vector3(0, body_pivot.rotation.y, 0)
 	_release_grab()
 	_clear_weld_selection()
 	_set_crouched(false)
@@ -440,7 +455,7 @@ func _respawn_at_spawn() -> void:
 
 
 func apply_blast_kick(kick: Vector3) -> void:
-	if not is_multiplayer_authority() or health == 0 or vclip or not driving_car.is_empty() or not kick.is_finite():
+	if not is_multiplayer_authority() or health == 0 or vclip or not seated_prop.is_empty() or not kick.is_finite():
 		return
 	var combined := blast_kick + kick
 	if combined.is_finite():
@@ -595,7 +610,7 @@ func _update_body_facing(travel: Vector3, delta: float) -> void:
 
 
 func _choose_animation(delta: float) -> int:
-	if driving_car != "":
+	if seated_prop != "":
 		return PlayerMotion.State.SEATED
 	if vclip:
 		return PlayerMotion.State.FLY
@@ -697,7 +712,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		props.request_undo()
 		get_viewport().set_input_as_handled()
 		return
-	if key and key.pressed and not key.echo and (key.physical_keycode == KEY_V or key.keycode == KEY_V) and driving_car == "":
+	if key and key.pressed and not key.echo and (key.physical_keycode == KEY_V or key.keycode == KEY_V) and seated_prop == "":
 		_toggle_vclip()
 		get_viewport().set_input_as_handled()
 		return
@@ -761,8 +776,8 @@ const WELD_RANGE := 20.0
 
 # Left mouse button pressed (or let go).
 func _use_tool(pressed: bool) -> void:
-	if driving_car != "":
-		return # hands on the wheel
+	if seated_prop != "":
+		return
 	if pressed and motion:
 		motion.static_pose = &""
 	var tool_id: String = inventory.current_tool()
@@ -816,7 +831,7 @@ func _use_tool(pressed: bool) -> void:
 
 # Right mouse button pressed.
 func _use_tool_secondary() -> void:
-	if driving_car != "":
+	if seated_prop != "":
 		return
 	if motion:
 		motion.static_pose = &""
@@ -865,8 +880,8 @@ func _clear_weld_selection() -> void:
 
 # E: interact with the object you're looking at.
 func _interact() -> void:
-	if driving_car != "":
-		props.request_exit_car()
+	if seated_prop != "":
+		props.request_exit_seat()
 		return
 	var hit := _aim_ray(INTERACT_RANGE + (5.0 if not first_person else 0.0)) # third-person camera sits back
 	if hit.is_empty() or hit.position.distance_to(global_position + Vector3.UP) > INTERACT_RANGE:
@@ -878,8 +893,8 @@ func _interact() -> void:
 		return
 	var prop_name: String = hit.collider.get_meta("prop_name")
 	var kind: String = props.kind_of(prop_name)
-	if kind == "car":
-		props.request_enter_car(prop_name)
+	if kind == "car" or Furniture.ITEMS.has(kind):
+		props.request_enter_seat(prop_name)
 		return
 	var tool_id := Items.tool_of_pickup(kind)
 	if tool_id != "" and not inventory.has_tool(tool_id):
@@ -894,7 +909,7 @@ func _on_tool_received(tool_id: String) -> void:
 # G: drop the tool you're holding (not your Hands) in front of you.
 func _drop_tool() -> void:
 	var tool_id: String = inventory.current_tool()
-	if tool_id != "hands" and driving_car.is_empty():
+	if tool_id != "hands" and seated_prop.is_empty():
 		if Guns.DATA.has(tool_id):
 			_cancel_reload()
 			_ammo.erase(tool_id)
@@ -902,31 +917,62 @@ func _drop_tool() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Driving (see car.gd; the host runs the car, we just steer and ride along)
+# Seats and driving
 # ---------------------------------------------------------------------------
 
-# The host told everyone we got in (car != "") or out (car == "").
-func _seat_changed(car: String) -> void:
-	var old_chassis: RigidBody3D = props.car_chassis(driving_car) if driving_car != "" else null
-	driving_car = car
+func _seat_changed(seat: String) -> void:
+	var old_body: RigidBody3D = props.get_prop_body(seated_prop, 0) if seated_prop != "" else null
+	var was_in_chair := not chair_seat.is_empty()
+	seated_prop = seat
+	chair_seat = Furniture.ITEMS.get(props.kind_of(seat), {}) if not seat.is_empty() else {}
 	velocity = Vector3.ZERO
-	if car != "":
-		_release_grab()
-		if vclip:
-			_toggle_vclip()
+	if seat != "":
+		if is_multiplayer_authority():
+			_release_grab()
+			_clear_weld_selection()
+			_fire_held = false
+			_cancel_reload()
+			vclip = false
+			blast_kick = Vector3.ZERO
 		_set_crouched(false)
+		if motion:
+			motion.static_pose = &""
 		return
-	# Out: step out on the driver's side, or on the roof if that's blocked.
-	if old_chassis:
-		global_position = old_chassis.global_transform * Car.EXIT_SPOT
+	body_pivot.rotation = Vector3(0, body_pivot.rotation.y, 0)
+	if not is_multiplayer_authority():
+		return
+	if was_in_chair and old_body:
+		global_position = _stand_position(old_body)
+	elif old_body:
+		# Step out on the driver's side, or onto the roof if blocked.
+		global_position = old_body.to_global(Car.EXIT_SPOT)
 		if test_move(global_transform, Vector3.ZERO):
-			global_position = old_chassis.global_position + Vector3.UP * 1.0
+			global_position = old_body.global_position + Vector3.UP
 	reset_physics_interpolation()
+
+
+func _stand_position(chair: RigidBody3D) -> Vector3:
+	var space := get_world_3d().direct_space_state
+	var yaw := Basis(Vector3.UP, body_pivot.rotation.y)
+	var clearance := PhysicsShapeQueryParameters3D.new()
+	clearance.shape = standing_capsule
+	clearance.collision_mask = collision_mask
+	clearance.exclude = [get_rid()]
+	var above := Vector3.UP * (STAND_HEIGHT * 0.5 + 0.04)
+	var base := chair.to_global(-Furniture.BODY_CENTER)
+	for direction in [Vector3.FORWARD, Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.UP]:
+		var feet: Vector3 = base + yaw * direction * (0.95 if direction != Vector3.UP else 1.25)
+		var path := PhysicsRayQueryParameters3D.create(base + above, feet + above,
+				collision_mask, [get_rid(), chair.get_rid()])
+		clearance.transform = Transform3D(Basis.IDENTITY, feet + above)
+		if space.intersect_ray(path).is_empty() and space.intersect_shape(clearance, 1).is_empty():
+			return feet
+	return spawn_position
 
 
 # While seated: sit in the seat, and send WASD/Space to the host as throttle/steer/brake.
 func _drive() -> void:
-	var chassis: RigidBody3D = props.car_chassis(driving_car)
+	var chassis: RigidBody3D = props.car_chassis(seated_prop)
 	if chassis == null:
 		_seat_changed("") # car was deleted
 		return
@@ -939,7 +985,7 @@ func _drive() -> void:
 		throttle = float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S))
 		steer = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 		brake = Input.is_physical_key_pressed(KEY_SPACE)
-	props.send_drive_input(driving_car, throttle, steer, brake)
+	props.send_drive_input(seated_prop, throttle, steer, brake)
 
 
 func _set_beam_colors(edge: Vector3, core: Vector3) -> void:
@@ -1143,7 +1189,7 @@ func _update_gun_motion(delta: float) -> void:
 			blocked = clampf((0.75 - camera.global_position.distance_to(wall.position)) / 0.35, 0.0, 1.0)
 	_lowered = move_toward(_lowered, blocked, delta * 5.0)
 	var wants_aim: bool = Guns.DATA.has(_gun) and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
-			and not settings.menu_open and not settings.spawn_menu_open and not busy and _lowered < 0.5 and driving_car.is_empty() and not vclip
+			and not settings.menu_open and not settings.spawn_menu_open and not busy and _lowered < 0.5 and seated_prop.is_empty() and not vclip
 	_aim = move_toward(_aim, 1.0 if wants_aim else 0.0, delta / 0.2)
 	settings.aiming = _aim > 0.6 and first_person
 	_equip = move_toward(_equip, 1.0, delta / 0.42)
@@ -1180,7 +1226,7 @@ func _update_gun_motion(delta: float) -> void:
 
 func _try_fire() -> void:
 	var now := Time.get_ticks_msec()
-	if not Guns.DATA.has(_gun) or now < _fire_after or health == 0 or vclip or not driving_car.is_empty() or settings.menu_open or settings.spawn_menu_open:
+	if not Guns.DATA.has(_gun) or now < _fire_after or health == 0 or vclip or not seated_prop.is_empty() or settings.menu_open or settings.spawn_menu_open:
 		return
 	var spec: Dictionary = Guns.DATA[_gun]
 	if _shells_to_load > 0: # stop loading the shotgun to shoot
@@ -1235,7 +1281,7 @@ func _try_fire() -> void:
 
 # R, or pulling the trigger on an empty gun.
 func _start_reload() -> void:
-	if not Guns.DATA.has(_gun) or _reload_until > 0 or _shells_to_load > 0 or health == 0 or not driving_car.is_empty():
+	if not Guns.DATA.has(_gun) or _reload_until > 0 or _shells_to_load > 0 or health == 0 or not seated_prop.is_empty():
 		return
 	var spec: Dictionary = Guns.DATA[_gun]
 	var rounds: int = _ammo.get(_gun, int(spec.capacity))

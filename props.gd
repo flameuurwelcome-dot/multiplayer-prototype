@@ -76,7 +76,7 @@ var _received_pose_frames := {}
 var _grabs := {} # authoritative grabs, by peer ID
 var _grab_serial := 0
 var _targets := {} # (guests only) body -> [position, rotation] received from the host
-var _drivers := {} # car prop name -> peer ID of whoever is driving it (kept on every computer)
+var _occupants := {} # seat prop name -> peer ID, kept on every computer
 var _drive_inputs := {} # (host only) car prop name -> [throttle, steer, brake, age]
 
 
@@ -93,9 +93,7 @@ func _ready() -> void:
 		_avatar_models.erase(peer_id)
 		_prune_avatar_assets()
 		if multiplayer.is_server():
-			for car in _drivers.keys():
-				if _drivers[car] == peer_id:
-					_set_driver_as_host(car, 0)
+			_exit_seat_as_host(peer_id)
 	)
 
 
@@ -110,15 +108,12 @@ func kind_of(prop_name: String) -> String:
 
 
 # ---------------------------------------------------------------------------
-# Cars: getting in and out, and driving (see car.gd for the car itself)
+# Seats and driving
 # ---------------------------------------------------------------------------
 
-# Which car this player is driving ("" if none). Works on every computer.
-func car_of_driver(peer_id: int) -> String:
-	for car in _drivers:
-		if _drivers[car] == peer_id:
-			return car
-	return ""
+func seat_of_player(peer_id: int) -> String:
+	var seat: Variant = _occupants.find_key(peer_id)
+	return "" if seat == null else str(seat)
 
 
 func car_chassis(car: String) -> RigidBody3D:
@@ -126,16 +121,16 @@ func car_chassis(car: String) -> RigidBody3D:
 	return bodies[0] if bodies.size() > 0 else null
 
 
-func request_enter_car(car: String) -> void:
+func request_enter_seat(seat: String) -> void:
 	if multiplayer.is_server():
-		_enter_car_as_host(1, car)
+		_enter_seat_as_host(1, seat)
 	else:
-		_ask_host_to_enter.rpc_id(1, car)
+		_ask_host_to_enter.rpc_id(1, seat)
 
 
-func request_exit_car() -> void:
+func request_exit_seat() -> void:
 	if multiplayer.is_server():
-		_exit_car_as_host(1)
+		_exit_seat_as_host(1)
 	else:
 		_ask_host_to_exit.rpc_id(1)
 
@@ -149,15 +144,15 @@ func send_drive_input(car: String, throttle: float, steer: float, brake: bool) -
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _ask_host_to_enter(car: String) -> void:
+func _ask_host_to_enter(seat: String) -> void:
 	if multiplayer.is_server():
-		_enter_car_as_host(multiplayer.get_remote_sender_id(), car)
+		_enter_seat_as_host(multiplayer.get_remote_sender_id(), seat)
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _ask_host_to_exit() -> void:
 	if multiplayer.is_server():
-		_exit_car_as_host(multiplayer.get_remote_sender_id())
+		_exit_seat_as_host(multiplayer.get_remote_sender_id())
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
@@ -166,40 +161,54 @@ func _drive_input(car: String, throttle: float, steer: float, brake: bool) -> vo
 		_set_drive_input(multiplayer.get_remote_sender_id(), car, throttle, steer, brake)
 
 
-func _enter_car_as_host(peer_id: int, car: String) -> void:
-	if kind_of(car) != "car" or _drivers.get(car, 0) != 0 or car_of_driver(peer_id) != "":
+func _enter_seat_as_host(peer_id: int, seat: String) -> void:
+	if not _valid_prop_name(seat) or _occupants.has(seat) or seat_of_player(peer_id) != "":
 		return
-	_set_driver_as_host(car, peer_id)
+	var kind := kind_of(seat)
+	if kind != "car" and not Furniture.ITEMS.has(kind):
+		return
+	var player = get_node_or_null("../Players/%d" % peer_id)
+	var body := get_prop_body(seat, 0)
+	if not player or player.health == 0 or not body:
+		return
+	var distance := body.global_position.distance_to(player.global_position + Vector3.UP)
+	# The player's ray can hit the bumper well before it reaches the chassis center.
+	if not is_finite(distance) or distance > player.INTERACT_RANGE + (2.5 if kind == "car" else 0.75):
+		return
+	if kind != "car" and body.global_basis.y.dot(Vector3.UP) < 0.65:
+		return
+	_grabs.erase(peer_id)
+	_set_seat_as_host(seat, peer_id)
 
 
-func _exit_car_as_host(peer_id: int) -> void:
-	var car := car_of_driver(peer_id)
-	if car != "":
-		_set_driver_as_host(car, 0)
+func _exit_seat_as_host(peer_id: int) -> void:
+	var seat := seat_of_player(peer_id)
+	if seat != "":
+		_set_seat_as_host(seat, 0)
 
 
 func release_player(peer_id: int) -> void:
 	_grabs.erase(peer_id)
-	_exit_car_as_host(peer_id)
+	_exit_seat_as_host(peer_id)
 
 
 func _set_drive_input(peer_id: int, car: String, throttle: float, steer: float, brake: bool) -> void:
-	if _drivers.get(car, 0) != peer_id or not is_finite(throttle) or not is_finite(steer):
+	if _occupants.get(car, 0) != peer_id or kind_of(car) != "car" or not is_finite(throttle) or not is_finite(steer):
 		return
 	_drive_inputs[car] = [clampf(throttle, -1.0, 1.0), clampf(steer, -1.0, 1.0), brake, 0.0]
 
 
-func _set_driver_as_host(car: String, peer_id: int) -> void:
-	_drive_inputs.erase(car)
-	_set_driver.rpc(car, peer_id)
+func _set_seat_as_host(seat: String, peer_id: int) -> void:
+	_drive_inputs.erase(seat)
+	_set_seat_occupant.rpc(seat, peer_id)
 
 
 @rpc("authority", "call_local", "reliable")
-func _set_driver(car: String, peer_id: int) -> void:
+func _set_seat_occupant(seat: String, peer_id: int) -> void:
 	if peer_id == 0:
-		_drivers.erase(car)
+		_occupants.erase(seat)
 	else:
-		_drivers[car] = peer_id
+		_occupants[seat] = peer_id
 
 
 # Host only: run every car's motors. Nobody driving = handbrake on.
@@ -213,7 +222,7 @@ func _drive_cars(delta: float) -> void:
 			input = [0.0, 0.0, true, input[3]]
 		if _drive_inputs.has(prop.name):
 			_drive_inputs[prop.name] = input
-		Car.apply_drive(prop, input[0], input[1], input[2], not _drivers.has(prop.name), delta)
+		Car.apply_drive(prop, input[0], input[1], input[2], not _occupants.has(prop.name), delta)
 
 
 # ---------------------------------------------------------------------------
@@ -946,8 +955,8 @@ func send_everything_to(peer_id: int) -> void:
 		else:
 			_create_copy.rpc_id(peer_id, prop.name, prop.get_meta("kind"), prop.global_transform,
 					_capture_prop_pose(prop), prop.get_meta("bomb_settings", Vector2.ZERO))
-	for car in _drivers:
-		_set_driver.rpc_id(peer_id, car, _drivers[car])
+	for seat in _occupants:
+		_set_seat_occupant.rpc_id(peer_id, seat, _occupants[seat])
 	for pair: Array in _welds:
 		_set_copy_weld.rpc_id(peer_id, pair[0], pair[1], true)
 
@@ -1001,7 +1010,7 @@ func _remove(prop: Node) -> void:
 	_remove_welds_for(prop.name)
 	_sent_poses.erase(prop.name)
 	_received_pose_frames.erase(prop.name)
-	_drivers.erase(prop.name) # a deleted car throws its driver out
+	_occupants.erase(prop.name)
 	_drive_inputs.erase(prop.name)
 	for body in _bodies_of(prop):
 		_targets.erase(body)

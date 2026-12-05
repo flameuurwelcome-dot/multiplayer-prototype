@@ -95,8 +95,8 @@ Almost everything is built in code. The `.tscn` files are tiny.
   host pushes the prop there with impulses. Late joiners get `send_everything_to`.
   The other tools work the same way: guests ask the host (`request_push`,
   `request_remove`, `begin_grab`/`end_grab(freeze)` in `props.gd`) and the host does it for everyone.
-- Cars are props too (kind `car`). The host keeps who drives which car (`_drivers`, sent to
-  everyone with `_set_driver`); the driver sends throttle/steer/brake every physics frame
+- Chairs and cars share host-owned seat occupancy. Press E on a nearby seat to enter and E again to exit.
+  The driver of a car sends throttle/steer/brake every physics frame
   (`send_drive_input`) and the host turns them into engine force, brake and steering on
   its rigid chassis (`Car.apply_drive`). Only the car body is synced; its steering angle and
   wheel heights ride along at the end of the pose (`Car.wheel_state`), and guests spin
