@@ -111,7 +111,7 @@ static func apply(s, viewport: Viewport) -> void:
 		var indoor: bool = world_env.get_meta("indoor", false)
 		env.ssao_enabled = s.ambient_occlusion and renderer != "mobile"
 		env.ssil_enabled = s.indirect_light and forward_plus
-		env.sdfgi_enabled = s.global_illumination and forward_plus
+		env.sdfgi_enabled = s.global_illumination and forward_plus and not world_env.get_meta("baked_lighting", false)
 		env.ssr_enabled = s.reflections and forward_plus
 		env.glow_enabled = s.glow
 		env.fog_density = float(world_env.get_meta("base_fog_density")) * s.fog_density

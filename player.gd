@@ -77,6 +77,7 @@ var camera: Camera3D
 var _third_person_offset: Vector3
 var first_person := false
 var clip_follow_camera := false
+var use_baked_light_probes := false
 var _follow_distance := 1.0
 var was_on_floor := true
 var land_timer := 0.0
@@ -1613,14 +1614,15 @@ func _set_first_person(on: bool) -> void:
 
 func _update_body_visibility() -> void:
 	var shadow_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if first_person and not photo_view else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var gi_mode := GeometryInstance3D.GI_MODE_DYNAMIC if use_baked_light_probes else GeometryInstance3D.GI_MODE_DISABLED
 	for mesh in model_meshes:
 		mesh.visible = avatar == null
 		mesh.cast_shadow = shadow_mode
-		mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		mesh.gi_mode = gi_mode
 	if avatar:
 		for mesh: MeshInstance3D in avatar.meshes:
 			mesh.cast_shadow = shadow_mode
-			mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+			mesh.gi_mode = gi_mode
 
 
 func _update_name_tag_visibility() -> void:
