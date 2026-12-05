@@ -19,6 +19,7 @@ func _ready() -> void:
 		var upper := _bone(rig, "DEF-upper_arm" + side)
 		var lower := _bone(rig, "DEF-forearm" + side)
 		var hand := _bone(rig, "DEF-hand" + side)
+		var clavicle := _bone(rig, "DEF-shoulder" + side)
 		if mini(upper, mini(lower, hand)) < 0 or not _descends_from(rig, hand, lower) or not _descends_from(rig, lower, upper):
 			_arms.clear()
 			return
@@ -64,6 +65,7 @@ func _ready() -> void:
 			digit_bones.append(joints)
 		var hand_basis := rest.basis.orthonormalized().transposed()
 		_arms.append({"upper": upper, "lower": lower, "hand": hand, "digits": digit_bones,
+			"clavicle": clavicle if clavicle >= 0 and _descends_from(rig, upper, clavicle) else -1,
 			"palm": Transform3D(hand_basis * Basis(back, fingers, back.cross(fingers)), hand_basis * palm)})
 
 
@@ -85,6 +87,11 @@ func usable() -> bool:
 func shoulder_center() -> Vector3:
 	var rig := get_skeleton()
 	return (rig.get_bone_global_pose(_arms[0].upper).origin + rig.get_bone_global_pose(_arms[1].upper).origin) * 0.5
+
+
+func palm_contact(side: int) -> Transform3D:
+	var slide := float(weapon.spec.get("support_slide", 0.0)) if shoulder_anchored else 0.0
+	return weapon.palm_frame(side, slide)
 
 
 func _process_modification() -> void:
@@ -114,7 +121,7 @@ func hold() -> void:
 	var reach := PackedVector2Array()
 	for side in 2:
 		var arm := _arms[side]
-		var palm: Transform3D = frame * weapon.palm_frame(side)
+		var palm: Transform3D = frame * palm_contact(side)
 		var wrist_basis := palm.basis.orthonormalized() * (arm.palm as Transform3D).basis.transposed()
 		wrists.append(Transform3D(wrist_basis, palm.origin - wrist_basis * arm.palm.origin))
 		var shoulder := rig.get_bone_global_pose(arm.upper).origin
@@ -122,15 +129,29 @@ func hold() -> void:
 		var wrist := rig.get_bone_global_pose(arm.hand).origin
 		var upper := shoulder.distance_to(elbow)
 		var lower := elbow.distance_to(wrist)
+		var max_bend := deg_to_rad(138.0) if shoulder_anchored else MAX_BEND
+		var min_bend := deg_to_rad(25.0) if shoulder_anchored else MIN_BEND
+		var maximum := Limits.hinge_reach(upper, lower, min_bend)
+		if shoulder_anchored and side == 1 and arm.clavicle >= 0:
+			var line := wrists[side].origin - shoulder
+			# Let the support shoulder reach forward before pulling the stock back into the chest.
+			var slide := line.normalized() * minf(maxf(line.length() - maximum, 0.0), upper * 0.22)
+			var collar := rig.get_bone_global_pose(arm.clavicle)
+			collar.origin += slide
+			rig.set_bone_global_pose(arm.clavicle, collar)
+			shoulder += slide
 		shoulders.append(shoulder)
-		reach.append(Vector2(Limits.hinge_reach(upper, lower, MAX_BEND), Limits.hinge_reach(upper, lower, MIN_BEND)))
+		reach.append(Vector2(Limits.hinge_reach(upper, lower, max_bend), maximum))
 
 	# Slide the weapon as a unit whenever the animated shoulders can't reach both grips.
 	var offset := Vector3.ZERO
 	for _pass in 4:
 		for side in [1, 0]:
 			var line := wrists[side].origin + offset - shoulders[side]
-			offset += line.limit_length(reach[side].y) - line
+			var distance := line.length()
+			var fitted := clampf(distance, reach[side].x if shoulder_anchored else 0.0, reach[side].y)
+			var direction := line / distance if distance > 0.00001 else -elbow_frame.z
+			offset += direction * (fitted - distance)
 	if move_weapon:
 		frame.origin += offset
 		weapon.global_transform = rig.global_transform * frame
@@ -153,24 +174,33 @@ func _solve(rig: Skeleton3D, side: int, wrist: Transform3D, facing: Basis, reach
 	if a.is_zero_approx() or b.is_zero_approx() or length <= 0.00001:
 		return
 	var spread := 0.6 if side == 0 else -0.55
-	var pole := facing * (Vector3(spread * 0.55, -0.92, 0.12) if shoulder_anchored else Vector3(spread, -0.85, 0.28))
+	var pole := facing * (Vector3(spread, -0.92, 0.08) if shoulder_anchored else Vector3(spread, -0.85, 0.28))
 	var bend := pole.slide(axis).normalized()
 	if bend.is_zero_approx():
 		bend = (facing.x * signf(spread)).slide(axis).normalized()
 	var along := (a.length_squared() - b.length_squared() + length * length) / (2.0 * length)
 	var elbow := axis * along + bend * sqrt(maxf(a.length_squared() - along * along, 0.0))
-	var lift := Quaternion(a.normalized(), elbow.normalized())
+	var upper_aim := elbow.normalized()
+	var lower_aim := (axis * length - elbow).normalized()
+	var lift := Quaternion(a.normalized(), upper_aim)
+	if shoulder_anchored:
+		# Use the animated elbow's bend plane to share axial rotation across the upper arm and forearm.
+		var from := (lift * b).slide(upper_aim)
+		var to := lower_aim.slide(upper_aim)
+		var weight := smoothstep(0.02, 0.14, from.length() / b.length())
+		var roll := from.normalized().cross(to.normalized()).dot(upper_aim) * 0.85 * weight
+		lift = Quaternion(upper_aim, roll) * lift
 	upper.basis = Basis(lift) * upper.basis
 	rig.set_bone_global_pose(arm.upper, upper)
 	lower = rig.get_bone_global_pose(arm.lower)
-	var lower_aim := (axis * length - elbow).normalized()
 	lower.basis = Basis(Quaternion((lift * b).normalized(), lower_aim)) * lower.basis
 	rig.set_bone_global_pose(arm.lower, lower)
 	hand = rig.get_bone_global_pose(arm.hand)
 	# Let the forearm turn with the grip so the sleeve doesn't twist at the wrist alone.
 	var turn := (wrist.basis * hand.basis.orthonormalized().transposed()).get_rotation_quaternion()
 	var twist := wrapf(2.0 * atan2(Vector3(turn.x, turn.y, turn.z).dot(lower_aim), turn.w), -PI, PI)
-	lower.basis = Basis(lower_aim, clampf(twist * 0.65, -1.05, 1.05)) * lower.basis
+	var roll := sin(twist) * 0.85 if shoulder_anchored else clampf(twist * 0.65, -1.05, 1.05)
+	lower.basis = Basis(lower_aim, roll) * lower.basis
 	rig.set_bone_global_pose(arm.lower, lower)
 	hand = rig.get_bone_global_pose(arm.hand)
 	hand.basis = wrist.basis * Basis.from_scale(hand.basis.get_scale())
