@@ -9,6 +9,10 @@ func _initialize() -> void:
 func run() -> void:
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
+	var shade: TextureRect = game.menu.get_node("TitleShade")
+	for sample in 33:
+		var color: Color = shade.texture.gradient.sample(float(sample) / 32.0)
+		assert(Vector3(color.r, color.g, color.b).is_zero_approx(), "The title overlay tints the backdrop.")
 	var defaults := root.positional_shadow_atlas_size
 	var lobby: SubViewport = game.studio_menu._viewport
 	var rules: Dictionary = game.session_rules.duplicate()

@@ -8,10 +8,10 @@ const AvatarRig := preload("res://avatar_rig.gd")
 const FADE_TIME := 1.10
 # Two track endpoints, the height of the framing point, the lens, and the shot length.
 const SHOTS := [
-	[Vector3(-3.6, 2.55, 7.85), Vector3(-1.85, 1.94, 6.15), 1.04, 43.0, 16.0],
-	[Vector3(2.80, 1.68, 3.40), Vector3(2.12, 1.46, 3.68), 1.17, 34.0, 14.0],
-	[Vector3(-0.76, 1.50, 2.72), Vector3(0.18, 1.65, 2.32), 1.41, 28.0, 13.0],
-	[Vector3(4.22, 2.24, 4.75), Vector3(5.05, 2.78, 5.65), 0.94, 42.0, 17.0],
+	[Vector3(-4.15, 2.60, 7.25), Vector3(-2.55, 1.96, 5.30), 1.00, 38.0, 16.0],
+	[Vector3(2.70, 1.68, 3.65), Vector3(1.95, 1.52, 3.85), 0.98, 35.0, 14.0],
+	[Vector3(-0.92, 1.53, 2.80), Vector3(-0.24, 1.62, 2.45), 1.40, 30.0, 13.0],
+	[Vector3(4.30, 1.63, 4.72), Vector3(3.48, 1.91, 4.27), 1.03, 36.0, 17.0],
 ]
 
 var _viewport: SubViewport
@@ -127,6 +127,10 @@ func _frame_shot() -> void:
 	_camera.position = Studio.STAGE_MARK + (shot[0] as Vector3).lerp(shot[1], progress)
 	_camera.fov = shot[3]
 	_camera.look_at(Studio.STAGE_MARK + Vector3.UP * float(shot[2]))
+	# Keep the avatar to the right of the title controls across viewport aspect ratios.
+	var aspect := float(_viewport.size.x) / _viewport.size.y
+	var half_width := tan(deg_to_rad(_camera.fov * 0.5)) * aspect
+	_camera.rotate_object_local(Vector3.UP, atan(half_width * 0.30))
 	var cut_distance := minf(_elapsed, float(shot[4]) - _elapsed)
 	_fade.color.a = 1.0 - smoothstep(0.0, FADE_TIME, cut_distance)
 	_fade.visible = _fade.color.a > 0.0
