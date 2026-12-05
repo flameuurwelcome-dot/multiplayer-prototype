@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 signal closed
+signal saved_model_changed
 
 const INTERFACE_THEME := preload("res://interface_theme.tres")
 const Model := preload("res://avatar_model.gd")
@@ -55,6 +56,7 @@ var _busy := false
 var _sharing := false
 var _remember_share := false
 var _saved_loaded := false
+var _saved_rig := {}
 
 
 func _ready() -> void:
@@ -426,8 +428,19 @@ func _load_saved() -> void:
 	_saved_loaded = true
 	if not FileAccess.file_exists(SAVED_MODEL):
 		return
-	_preview_data(FileAccess.get_file_as_bytes(SAVED_MODEL), str(_config.get_value("model", "label", "Player model")),
-			clampi(int(_config.get_value("model", "turn", 0)), 0, 3))
+	if _preview_data(FileAccess.get_file_as_bytes(SAVED_MODEL), str(_config.get_value("model", "label", "Player model")),
+			clampi(int(_config.get_value("model", "turn", 0)), 0, 3)):
+		_saved_rig = _asset
+
+
+func saved_avatar() -> Dictionary:
+	if not _config.get_value("model", "enabled", false):
+		return {}
+	if not _saved_loaded:
+		_load_saved()
+	if _saved_rig.is_empty():
+		return {}
+	return {"rig": _saved_rig, "turn": int(_config.get_value("model", "turn", 0))}
 
 
 func _preview_data(data: PackedByteArray, label: String, turn: int) -> bool:
@@ -536,6 +549,9 @@ func _remember() -> void:
 	_status.text = "Player model equipped." if in_game else "Player model saved for your next match."
 	if saved != OK:
 		_status.text = "The game could not save the player model preference."
+	_saved_rig = _asset
+	_saved_loaded = true
+	saved_model_changed.emit()
 
 
 func _use_default() -> void:
@@ -543,6 +559,7 @@ func _use_default() -> void:
 	_config.save(PREFERENCES)
 	if in_game:
 		props.request_default_avatar()
+	saved_model_changed.emit()
 	_status.text = "Mannequin selected."
 
 

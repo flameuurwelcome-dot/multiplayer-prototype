@@ -41,12 +41,13 @@ and grab them. Keep this file current: when something here stops being true, fix
 |------|------------|
 | `boot.tscn` / `boot.gd` | Main scene. The auto-updater; changes to `main.tscn` when done |
 | `main.gd` | Main menu (one centered card; the Join box takes a room code or an IP), host/join, spawning players, notifications (top right), test modes |
-| `world.gd`, `industrial_yard.gd`, `spawn_pad.gd` | The map: chunked terrain and trees, industrial buildings and lights, test grid and driving bowl, mountains, sky and sun |
-| `valley_ground.gdshader`, `meadow.gd`, `meadow.gdshader` | Range terrain materials and camera-streamed, wind-animated grass with two mesh densities |
+| `world.gd`, `industrial_yard.gd`, `spawn_pad.gd` | The map: Terrain3D terrain, chunked trees, industrial buildings and lights, test grid and driving bowl, mountains, sky and sun, the concrete spawn platform |
+| `assets/range/terrain.tscn`, `range_terrain.gd` | Editable Terrain3D Range terrain and native loading for older exports. Open the terrain scene in the editor to sculpt or paint it. |
+| `meadow.gd`, `meadow_particles.gdshader`, `meadow.gdshader` | GPU-planted, curved blade meshes with wind and distance LODs. The Terrain3D paint layers and slopes control placement. |
 | `market_world.gd`, `map_geometry.gd` | Wide Awake Market, with shared structure batching for the market and warehouses |
 | `host_setup.gd`, `session_rules.gd`, `sandbox_console.gd` | Map and server setup, validated join rules, and the backtick console |
-| `atmosphere.gd`, `atmosphere.gdshader`, `clouds.gdshader` | Sun and moon clock, analytic atmospheric scattering, stars, and a half-resolution volumetric cloud layer |
-| `forest.gd`, `tools/generate_trees.py` | Chunked Sapling firs with imported LODs and shared trunk collisions |
+| `atmosphere.gd`, `atmosphere.gdshader`, `clouds.gdshader` | Sun and moon clock, analytic atmospheric scattering, stars, and an animated, depth-tested cloud layer |
+| `forest.gd`, `tools/generate_trees.py` | Chunked Sapling firs with custom branch LODs, shadow meshes, and eight-view impostors baked by `tools/bake_tree_lods.gd` |
 | `player.gd` | Movement, camera (F5 first/third person), animations, tools, VClip flight |
 | `player_stride.gd` | Holds the walking toes in place during contact and adjusts knee and pelvis poses for reach |
 | `inventory.gd` | Hotbar inventory (tools you own, keys 1–9 / scroll) and its HUD at the bottom center; local player only |
@@ -105,13 +106,12 @@ Almost everything is built in code. The `.tscn` files are tiny.
   it, plays `_play_explosion` everywhere and sets the velocity of every prop within
   `BLAST_RADIUS` (each part of a prop the same, so ragdolls fly whole). Other bombs in
   range go off 0.12 s later. Players are not knocked back.
-- Tool pickups are props of kind `pickup_<tool>`. E asks the host (`request_pickup`); the
-  host deletes the pickup and sends the tool to that player (`tool_received`). The host
-  spawns a car and two of each tool near the spawn box when a game starts (not with
-  `--test-props`, so that test's prop names stay prop_1..3).
-- The map is generated from a fixed seed (`world.gd`), so every computer builds the same
-  terrain and trees without sending anything. Change the seed or the shape and everyone
-  needs the same version.
+- The full hotbar is granted on spawn and respawn. G asks the host to drop the equipped
+  item as a `pickup_<tool>` prop, and E asks the host to pick one up. The host tracks
+  ownership and confirms both changes. The optional starter props are a car and a donut.
+- The Range ships the same editable Terrain3D regions to every peer. Trees are seeded
+  and use that terrain for placement. Commit terrain edits with the update ZIP so peer
+  collisions match.
 - Tested only with two copies on the same PC. Joining over the real internet is untested.
 
 ## How updates reach players (read before publishing)
@@ -128,6 +128,10 @@ To publish an update:
    The update zip needs that cache, and `.godot/` itself is gitignored.
 3. Run `python tools/make_update.py` from the project folder. Keep older update ZIPs available while GitHub caches their manifests.
 4. Commit `version.txt` and `dist/`, then follow the push rule above.
+
+Starting with v51 the update ships the pinned Terrain3D Windows and Linux x86-64 binaries.
+Existing builds load the matching binary from the verified update. Full exports bundle it
+via the addon.
 
 The updater cannot change `boot.gd`, `project.godot`, export settings or the Godot
 version. Changing any of those means exporting a new full build and sending it to
@@ -161,7 +165,7 @@ has in memory, not what's on disk.
 - `tools/open-godot.sh --headless --script tools/test_combat.gd` checks landing, slow and fast
   prop contacts, player defeat and respawn, and a sparring bot's attacks, health, and ragdoll.
 - `--test-items` (guest; host with plain `--host` and a long `--quit-after`, e.g. 4000, or
-  the host quits first and the guest's props vanish): picks up tools, drops one, uses the
+  the host quits first and the guest's props vanish): checks the loadout, drops and picks up a tool, uses the
   Launcher, then drives the starting car with real key presses and gets out with E.
 - `--test-guns` (not headless, same as `--test-world`): shoots, aims, fires and reloads each gun, then holds the
   Gravity Gun on a crate; prints rounds after each reload and saves `guns_test_*.png` (first and third person).
@@ -179,9 +183,8 @@ has in memory, not what's on disk.
 WASD move (Shift sprint, Ctrl crouch), Space jump, click to capture the mouse, Q spawn
 menu, V VClip flight along your aim (Space up, Ctrl down, Shift doubles speed),
 F5 camera, Esc pause menu.
-Hotbar: you start with only Hands. E picks up a tool lying in the world (two of each lie in
-front of the spawn box; the Q menu spawns more), G drops the one in your hand. 1–9 or
-scroll switches. 1 Hands (click shoves), 2 Gravity Gun (hold click to drag, scroll for
+Hotbar: you spawn with all tools and guns. E picks up a tool lying in the world, and
+G drops the equipped item. 1–9 or scroll switches. 1 Hands (click shoves), 2 Gravity Gun (hold click to drag, scroll for
 distance, hold R to rotate, R + Ctrl snaps 45 degrees, right click freezes it in place;
 grabbing again unfreezes), 3 Launcher (right click picks a prop up and holds it in front of
 you, click fires it; click without holding punts what you aim at), 4 Remover (click
@@ -221,8 +224,10 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 - The mannequin faces +Z, so the model is rotated by PI. Mesh surface 0 is the body
   (player color), surface 1 is the joints.
 - Movement reads physical keys. Q, V and F5 accept keycodes too. Tool number keys are physical.
-- Ground collision must be the trimesh (`create_trimesh_shape`). A HeightMapShape3D was
-  tried and ragdoll shins got stuck inside it, which broke grabbing ragdolls.
+- Terrain3D uses full-map collision so props still have ground when the host camera is
+  far away. Run `tools/test_range.gd` after terrain changes to check region seams, the
+  bowl, and ragdoll pickup. `tools/bake_range.gd` regenerates the layout and paint
+  from code, overwriting edits in the generated regions.
 - On-foot movement uses ground acceleration and friction, directional air acceleration,
   and a 0.28 m step height for static geometry.
 - Fullscreen is a borderless window the size of the screen (`settings.apply_display`), not
@@ -231,7 +236,7 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Update 48 replaced the toy blasters with modelled, textured guns (recorded sounds, ADS, recoil,
+- Update 63 replaced the toy blasters with modelled, textured guns (recorded sounds, ADS, recoil,
   reloads, both hands on the gun), gave the sandbox tools a held model, and replaced the white spawn
   box with a concrete platform. The mannequin's short arms limit how far back the first-person
   shoulders can sit (`VIEW_SHOULDER` in `player.gd`).

@@ -1,7 +1,7 @@
 extends "res://map_geometry.gd"
 
 ## The concrete platform players start on (Range map): same footprint and height as the
-## old white box (main.gd SPAWN_BOX_SIZE), with walkable stairs down both ends.
+## old white box, with walkable stairs down both ends.
 
 const SIZE := Vector3(10.0, 2.0, 4.0)
 const STEPS := 8 # 0.25 m each, under the player's 0.28 m step height

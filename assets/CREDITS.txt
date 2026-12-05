@@ -18,17 +18,22 @@ Excerpt low-passed and mixed into the blast.
 Poly Haven environment textures — CC0 1.0 (https://polyhaven.com/license)
 Aerial Grass Rock: https://polyhaven.com/a/aerial_grass_rock
 Asphalt 03: https://polyhaven.com/a/asphalt_03
+Worn Asphalt by Amal Kumar: https://polyhaven.com/a/worn_asphalt
+Aerial Asphalt 01 by Rob Tuytel: https://polyhaven.com/a/aerial_asphalt_01
 Concrete Floor Worn 001: https://polyhaven.com/a/concrete_floor_worn_001
 Corrugated Iron 02: https://polyhaven.com/a/corrugated_iron_02
 Red Bricks 04: https://polyhaven.com/a/red_bricks_04
 Plywood: https://polyhaven.com/a/plywood
 Color maps were sourced at 1K.
-Range terrain uses Forrest Ground 01, Grass Path 2, Rock Face 03 and Snow 02.
-https://polyhaven.com/a/forrest_ground_01
+Range terrain uses Grass 001 blended with Leafy Grass, Grass Path 2, Rock Face 03 and Snow 02.
+https://ambientcg.com/view?id=Grass001
+https://polyhaven.com/a/leafy_grass
 https://polyhaven.com/a/grass_path_2
 https://polyhaven.com/a/rock_face_03
 https://polyhaven.com/a/snow_02
 Color and roughness are packed together on the meadow, trail and rock textures.
+Grass Medium 01 photo cutouts by Rico Cilliers and Rob Tuytel were packed into the meadow clump atlas.
+https://polyhaven.com/a/grass_medium_01
 
 Sedan mesh, paint, and materials
 Provided from the Casual Driving Simulator project (Models/sedan).

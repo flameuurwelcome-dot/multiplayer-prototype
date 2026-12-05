@@ -10,7 +10,7 @@ const NAMES := ["camera_first_person", "mouse_sensitivity", "invert_y", "fov",
 		"fullscreen", "vsync", "max_fps", "show_fps",
 		"graphics_preset", "render_scale", "upscaler", "msaa", "screen_aa", "taa", "shadows",
 		"shadow_distance", "view_distance", "ambient_occlusion", "indirect_light", "reflections",
-		"global_illumination", "glow", "fog", "texture_filtering", "model_detail", "debanding",
+		"global_illumination", "glow", "fog", "fog_density", "texture_filtering", "model_detail", "debanding",
 		"brightness", "contrast", "saturation", "protogen"]
 
 var camera_first_person := false
@@ -39,6 +39,7 @@ var reflections := false
 var global_illumination := false
 var glow := true
 var fog := true
+var fog_density := 1.0
 var texture_filtering := 3 # 0 off, 1 2x, 2 4x, 3 8x, 4 16x
 var model_detail := 2 # 0 low .. 3 max
 var debanding := true
@@ -52,6 +53,7 @@ var menu_open := false
 var aiming := false # looking down a gun's sights (not saved)
 # Not saved: true while the Q spawn menu is held open (you can still walk, but not look/grab)
 var spawn_menu_open := false
+var hud_hidden := false
 
 
 func load_from_disk() -> void:

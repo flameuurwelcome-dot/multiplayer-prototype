@@ -15,7 +15,6 @@ extends Node3D
 const PORT := 7777
 const ENET_CLIENT_CAPACITY := 4095
 # White box in the middle of the world that players spawn on top of.
-const SPAWN_BOX_SIZE := Vector3(10.0, 2.0, 4.0)
 const SPAWN_HEIGHT := 2.5 # just above the box's top (box is 2 tall)
 const FPS_REPORT_PATH := "user://focus-performance.txt"
 
@@ -29,15 +28,17 @@ const ObjMenu := preload("res://obj_import_menu.gd")
 const AvatarMenu := preload("res://avatar_import_menu.gd")
 const WorldScript := preload("res://world.gd")
 const MarketWorld := preload("res://market_world.gd")
+const StudioWorld := preload("res://studio.gd")
+const StudioMenu := preload("res://studio_menu.gd")
 const SessionRules := preload("res://session_rules.gd")
 const HostSetup := preload("res://host_setup.gd")
 const SandboxConsole := preload("res://sandbox_console.gd")
+const PhotoMode := preload("res://photo_mode.gd")
 const Combat := preload("res://combat.gd")
 const ToolItems := preload("res://items.gd")
 const AtmosphereScript := preload("res://atmosphere.gd")
 const Car := preload("res://car.gd")
 const InterfaceTheme := preload("res://interface_theme.tres")
-const LobbyMannequin := preload("res://assets/mannequin.glb")
 
 var players_root: Node3D
 var world: Node3D
@@ -65,14 +66,9 @@ var lobby_content: Control
 var map_select: OptionButton
 var host_setup: HostSetup
 var sandbox_console: SandboxConsole
-var lobby_camera: Camera3D
-var lobby_preview: Node3D
-var lobby_time := 0.0
-var lobby_card: PanelContainer
-var lobby_dragging := false
-var lobby_orbit := Vector2.ZERO
-var lobby_orbit_velocity := Vector2.ZERO
-var lobby_pointer := Vector2.ZERO
+var studio_menu: StudioMenu
+var photo_mode: PhotoMode
+var hud_layer: CanvasLayer
 var lobby_tween: Tween
 var settings_button: Button
 var host_button: Button
@@ -100,21 +96,20 @@ func _ready() -> void:
 	online = OnlineScript.new()
 	add_child(online)
 
-	_set_world(session_rules.map)
-
 	players_root = Node3D.new()
 	players_root.name = "Players"
 	add_child(players_root)
 
-	_build_lobby_preview()
-	settings.apply_graphics(get_viewport())
 	_build_ui()
+	settings.apply_graphics(get_viewport())
 	_show_lobby_actions()
 
 	pause_menu = PauseMenuScript.new()
 	pause_menu.settings = settings
 	pause_menu.leave_requested.connect(_on_leave_requested)
 	pause_menu.respawn_requested.connect(_on_respawn_requested)
+	pause_menu.photo_requested.connect(_on_photo_requested)
+	pause_menu.pose_selected.connect(_on_pose_selected)
 	pause_menu.avatar_requested.connect(_open_avatar_menu)
 	pause_menu.lobby_settings_closed.connect(func() -> void:
 		_show_lobby_actions()
@@ -131,6 +126,12 @@ func _ready() -> void:
 	combat.props = props
 	props.combat = combat
 	add_child(combat)
+	photo_mode = PhotoMode.new()
+	photo_mode.closed.connect(func() -> void:
+		_sync_hud()
+		pause_menu.open_pause()
+	)
+	add_child(photo_mode)
 
 	spawn_menu = SpawnMenuScript.new()
 	spawn_menu.settings = settings
@@ -153,9 +154,11 @@ func _ready() -> void:
 	avatar_menu = AvatarMenu.new()
 	avatar_menu.props = props
 	avatar_menu.closed.connect(_close_avatar_menu)
+	avatar_menu.saved_model_changed.connect(_sync_studio_avatar)
 	props.avatar_import_result.connect(avatar_menu.finish)
 	props.avatar_changed.connect(_on_avatar_changed)
 	add_child(avatar_menu)
+	_sync_studio_avatar.call_deferred()
 
 	sandbox_console = SandboxConsole.new()
 	sandbox_console.settings = settings
@@ -183,17 +186,6 @@ func _process(delta: float) -> void:
 		if _clock_sync_left <= 0.0:
 			_clock_sync_left = 12.0
 			_apply_clock.rpc(atmosphere.hour, true)
-	if menu.visible:
-		lobby_time += delta
-		if not lobby_dragging:
-			lobby_orbit += lobby_orbit_velocity * delta
-			lobby_orbit_velocity *= exp(-6.0 * delta)
-		lobby_orbit.x = wrapf(lobby_orbit.x, -PI, PI)
-		lobby_orbit.y = clampf(lobby_orbit.y, -1.15, 1.8)
-		var bounds := get_viewport().get_visible_rect().size
-		var pointer := (get_viewport().get_mouse_position() / bounds - Vector2(0.5, 0.5)).clamp(-Vector2.ONE, Vector2.ONE)
-		lobby_pointer = lobby_pointer.lerp(pointer, 1.0 - exp(-8.0 * delta))
-		_move_lobby_camera()
 	crosshair.visible = pause_menu.in_game and not combat.is_local_downed() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not settings.aiming
 	fps_label.visible = settings.show_fps
 	if settings.show_fps:
@@ -203,22 +195,25 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if _fps_test_running and event is InputEventMouseMotion:
 		_fps_mouse_motion_events += 1
-	if not is_instance_valid(lobby_card) or not menu.visible or not lobby_content.visible:
-		lobby_dragging = false
+	var key := event as InputEventKey
+	if not key or not key.pressed or key.echo or not pause_menu or not pause_menu.in_game:
 		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.pressed and not lobby_card.get_global_rect().has_point(event.position):
-			lobby_dragging = true
-			lobby_orbit_velocity = Vector2.ZERO
-			get_viewport().set_input_as_handled()
-		elif not event.pressed and lobby_dragging:
-			lobby_dragging = false
-			get_viewport().set_input_as_handled()
-	elif event is InputEventMouseMotion and lobby_dragging:
-		var motion: Vector2 = event.relative * Vector2(-0.008, 0.022)
-		lobby_orbit += motion
-		lobby_orbit_velocity = (motion * 22.0).limit_length(4.0)
-		get_viewport().set_input_as_handled()
+	match key.keycode:
+		KEY_F1:
+			settings.hud_hidden = not settings.hud_hidden
+			if settings.hud_hidden and pause_menu.poses_root.visible:
+				pause_menu.close_poses()
+			_sync_hud()
+		KEY_F2:
+			if pause_menu.poses_root.visible:
+				pause_menu.close_poses()
+			elif not settings.spawn_menu_open and (not settings.menu_open or photo_mode.active):
+				var player = players_root.get_node_or_null(str(multiplayer.get_unique_id()))
+				if player and player.motion and player.health > 0 and player.driving_car.is_empty():
+					pause_menu.open_poses(player.motion.static_pose)
+		_:
+			return
+	get_viewport().set_input_as_handled()
 
 
 # Lets a shortcut start the game already hosting or joining (used by "Test multiplayer.bat"):
@@ -274,7 +269,7 @@ func _host(rules := {}) -> void:
 	_spawn_player(1) # the host is always ID 1
 	_enter_game("Hosting", "Getting a room code…")
 	if session_rules.starter_props and not "--test-props" in OS.get_cmdline_user_args():
-		props.spawn_starting_items() # a car and tools to pick up, near the spawn box
+		props.spawn_starting_props()
 
 	var code: String = await online.open_room(peer, PORT, public_address)
 	if multiplayer.multiplayer_peer != peer:
@@ -308,6 +303,7 @@ func _join_with_code(code: String) -> void:
 	_set_status("Looking for room %s... (can take ~10 seconds)" % code)
 	var error: String = await online.join_room(code)
 	if not error.is_empty():
+		_unload_world()
 		_set_buttons_disabled(false)
 		_set_status(error)
 	# On success, _on_connected_to_server() has already put us in the game.
@@ -326,6 +322,9 @@ func _join(address: String) -> void:
 
 
 func _leave_game(message: String) -> void:
+	photo_mode.close_to_game()
+	if world is StudioWorld:
+		world.console.close()
 	combat.reset()
 	avatar_menu.session_ended()
 	sandbox_console.in_game = false
@@ -340,17 +339,18 @@ func _leave_game(message: String) -> void:
 	online.close()
 	pause_menu.in_game = false
 	pause_menu.close_all()
+	settings.hud_hidden = false
+	_sync_hud()
 	_remove_all_players()
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_clear_notifications()
+	_unload_world()
 	menu.show()
 	session_rules = SessionRules.DEFAULTS.duplicate()
 	props.session_rules = session_rules
-	_preview_selected_map()
-	lobby_camera.make_current()
 	_show_lobby_actions()
 	_set_buttons_disabled(false)
 	_set_status(message)
@@ -421,6 +421,8 @@ func _on_peer_connected(id: int) -> void:
 	if multiplayer.is_server():
 		props.send_everything_to(id) # show the newcomer what's already been spawned
 		combat.send_state_to(id)
+		if world is StudioWorld:
+			world.lighting.send_to(id)
 	if pause_menu.in_game:
 		_notify("A player joined")
 
@@ -447,7 +449,7 @@ func _on_connection_failed() -> void:
 	if online.is_joining:
 		return # online.gd is trying several addresses and handles its own failures
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
-	_preview_selected_map()
+	_unload_world()
 	_set_buttons_disabled(false)
 	var error: String = online.compatibility_error
 	_set_status(error if not error.is_empty() else "Couldn't connect. Check the IP address and that the host has clicked Host.")
@@ -468,6 +470,35 @@ func _on_respawn_requested() -> void:
 	if player:
 		player.respawn()
 		pause_menu.resume()
+
+
+func _on_photo_requested() -> void:
+	var player := players_root.get_node_or_null(str(multiplayer.get_unique_id())) as CharacterBody3D
+	if not player or not pause_menu.in_game:
+		return
+	pause_menu.close_all()
+	photo_mode.open(player, players_root)
+	_sync_hud()
+
+
+func _on_pose_selected(pose: StringName) -> void:
+	var player = players_root.get_node_or_null(str(multiplayer.get_unique_id()))
+	if player:
+		player.set_static_pose(pose)
+
+
+func _sync_hud() -> void:
+	var visible_hud: bool = not settings.hud_hidden and not photo_mode.active
+	hud_layer.visible = visible_hud or not pause_menu.in_game
+	combat.hud.visible = pause_menu.in_game and visible_hud and not (world is StudioWorld and world.console.is_processing())
+	download_stack.get_parent().visible = visible_hud
+	for player in players_root.get_children():
+		player._update_name_tag_visibility()
+		if player.inventory:
+			player.inventory.visible = visible_hud
+	if world is StudioWorld:
+		world.console.set_hud_hidden(not visible_hud)
+	photo_mode.set_hud_hidden(settings.hud_hidden)
 
 
 func _open_avatar_menu(from_settings: bool) -> void:
@@ -550,6 +581,8 @@ func _spawn_player(id: int) -> void:
 	if not appearance.is_empty():
 		player.set_avatar(appearance)
 	combat.player_added(id)
+	if photo_mode.active:
+		player.set_photo_view(true)
 	_update_player_count()
 
 
@@ -566,18 +599,31 @@ func _remove_all_players() -> void:
 func _set_world(map_id: String) -> void:
 	if map_id == _world_map:
 		return
-	if world:
-		remove_child(world)
-		world.queue_free()
+	_unload_world()
 	_world_map = map_id
-	world = MarketWorld.new() if map_id == "market" else WorldScript.new()
+	match map_id:
+		"studio":
+			world = StudioWorld.new()
+		"market":
+			world = MarketWorld.new()
+		_:
+			world = WorldScript.new()
 	world.name = "World"
 	add_child(world)
 	atmosphere = world.get_node("Atmosphere")
 	if map_id == "range":
 		_build_spawn_box()
-	if lobby_camera:
-		settings.apply_graphics(get_viewport())
+	settings.apply_graphics(get_viewport())
+
+
+func _unload_world() -> void:
+	if not world:
+		return
+	remove_child(world)
+	world.queue_free()
+	world = null
+	atmosphere = null
+	_world_map = ""
 
 
 # The concrete platform in the middle of the world. Players start on top of it.
@@ -591,45 +637,13 @@ func _build_spawn_box() -> void:
 # UI (menu + in-game overlay), built in code so there are no extra scene files
 # ---------------------------------------------------------------------------
 
-func _build_lobby_preview() -> void:
-	lobby_preview = Node3D.new()
-	add_child(lobby_preview)
-
-	for side in [-1, 1]:
-		var mannequin := LobbyMannequin.instantiate() as Node3D
-		lobby_preview.add_child(mannequin)
-		mannequin.position = Vector3(side * 3.7, SPAWN_BOX_SIZE.y, 0.1) # either side of the menu card
-		mannequin.rotation.y = -side * 0.35
-		var animation := mannequin.find_child("AnimationPlayer", true, false) as AnimationPlayer
-		if animation:
-			animation.add_animation_library(&"motion", preload("res://assets/player_motion.res"))
-			animation.play(&"motion/idle")
-
-	lobby_camera = Camera3D.new()
-	lobby_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	lobby_camera.fov = 43
-	lobby_camera.h_offset = 0.0 # menu card in the middle, a mannequin either side
-	add_child(lobby_camera)
-	_move_lobby_camera()
-	lobby_camera.make_current()
-
-
-func _move_lobby_camera() -> void:
-	if _world_map == "market":
-		var orbit := 0.50 + sin(lobby_time * 0.11) * 0.14 + lobby_orbit.x * 0.12 + lobby_pointer.x * 0.055
-		lobby_camera.fov = 52
-		lobby_camera.position = Vector3(-5 + sin(orbit) * 63, 13.0 + lobby_orbit.y, -21 + cos(orbit) * 63)
-		lobby_camera.look_at(Vector3(2, 2.6, -23))
-		return
-	lobby_camera.fov = 43
-	var angle := 0.47 + sin(lobby_time * 0.19) * 0.20 + lobby_pointer.x * 0.12 + lobby_orbit.x
-	var height := 5.3 + lobby_orbit.y + lobby_pointer.y * 0.38
-	lobby_camera.position = Vector3(sin(angle) * 10.5, height, cos(angle) * 10.5)
-	lobby_camera.look_at(Vector3(0.0, 1.6, 0.0))
+func _sync_studio_avatar() -> void:
+	studio_menu.set_avatar(avatar_menu.saved_avatar())
 
 
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
+	hud_layer = layer
 	add_child(layer)
 
 	menu = Control.new()
@@ -637,16 +651,39 @@ func _build_ui() -> void:
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(menu)
 
-	# One card in the middle of the screen, between the two mannequins.
-	lobby_content = CenterContainer.new()
-	lobby_content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	studio_menu = StudioMenu.new()
+	menu.add_child(studio_menu)
+
+	var shade := TextureRect.new()
+	shade.name = "TitleShade"
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	var falloff := GradientTexture2D.new()
+	falloff.width = 512
+	falloff.height = 1
+	falloff.gradient = Gradient.new()
+	falloff.gradient.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CUBIC
+	falloff.gradient.offsets = PackedFloat32Array([0.0, 0.38, 0.62, 1.0])
+	falloff.gradient.colors = PackedColorArray([
+		Color(0, 0, 0, 0.86), Color(0, 0, 0, 0.78), Color(0, 0, 0, 0.56), Color(0, 0, 0, 0),
+	])
+	shade.texture = falloff
+	menu.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	shade.offset_right = 640.0
+
+	var margin := MarginContainer.new()
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_theme_constant_override("margin_left", 42)
+	lobby_content = margin
 	menu.add_child(lobby_content)
-	lobby_card = PanelContainer.new()
-	lobby_content.add_child(lobby_card)
+	lobby_content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var layout := VBoxContainer.new()
-	layout.custom_minimum_size.x = 340
+	layout.custom_minimum_size.x = 316
+	layout.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	layout.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	layout.add_theme_constant_override("separation", 14)
-	lobby_card.add_child(layout)
+	lobby_content.add_child(layout)
 	_build_lobby_actions(layout)
 	host_setup = HostSetup.new()
 	menu.add_child(host_setup)
@@ -680,7 +717,6 @@ func _build_lobby_actions(box: VBoxContainer) -> void:
 	title.theme_type_variation = &"TechnicalLabel"
 	title.add_theme_font_size_override("font_size", 39)
 	title.add_theme_constant_override("line_spacing", -10)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
 	map_select = OptionButton.new()
@@ -691,7 +727,6 @@ func _build_lobby_actions(box: VBoxContainer) -> void:
 	map_select.item_selected.connect(func(index: int) -> void:
 		_host_draft.map = map_select.get_item_metadata(index)
 		_host_draft.hour = 21.5 if _host_draft.map == "market" else SessionRules.DEFAULTS.hour
-		_preview_selected_map()
 	)
 	box.add_child(map_select)
 
@@ -701,12 +736,6 @@ func _build_lobby_actions(box: VBoxContainer) -> void:
 	host_button.custom_minimum_size.y = 50
 	host_button.pressed.connect(_open_host_setup)
 	box.add_child(host_button)
-
-	var or_label := Label.new()
-	or_label.text = "or join a friend"
-	or_label.theme_type_variation = &"MutedLabel"
-	or_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(or_label)
 
 	var join_row := HBoxContainer.new()
 	box.add_child(join_row)
@@ -727,7 +756,7 @@ func _build_lobby_actions(box: VBoxContainer) -> void:
 	status_label.theme_type_variation = &"AccentLabel"
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	status_label.custom_minimum_size.x = 340 # wrap instead of widening the card
+	status_label.custom_minimum_size.x = 316
 	status_label.hide()
 	box.add_child(status_label)
 
@@ -883,13 +912,6 @@ func _on_main_menu_settings_pressed() -> void:
 	pause_menu.open_settings(true)
 
 
-func _preview_selected_map() -> void:
-	_set_world(_host_draft.map)
-	atmosphere.configure(_host_draft.hour, false)
-	lobby_preview.visible = _world_map == "range"
-	_move_lobby_camera()
-
-
 func _open_host_setup() -> void:
 	lobby_content.hide()
 	host_setup.open(_host_draft)
@@ -913,12 +935,11 @@ func _show_lobby_actions() -> void:
 func _enter_game(title: String, details := "") -> void:
 	pause_menu.match_connection.text = title if details.is_empty() else "%s\n%s" % [title, details]
 	menu.hide()
-	lobby_preview.hide()
 	pause_menu.close_all()
 	pause_menu.in_game = true
 	spawn_menu.in_game = true
 	sandbox_console.in_game = true
-	combat.hud.show()
+	_sync_hud()
 	sandbox_console.cheats_enabled = multiplayer.is_server() and session_rules.cheats
 	get_viewport().gui_release_focus()
 	_set_status("")
@@ -990,11 +1011,10 @@ func _run_sandbox_command(text: String) -> void:
 			sandbox_console.write("Props cleared.")
 		"give":
 			if player:
-				for tool: String in ToolItems.DROPPABLE:
-					player.inventory.add_tool(tool)
-				for gun: String in ToolItems.Guns.IDS:
-					if combat.grant_gun(1, gun):
-						player.inventory.add_tool(gun)
+				for tool: String in ToolItems.LOADOUT:
+					if tool != "hands":
+						combat.grant_item(multiplayer.get_unique_id(), tool)
+						player.inventory.add_tool(tool)
 				sandbox_console.write("Tools and guns added to your hotbar.")
 		"spawn":
 			if not props._is_known_kind(argument):
@@ -1083,7 +1103,7 @@ func _run_props_test() -> void:
 
 
 # Developer test for a guest (host with plain  -- --host , guest with
-# -- --join 127.0.0.1 --test-items): picks up tools, drops one, uses the Launcher,
+# -- --join 127.0.0.1 --test-items): checks the loadout, drops and picks up a tool, uses the Launcher,
 # then gets in the host's starting car, drives it with the real keys and gets out with E.
 func _run_items_test() -> void:
 	while not pause_menu.in_game:
@@ -1097,23 +1117,30 @@ func _run_items_test() -> void:
 		return ""
 	var count_kind := func(kind: String) -> int:
 		return props.get_children().filter(func(p): return p.get_meta("kind") == kind).size()
-	print("ITEMS TEST starting items: ", props.get_children().map(func(p): return str(p.get_meta("kind"))))
-	print("ITEMS TEST inventory at start: ", me.inventory.owned)
-
-	# Pick up a Launcher and a Gravity Gun.
-	for kind in ["pickup_launcher", "pickup_gravity"]:
-		props.request_pickup(find_kind.call(kind))
-		await get_tree().create_timer(0.4).timeout
-	print("ITEMS TEST after picking up 2 tools: inventory %s, holding %s, launchers left %d, gravity guns left %d" % [
-			me.inventory.owned, me.inventory.current_tool(), count_kind.call("pickup_launcher"), count_kind.call("pickup_gravity")])
-	# G drops the one in your hand.
+	var press := func(key: Key, down: bool) -> void:
+		var event := InputEventKey.new()
+		event.physical_keycode = key
+		event.keycode = key
+		event.pressed = down
+		Input.parse_input_event(event)
+	assert(me.inventory.owned == ToolItems.LOADOUT)
+	for kind: String in ToolItems.pickup_kinds():
+		assert(count_kind.call(kind) == 0)
+	me.inventory.select_slot(ToolItems.TOOLS.gravity.slot)
+	press.call(KEY_G, true)
+	press.call(KEY_G, false)
+	await get_tree().create_timer(0.4).timeout
+	assert(not me.inventory.has_tool("gravity") and me.inventory.current_tool() == "hands")
+	assert(count_kind.call("pickup_gravity") == 1)
+	props.request_pickup(find_kind.call("pickup_gravity"))
+	await get_tree().create_timer(0.4).timeout
+	assert(me.inventory.has_tool("gravity") and count_kind.call("pickup_gravity") == 0)
 	me._drop_tool()
 	await get_tree().create_timer(0.4).timeout
-	print("ITEMS TEST after G: inventory %s, holding %s, gravity guns lying around %d" % [
-			me.inventory.owned, me.inventory.current_tool(), count_kind.call("pickup_gravity")])
+	print("ITEMS TEST verified the loadout, G drop and pickup")
 
 	# Launcher: hold a pickup in front, then fire it.
-	var target: String = find_kind.call("pickup_remover")
+	var target: String = find_kind.call("pickup_gravity")
 	var item: Node3D = props.get_node(target).get_meta("bodies")[0]
 	var hold_spot := Vector3(0, 2.0, -8)
 	props.begin_grab(target, 0, Vector3.ZERO, hold_spot)
@@ -1135,12 +1162,6 @@ func _run_items_test() -> void:
 			me.driving_car, me.capsule_node.disabled, me.global_position.distance_to(chassis.global_transform * me.Car.SEAT),
 			me._gun, is_instance_valid(me._gun_model) and me._gun_model.visible])
 	var start := chassis.global_position
-	var press := func(key: Key, down: bool) -> void:
-		var event := InputEventKey.new()
-		event.physical_keycode = key
-		event.keycode = key
-		event.pressed = down
-		Input.parse_input_event(event)
 	press.call(KEY_W, true)
 	for i in 8:
 		await get_tree().create_timer(0.25).timeout
@@ -1227,6 +1248,7 @@ func _run_car_test() -> void:
 func _start_offline_test_game() -> void:
 	if "--host" in OS.get_cmdline_user_args():
 		return
+	_apply_session(session_rules)
 	_spawn_player(1)
 	_enter_game("Testing")
 
@@ -1354,8 +1376,7 @@ func _run_ui_test() -> void:
 	_set_status("Couldn't connect. Check the IP address and that the host has clicked Host.")
 	await snap.call("main_menu_status")
 	# In game without opening the network port (offline counts as the host, ID 1).
-	_spawn_player(1)
-	_enter_game("Hosting")
+	_start_offline_test_game()
 	pause_menu.match_connection.text = "Room code: ABC123\nSame Wi-Fi IP: 192.168.1.20"
 	await get_tree().create_timer(1.0).timeout
 	players_root.get_node("1").inventory.add_tool("gravity")
@@ -1419,8 +1440,12 @@ func _run_ui_test() -> void:
 # Developer test (run with  -- --test-world, not headless): checks the ground is solid
 # where it should be, then saves a few screenshots of the map to the user:// folder.
 func _run_world_test() -> void:
-	set_process(false) # stop the lobby camera from moving
+	set_process(false)
 	menu.hide()
+	_set_world("range")
+	var lobby_camera := Camera3D.new()
+	add_child(lobby_camera)
+	lobby_camera.make_current()
 	await get_tree().physics_frame
 	var space := get_world_3d().direct_space_state
 	for spot in [Vector2(0, 8), Vector2(60, 60), Vector2(150, 30), Vector2(280, 0), Vector2(-200, 100), Vector2(0, -320)]:
@@ -1457,7 +1482,7 @@ func _run_world_test() -> void:
 	var hud_path := ProjectSettings.globalize_path("user://world_test_hud.png")
 	get_viewport().get_texture().get_image().save_png(hud_path)
 	print("WORLD TEST screenshot ", hud_path)
-	# The starting car and tool pickups.
+	# The starting car and donut.
 	lobby_camera.position = Vector3(4, 4, -11)
 	lobby_camera.look_at(Vector3(4, 0.5, 2))
 	lobby_camera.make_current()
@@ -1485,6 +1510,9 @@ func _run_guns_test() -> void:
 	while not pause_menu.in_game:
 		await get_tree().process_frame
 	var me = players_root.get_node("1")
+	var close_camera := Camera3D.new() # for third-person close-ups
+	close_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(close_camera)
 	var was_first_person: bool = settings.camera_first_person
 	settings.camera_first_person = true
 	var spot := Vector3(12.0, 0.0, 14.0)
@@ -1500,7 +1528,7 @@ func _run_guns_test() -> void:
 		get_viewport().get_texture().get_image().save_png(path)
 		print("GUNS TEST screenshot ", path)
 	for id in ["pistol", "shotgun", "rifle"]:
-		combat.grant_gun(1, id)
+		combat.grant_item(1, id)
 		me.inventory.add_tool(id)
 		await get_tree().create_timer(0.8).timeout
 		await shoot.call(id + "_hip")
@@ -1532,12 +1560,12 @@ func _run_guns_test() -> void:
 		settings.camera_first_person = false
 		for frame in 10:
 			await get_tree().process_frame
-		lobby_camera.fov = 40
-		lobby_camera.make_current()
+		close_camera.fov = 40
+		close_camera.make_current()
 		var hands: Vector3 = me.gun_eye() + Vector3(0.3, -0.25, 0.0)
 		for view in [["side", Vector3(0.1, 0.15, 1.1)], ["front", Vector3(1.0, 0.1, -0.7)]]:
-			lobby_camera.position = hands + view[1]
-			lobby_camera.look_at(hands)
+			close_camera.position = hands + view[1]
+			close_camera.look_at(hands)
 			await shoot.call(id + "_third_" + view[0])
 		settings.camera_first_person = true
 		me.camera.make_current()
@@ -1554,9 +1582,9 @@ func _run_guns_test() -> void:
 	settings.camera_first_person = false
 	for frame in 10:
 		await get_tree().process_frame
-	lobby_camera.make_current()
-	lobby_camera.position = me.gun_eye() + Vector3(0.4, 0.1, 1.0)
-	lobby_camera.look_at(me.gun_eye() + Vector3(0.3, -0.25, 0.0))
+	close_camera.make_current()
+	close_camera.position = me.gun_eye() + Vector3(0.4, 0.1, 1.0)
+	close_camera.look_at(me.gun_eye() + Vector3(0.3, -0.25, 0.0))
 	await shoot.call("tool_third")
 	settings.camera_first_person = was_first_person
 	get_tree().quit()

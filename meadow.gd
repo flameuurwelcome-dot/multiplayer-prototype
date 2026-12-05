@@ -1,164 +1,192 @@
 extends Node3D
 
-const GRASS := preload("res://meadow.gdshader")
-const CELL_SIZE := 18.0
-const REACH := [Vector2(36, 0), Vector2(51, 20), Vector2(66, 29), Vector2(85, 40)]
-const GRID := [26, 38]
-const TINT_DRY := Color("#9a9166")
-const TINT_FRESH := Color("#586a35")
+const PLANT := preload("res://meadow_particles.gdshader")
+const LEAF := preload("res://meadow.gdshader")
+const BLADE := preload("res://assets/range/surfaces/blade.png")
+const NEAR_REACH := [10.0, 12.0, 15.0, 17.0]
+const MID_REACH := [26.0, 34.0, 43.0, 50.0]
+const TIER_CELL := [6.0, 14.0]
+const TIER_GRID := [5, 7]
+const TIER_ROWS := [27, 29]
+const CAMERA_STEP := 0.5
+const BLADES_EXTENT := 0.65
 
-var placement: Callable
-var _cells: Dictionary[Vector3i, MultiMeshInstance3D] = {}
-var _pending: Array[Vector3i] = []
-var _generating_around := Vector2i(99999, 99999)
-var _materials: Array[ShaderMaterial] = []
-var _meshes: Array[Mesh] = []
+var terrain: Node3D
 var _detail := 2
+var _emitters: Array[GPUParticles3D] = []
+var _tiles: Array[Vector2i] = []
+var _bounds: Array[AABB] = []
+var _last_camera := Vector3.INF
+var _leaf: ShaderMaterial
+var _ground: Object
+var _vertex_spacing: float
 
 
 func _ready() -> void:
 	add_to_group("meadow")
+	_leaf = ShaderMaterial.new()
+	_leaf.shader = LEAF
+	_leaf.set_shader_parameter("blade_texture", BLADE)
+	_ground = terrain.get("data")
+	_vertex_spacing = terrain.get("vertex_spacing")
+	var map_size: int = terrain.get("region_size")
 	for tier in 2:
 		var material := ShaderMaterial.new()
-		material.shader = GRASS
-		_materials.append(material)
-		_meshes.append(_blade_mesh(tier > 0))
-	_set_reach()
+		material.shader = PLANT
+		material.set_shader_parameter("region_size", map_size)
+		material.set_shader_parameter("region_map", _ground.get_region_map())
+		material.set_shader_parameter("vertex_spacing", _vertex_spacing)
+		var rid := material.get_rid()
+		RenderingServer.material_set_param(rid, "height_maps", _ground.get_height_maps_rid())
+		RenderingServer.material_set_param(rid, "control_maps", _ground.get_control_maps_rid())
+		material.set_shader_parameter("rows", TIER_ROWS[tier])
+		material.set_shader_parameter("spacing", TIER_CELL[tier] / float(TIER_ROWS[tier]))
+		material.set_shader_parameter("mid_tier", tier == 1)
+		var blades := _tuft_mesh(tier == 0)
+		for i in TIER_GRID[tier] * TIER_GRID[tier]:
+			var tuft := GPUParticles3D.new()
+			tuft.amount = TIER_ROWS[tier] * TIER_ROWS[tier]
+			tuft.lifetime = 600.0
+			tuft.explosiveness = 1.0
+			tuft.fixed_fps = 12
+			tuft.preprocess = 1.0 / 12.0
+			tuft.process_material = material
+			tuft.draw_pass_1 = blades
+			tuft.material_override = _leaf
+			tuft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			tuft.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+			tuft.emitting = false
+			tuft.hide()
+			add_child(tuft)
+			_emitters.append(tuft)
+			_tiles.append(Vector2i(2147483647, 2147483647))
+			_bounds.append(AABB())
+	_apply_ranges()
 
 
 func set_detail(detail: int) -> void:
-	if detail == _detail:
-		return
-	_detail = detail
-	_set_reach()
-	_generating_around = Vector2i(99999, 99999)
+	if detail != _detail:
+		_detail = detail
+		_last_camera = Vector3.INF
+		_apply_ranges()
 
 
-func _set_reach() -> void:
-	for tier in _materials.size():
-		var reach: float = REACH[_detail][tier]
-		_materials[tier].set_shader_parameter("reach", Vector2(reach * 0.72, reach))
-	for key in _cells:
-		var visual := _cells[key]
-		if is_instance_valid(visual):
-			visual.visibility_range_end = float(REACH[_detail][key.z]) + CELL_SIZE
+func _apply_ranges() -> void:
+	_leaf.set_shader_parameter("reach", Vector2(NEAR_REACH[_detail], MID_REACH[_detail]))
 
 
 func _process(_delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if not camera:
 		return
-	var position := to_local(camera.global_position)
-	var cell := Vector2i((Vector2(position.x, position.z) / CELL_SIZE).floor())
-	if cell != _generating_around:
-		_generating_around = cell
-		_queue_nearby(cell)
-	if not _pending.is_empty():
-		_build_cell(_pending.pop_front())
-
-
-func _queue_nearby(center: Vector2i) -> void:
-	_pending.clear()
-	for key in _cells.keys():
-		var reach: float = REACH[_detail][key.z]
-		if reach == 0.0 or Vector2(key.x - center.x, key.y - center.y).length() * CELL_SIZE > reach + 2.6 * CELL_SIZE:
-			if is_instance_valid(_cells[key]):
-				_cells[key].queue_free()
-			_cells.erase(key)
-	for tier in 2:
-		var reach: float = REACH[_detail][tier]
-		if reach == 0.0:
-			continue
-		var radius := ceili(reach / CELL_SIZE + 1.5)
-		for z in range(-radius, radius + 1):
-			for x in range(-radius, radius + 1):
-				var key := Vector3i(center.x + x, center.y + z, tier)
-				if not _cells.has(key) and Vector2(x, z).length() * CELL_SIZE <= reach + 1.5 * CELL_SIZE:
-					_pending.append(key)
-	_pending.sort_custom(func(a: Vector3i, b: Vector3i) -> bool:
-		return Vector2i(a.x, a.y).distance_squared_to(center) < Vector2i(b.x, b.y).distance_squared_to(center))
-
-
-func _build_cell(key: Vector3i) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(key)
-	var tier := key.z
-	var count: int = GRID[tier]
-	var spacing := CELL_SIZE / count
-	var origin := Vector2(key.x, key.y) * CELL_SIZE
-	var data := PackedFloat32Array()
-	data.resize(count * count * 16)
-	data.fill(0.0)
-	var written := 0
-	var lowest := INF
-	var highest := -INF
-	for row in count:
-		for column in count:
-			var point := Vector2(column + rng.randf(), row + rng.randf()) * spacing
-			var sample: Vector2 = placement.call(origin + point)
-			if rng.randf() >= sample.y:
-				continue
-			var yaw := rng.randf() * TAU
-			var width := rng.randf_range(0.72, 1.38)
-			var height := rng.randf_range(0.45, 1.37)
-			var u := cos(yaw) * width
-			var v := sin(yaw) * width
-			var tint := TINT_FRESH.lerp(TINT_DRY, pow(rng.randf(), 2.1)).srgb_to_linear()
-			lowest = minf(lowest, sample.x)
-			highest = maxf(highest, sample.x)
-			data[written] = u
-			data[written + 2] = v
-			data[written + 3] = point.x
-			data[written + 5] = height
-			data[written + 7] = sample.x - 0.022
-			data[written + 8] = -v
-			data[written + 10] = u
-			data[written + 11] = point.y
-			data[written + 12] = tint.r
-			data[written + 13] = tint.g
-			data[written + 14] = tint.b
-			data[written + 15] = 1.0
-			written += 16
-	# Remember empty cells too, including building footprints and the test platform.
-	_cells[key] = null
-	if written == 0:
+	var cam := camera.global_position
+	if cam.distance_squared_to(_last_camera) < CAMERA_STEP * CAMERA_STEP:
 		return
-	data.resize(written)
-	var multimesh := MultiMesh.new()
-	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.use_colors = true
-	multimesh.mesh = _meshes[tier]
-	multimesh.instance_count = written / 16
-	multimesh.buffer = data
-	multimesh.custom_aabb = AABB(Vector3(-0.6, lowest - 0.1, -0.6),
-		Vector3(CELL_SIZE + 1.2, highest - lowest + 0.85, CELL_SIZE + 1.2))
-	var visual := MultiMeshInstance3D.new()
-	visual.multimesh = multimesh
-	visual.material_override = _materials[tier]
-	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	visual.position = Vector3(origin.x, 0.0, origin.y)
-	visual.visibility_range_end = float(REACH[_detail][tier]) + CELL_SIZE
-	add_child(visual)
-	_cells[key] = visual
+	_last_camera = cam
+	var offset := 0
+	for tier in 2:
+		var cell: float = TIER_CELL[tier]
+		var grid: int = TIER_GRID[tier]
+		var snapped := Vector2i((Vector2(cam.x, cam.z) / cell).round())
+		var reach: float = (NEAR_REACH[_detail] if tier == 0 else MID_REACH[_detail]) + CAMERA_STEP
+		var near_cutoff: float = 0.0 if tier == 0 else NEAR_REACH[_detail] * 0.34 - CAMERA_STEP
+		for i in grid * grid:
+			var tile := snapped + Vector2i(i % grid - (grid >> 1), i / grid - (grid >> 1))
+			# Keep overlapping tiles in their existing slots when the camera crosses a cell edge.
+			var slot := offset + posmod(tile.y, grid) * grid + posmod(tile.x, grid)
+			var emitter := _emitters[slot]
+			var changed := _tiles[slot] != tile
+			if changed:
+				_tiles[slot] = tile
+				var center := Vector2(tile) * cell
+				var position := Vector3(center.x, 0.0, center.y)
+				_bounds[slot] = _tile_bounds(center, cell)
+				emitter.global_position = position
+				emitter.reset_physics_interpolation()
+				emitter.visibility_aabb = AABB(_bounds[slot].position - position, _bounds[slot].size)
+			var bounds := _bounds[slot]
+			var farthest := (cam - bounds.position).abs().max((cam - bounds.end).abs())
+			var visible := bounds.has_volume() and cam.distance_squared_to(cam.clamp(bounds.position, bounds.end)) < reach * reach
+			visible = visible and farthest.length_squared() > near_cutoff * near_cutoff
+			if visible and (changed or not emitter.visible):
+				emitter.restart(true)
+			emitter.visible = visible
+		offset += grid * grid
 
 
-func _blade_mesh(close_up: bool) -> Mesh:
+func _tile_bounds(center: Vector2, cell: float) -> AABB:
+	var half_cell := Vector2.ONE * (cell * 0.5)
+	var first := Vector2i(((center - half_cell) / _vertex_spacing).floor())
+	var last := Vector2i(((center + half_cell) / _vertex_spacing).ceil())
+	var low := INF
+	var high := -INF
+	var can_grow := false
+	for z in range(first.y, last.y + 1):
+		for x in range(first.x, last.x + 1):
+			var point := Vector3(x, 0.0, z) * _vertex_spacing
+			var height: float = _ground.get_height(point)
+			if not is_finite(height):
+				continue
+			low = minf(low, height)
+			high = maxf(high, height)
+			if not can_grow:
+				var control: int = _ground.get_control(point)
+				var base := (control >> 27) & 31
+				var overlay := (control >> 22) & 31
+				var blend := (control >> 14) & 255
+				can_grow = (control & 4) == 0 and ((base == 0 and blend < 255) or (overlay == 0 and blend > 0))
+	if not can_grow or low >= 47.0:
+		return AABB()
+	var extent := cell * 0.5 + BLADES_EXTENT
+	return AABB(Vector3(center.x - extent, low - 0.50, center.y - extent),
+		Vector3(extent * 2.0, minf(high, 47.0) - low + 1.45, extent * 2.0))
+
+
+func _tuft_mesh(close: bool) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 67191
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var count := 5 if close_up else 3
-	for blade in count:
-		var radial := Vector3.RIGHT.rotated(Vector3.UP, blade * 2.399963)
-		var side := radial.cross(Vector3.UP) * (0.024 - blade * 0.002)
-		var root := radial * (0.010 + blade * 0.033)
-		var height := 0.20 + 0.061 * posmod(blade * 7 + count, 4)
-		var bend := 0.11 + blade * 0.021
-		var middle := root + Vector3.UP * height * 0.56 + radial * bend * 0.34
-		var tip := root + Vector3.UP * height + radial * bend
-		var vertices := [root - side, root + side, middle - side * 0.59, middle + side * 0.59, tip]
-		var indices := [0, 1, 2, 2, 1, 3, 2, 3, 4] if close_up and blade < 3 else [0, 1, 4]
-		for index: int in indices:
-			surface.set_uv(Vector2(0.0, [0.0, 0.0, 0.56, 0.56, 1.0][index]))
-			surface.set_normal(Vector3.UP)
-			surface.add_vertex(vertices[index])
-	surface.index()
+	var levels := PackedFloat32Array([0.0, 0.40, 0.76, 1.0] if close else [0.0, 0.67, 1.0])
+	var columns := 3 if close else 2
+	var index := 0
+	for blade in (6 if close else 4):
+		var yaw := blade * 2.39996 + rng.randf_range(-0.45, 0.45)
+		var outward := Vector3(cos(yaw), 0.0, sin(yaw))
+		var side := outward.cross(Vector3.UP)
+		var root := outward * rng.randf_range(0.007, 0.105)
+		var height := rng.randf_range(0.17, 0.37)
+		var lean := rng.randf_range(0.025, 0.19) * (1.0 if close else 1.28)
+		var width := rng.randf_range(0.009, 0.019) * (1.0 if close else 1.52)
+		var twist := rng.randf_range(-0.70, 0.70)
+		var blade_tone := rng.randf()
+		for row in levels.size() - 1:
+			var t := levels[row]
+			var section := root + outward * (lean * t * t * (0.84 + 0.16 * t)) \
+				+ Vector3.UP * (height * t * (1.0 - 0.18 * t * t))
+			var across := side.rotated(Vector3.UP, twist * t)
+			var half_width := width * (0.55 + sin(t * PI) * 0.61) * (1.0 - t * t)
+			var normal := (-outward * height * (1.0 - 0.54 * t * t) + Vector3.UP * lean * t * (1.68 + 0.48 * t)).normalized()
+			for column in columns:
+				var u := float(column) / (columns - 1)
+				var ridge := 1.0 - absf(u * 2.0 - 1.0)
+				surface.set_uv(Vector2(u, t))
+				surface.set_uv2(Vector2(blade_tone, 0.0))
+				surface.set_normal((normal + across * (u - 0.5) * 0.72).normalized())
+				surface.add_vertex(section + across * ((u * 2.0 - 1.0) * half_width) + normal * (ridge * half_width * 0.52))
+		var tip := index + (levels.size() - 1) * columns
+		surface.set_uv(Vector2(0.5, 1.0))
+		surface.set_uv2(Vector2(blade_tone, 0.0))
+		surface.set_normal((-outward * height * 0.46 + Vector3.UP * lean * 2.16).normalized())
+		surface.add_vertex(root + outward * lean + Vector3.UP * (height * 0.82))
+		for row in levels.size() - 1:
+			for column in columns - 1:
+				var a := index + row * columns + column
+				if row == levels.size() - 2:
+					for vertex in [a, tip, a + 1]:
+						surface.add_index(vertex)
+				else:
+					for vertex in [a, a + columns, a + 1, a + 1, a + columns, a + columns + 1]:
+						surface.add_index(vertex)
+		index = tip + 1
 	return surface.commit()

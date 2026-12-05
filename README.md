@@ -26,14 +26,13 @@ On Linux, run `./tools/open-godot.sh` from the repository to open it in the edit
 ## Controls
 WASD moves, Space jumps, and clicking captures the mouse. Q opens the spawn menu. Z undoes your most recent prop. V toggles VClip flight, with Space to ascend, Ctrl to descend, and Shift to fly twice as fast. Hold Ctrl to crouch. While grabbing a prop, hold R and move the mouse to rotate it. Add Ctrl to snap to 45° steps. Right-click to freeze a held prop in place, and grab it again to unfreeze it. F5 switches camera view. Open **Esc > Match Info** for all controls, or choose **Respawn** from the pause menu to return to spawn.
 
-Pick up a **Cube Resizer** with E, equip it with **5**, and drag a highlighted face edge on a **Resize Cube** with the left mouse button. Drag up or down when facing a side head-on. The opposite face stays in place. Cube and tool pickups are available in Q.
+You spawn with every tool and gun. Use **1–9** or the mouse wheel to switch, **G** to drop what you're holding, and **E** to pick up a dropped item. Equip the **Cube Resizer** with **5** and drag a highlighted face edge on a **Resize Cube** with the left mouse button. Drag up or down when facing a side head-on. The opposite face stays in place.
 
-Use **Q → Guns** to spawn a pistol, a pump shotgun or a rifle. Pick one up with **E** and
-switch between them with **7–9**. Left click shoots (hold it for the rifle), right click aims
-down the sights and **R** reloads. Spawn a **Sparring Bot** from the Things section to practise
-on. Fast props can cause damage, and falls leave health alone. When knocked out, press **E** or
-**Space** to respawn. The host can turn off gun damage between players and prop impact damage
-on the game setup screen.
+Switch to the pistol, pump shotgun or rifle with **7–9**.
+Left click shoots (hold it for the rifle), right click aims down the sights and **R** reloads.
+Spawn a **Sparring Bot** from the Things section to practise on. Fast props can cause damage,
+and falls leave health alone. When knocked out, press **E** or **Space** to respawn. The host
+can turn off gun damage between players and prop impact damage on the game setup screen.
 
 ## Player models
 

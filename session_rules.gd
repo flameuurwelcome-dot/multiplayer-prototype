@@ -1,11 +1,11 @@
 extends RefCounted
 
-const MAPS := {"range": "Test Range", "market": "Wide Awake Market"}
+const MAPS := {"range": "Test Range", "market": "Wide Awake Market", "studio": "Soundstage Studio"}
 const TOGGLES := {
 	"guest_spawn": "Guests can spawn props",
 	"guest_clear": "Guests can clear all props",
 	"vclip": "Allow VClip",
-	"starter_props": "Place starter car and tools",
+	"starter_props": "Place starter car and donut",
 	"cycle": "Advance time",
 	"cheats": "Enable host cheats",
 	"impact_damage": "Moving props can injure players and bots",
