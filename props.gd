@@ -11,7 +11,6 @@ signal tool_received(tool_id: String) # the host handed us a tool we picked up (
 
 const Car := preload("res://car.gd")
 const Items := preload("res://items.gd")
-const Guns := preload("res://guns.gd")
 const Donut := preload("res://donut.gd")
 const Sfx := preload("res://sfx.gd")
 const PropEffects := preload("res://prop_effects.gd")
@@ -236,13 +235,12 @@ func _pickup_as_host(peer_id: int, prop_name: String) -> void:
 	var tool_id := Items.tool_of_pickup(kind_of(prop_name))
 	if tool_id.is_empty():
 		return
-	if Guns.DATA.has(tool_id):
-		var player := combat.players.get_node_or_null(str(peer_id)) as Node3D
-		var pickup: RigidBody3D = _bodies_of(get_node(prop_name))[0]
-		if not player or pickup.global_position.distance_to(player.global_position + Vector3.UP) > 4.1:
-			return
-		if not combat.grant_gun(peer_id, tool_id):
-			return
+	var player := combat.players.get_node_or_null(str(peer_id)) as Node3D
+	var pickup := get_prop_body(prop_name, 0)
+	if not player or not pickup or pickup.global_position.distance_to(player.global_position + Vector3.UP) > player.INTERACT_RANGE + 0.6:
+		return
+	if not combat.grant_item(peer_id, tool_id):
+		return
 	_remove_as_host(prop_name) # first come, first served
 	if peer_id == 1:
 		tool_received.emit(tool_id)
@@ -255,15 +253,10 @@ func _give_tool(tool_id: String) -> void:
 	tool_received.emit(tool_id)
 
 
-# Host only, when a game starts: a car and a few tools to pick up near the spawn box.
-func spawn_starting_items() -> void:
+# Host only, when a game starts.
+func spawn_starting_props() -> void:
 	request_spawn("car", Transform3D(Basis(Vector3.UP, PI * 0.75), Vector3(9.0, 0.05, 9.0)))
 	request_spawn("donut", Transform3D(Basis(), Vector3(-6.0, 0.05, 6.0)))
-	# Two of each tool (one per player), in two rows in front of the spawn box.
-	for row in 2:
-		for i in Items.DROPPABLE.size():
-			var spot := Vector3(-1.5 + i * 1.5, 0.05, -4.0 - row * 1.3)
-			request_spawn(Items.PICKUP_PREFIX + Items.DROPPABLE[i], Transform3D(Basis(Vector3.UP, PI / 2.0), spot))
 
 
 # ---------------------------------------------------------------------------
@@ -900,7 +893,13 @@ func _ask_host_to_clear() -> void:
 
 
 func _spawn_as_host(kind: String, where: Transform3D, creator: int, bomb_settings := Vector2.ZERO) -> Node3D:
-	if not can_spawn(creator) or not _is_known_kind(kind) or not where.is_finite():
+	if not can_spawn(creator):
+		return null
+	return _spawn_prop(kind, where, creator, bomb_settings)
+
+
+func _spawn_prop(kind: String, where: Transform3D, creator: int, bomb_settings := Vector2.ZERO) -> Node3D:
+	if not _is_known_kind(kind) or not where.is_finite():
 		return null
 	var prop_name := "prop_%d" % _next_id
 	_next_id += 1
@@ -1292,6 +1291,9 @@ func _update_prop_pose(prop: Node, pose: Array) -> void:
 # Sounds: the host hears every bump (it runs the physics) and tells everyone to play it.
 func _detect_impacts() -> void:
 	var now := Time.get_ticks_msec()
+	var ground := get_parent().get_node_or_null("World")
+	if ground and not ground.has_method("height_at"):
+		ground = null
 	for prop in get_children():
 		if prop.get_parent() != self:
 			continue # blown up earlier in this loop
@@ -1303,6 +1305,7 @@ func _detect_impacts() -> void:
 					body.remove_meta("last_spin")
 				continue
 			var sleeping := kind != "bomb" and body.sleeping
+			var tunneled := ground != null and not body.freeze and not body.sleeping and _catch_tunneling(body, ground)
 			if sleeping and not body.has_meta("last_velocity"):
 				continue
 			var velocity := Vector3.ZERO if body.freeze else body.linear_velocity # freezing isn't a hit
@@ -1323,7 +1326,7 @@ func _detect_impacts() -> void:
 			if kind == "bomb" and now >= int(prop.get_meta("armed_at", 0)):
 				# Held on the Gravity Gun, only a sudden stop counts (yanking it up doesn't).
 				var stopped := before.length() - velocity.length() > BOMB_TRIGGER * 0.8
-				var smacked := body.get_contact_count() > 0 and now >= int(prop.get_meta("pushed_until", 0)) \
+				var smacked := (body.get_contact_count() > 0 or tunneled) and now >= int(prop.get_meta("pushed_until", 0)) \
 						and (stopped if _is_held(prop.name) else hit > BOMB_TRIGGER)
 				if smacked or now >= int(prop.get_meta("blast_fuse", 1 << 62)):
 					_explode_as_host(prop)
@@ -1335,6 +1338,23 @@ func _detect_impacts() -> void:
 			var is_ball := kind == "ball"
 			prop.set_meta("next_sound", now + (120 if is_ball else 200))
 			_play_sound.rpc("ball_impact" if is_ball else "impact", body.global_position, clampf(hit / 12.0, 0.15, 1.0))
+
+
+# The Range ground is a thin height map, so a prop moving fast enough can pass right through
+# it in one physics step (continuous collision doesn't catch that). Put it back where it last
+# was above the ground and bounce it off. Returns true when that happened (it hit the ground).
+func _catch_tunneling(body: RigidBody3D, ground: Node) -> bool:
+	var spot := body.global_position
+	var floor_height: float = ground.height_at(spot.x, spot.z)
+	if spot.y >= floor_height:
+		body.set_meta("above_ground", spot)
+		return false
+	if spot.y > floor_height - 0.05 or not body.has_meta("above_ground"):
+		return false
+	body.global_position = body.get_meta("above_ground")
+	var velocity := body.linear_velocity
+	body.linear_velocity = Vector3(velocity.x * 0.6, absf(velocity.y) * 0.25, velocity.z * 0.6)
+	return true
 
 
 func _damage_from_contacts(prop: Node, body: RigidBody3D, before: Vector3, spin: Vector3, now: int) -> void:
@@ -1559,6 +1579,8 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 		bodies[i].set_meta("prop_kind", kind)
 		bodies[i].set_meta("prop_name", prop_name)
 		bodies[i].set_meta("part", i)
+	for visual: GeometryInstance3D in prop.find_children("*", "GeometryInstance3D", true, false):
+		visual.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
 	prop.set_meta("bodies", bodies)
 
 

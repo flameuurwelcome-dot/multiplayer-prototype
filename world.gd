@@ -3,8 +3,8 @@ extends Node3D
 ## The outdoor map, built in code: rolling green grass with trees, a big grid-floored
 ## testing area to the east, and a ring of mountains around the edge.
 ##
-## Everything comes from a fixed random seed, so every player's computer builds the
-## exact same hills and trees (that matters: each computer does its own collisions).
+## The shared Range terrain is stored in editable Terrain3D regions. Tree placement
+## is seeded so the same trees and collisions appear on every peer.
 ##
 ## Layout (meters, seen from above, +X = east, -Z = north):
 ##   - Spawn: the white box at (0, 0, 0) on a flat clearing.
@@ -16,14 +16,12 @@ extends Node3D
 const Atmosphere := preload("res://atmosphere.gd")
 const Forest := preload("res://forest.gd")
 const Meadow := preload("res://meadow.gd")
+const RangeTerrain := preload("res://range_terrain.gd")
 const IndustrialYard := preload("res://industrial_yard.gd")
 const INDUSTRIAL_LOTS := [IndustrialYard.YARD, IndustrialYard.ACCESS]
 
 const SEED := 20261203
 
-const TERRAIN_HALF_SIZE := 480.0 # terrain reaches 480 m from the center in every direction
-const TERRAIN_CHUNK_CELLS := 40
-const CELL := 3.0 # meters between terrain points
 const PLAY_HALF_SIZE := 330.0 # invisible walls stop walking players here (deep in the foothills)
 
 const SPAWN_CLEAR_RADIUS := 28.0 # flat clearing around the spawn box
@@ -39,74 +37,43 @@ const MOUNTAIN_START := 245.0
 const MOUNTAIN_FULL := 390.0
 
 const TREE_COUNT := 420
+const GROVES := [Vector2(-208, -73), Vector2(-177, 106), Vector2(-104, -177),
+	Vector2(28, -151), Vector2(63, 132), Vector2(184, 138), Vector2(253, -132)]
 
-const GROUND_SHADER := preload("res://valley_ground.gdshader")
 const TRACKS := [Vector4(-5.0, -2.0, -21.0, -14.0), Vector4(7.0, 8.0, 76.0, 17.0)]
 
-# Grey dev-style grid: thin lines every meter, thick lines every 4 m, plus a slight
-# checker every 4 m, so distances and speeds are easy to judge.
-const GRID_SHADER := """
-shader_type spatial;
-
-uniform vec3 base_a : source_color = vec3(0.34, 0.35, 0.37);
-uniform vec3 base_b : source_color = vec3(0.30, 0.31, 0.33);
-uniform vec3 line_color : source_color = vec3(0.62, 0.64, 0.66);
-uniform vec3 major_color : source_color = vec3(1.0, 0.70, 0.36);
-
-varying vec3 world_pos;
-varying vec3 local_normal;
-
-float grid_line(vec2 p, float spacing, float width) {
-	vec2 coord = p / spacing;
-	vec2 derivative = fwidth(coord);
-	vec2 g = abs(fract(coord - 0.5) - 0.5) / derivative;
-	float line = min(g.x, g.y);
-	return 1.0 - clamp(line - width, 0.0, 1.0);
-}
-
-void vertex() {
-	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	local_normal = abs(NORMAL);
-}
-
-void fragment() {
-	// Pick the two world axes that lie flat on this face, so walls get a grid too.
-	vec2 p = world_pos.xz;
-	if (local_normal.x > local_normal.y && local_normal.x > local_normal.z) { p = world_pos.zy; }
-	else if (local_normal.z > local_normal.y) { p = world_pos.xy; }
-	vec2 cell = floor(p / 4.0);
-	vec3 color = mix(base_a, base_b, mod(cell.x + cell.y, 2.0));
-	color = mix(color, line_color, grid_line(p, 1.0, 0.3) * 0.35);
-	color = mix(color, major_color, grid_line(p, 16.0, 0.9) * 0.8);
-	ALBEDO = color;
-	ROUGHNESS = 0.8;
-}
-"""
+const GRID_MATERIAL := preload("res://assets/range/grid/test_pad.tres")
 
 var _noise := FastNoiseLite.new()
-var _ridges := FastNoiseLite.new()
+var _peaks := FastNoiseLite.new()
 var _ravines := FastNoiseLite.new()
-var _terrain_heights := PackedFloat32Array()
-var _terrain_points := 0
-var _grid_material: ShaderMaterial
+var _terrain: Node3D
+var _ground_data: Object
 
 
-func _ready() -> void:
+func _init() -> void:
 	_noise.seed = SEED
 	_noise.frequency = 0.012
 	_noise.fractal_octaves = 3
-	_ridges.seed = SEED + 1
-	_ridges.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_ridges.frequency = 0.006
-	_ridges.fractal_type = FastNoiseLite.FRACTAL_RIDGED
-	_ridges.fractal_octaves = 4
+	_peaks.seed = SEED + 1
+	_peaks.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_peaks.frequency = 0.004
+	_peaks.fractal_octaves = 3
+	_peaks.fractal_gain = 0.32
 	_ravines.seed = SEED + 27
 	_ravines.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_ravines.frequency = 0.027
-	_ravines.fractal_octaves = 3
+	_ravines.frequency = 0.015
+	_ravines.fractal_octaves = 2
 
+
+func _ready() -> void:
+	_terrain = RangeTerrain.instantiate()
+	if _terrain == null:
+		set_process(false)
+		return
+	add_child(_terrain)
+	_ground_data = _terrain.get("data")
 	_build_sky_and_sun()
-	_build_terrain()
 	_build_boundary()
 	_build_test_grid()
 	_build_test_bowl()
@@ -114,14 +81,27 @@ func _ready() -> void:
 	yard.name = "IndustrialYard"
 	add_child(yard)
 	_build_trees()
-	var meadow := Meadow.new()
-	meadow.name = "Meadow"
-	meadow.placement = _grass_placement
-	add_child(meadow)
+	if DisplayServer.get_name() == "headless":
+		set_process(false)
+	else:
+		var meadow := Meadow.new()
+		meadow.name = "Meadow"
+		meadow.terrain = _terrain
+		add_child(meadow)
 
 
-# Ground height (meters) at any point on the map. Same answer on every computer.
+func _process(_delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera and camera != _terrain.call("get_camera"):
+		_terrain.call("set_camera", camera)
+
+
 func height_at(x: float, z: float) -> float:
+	return _ground_data.get_surface_height(Vector3(x, 0.0, z))
+
+
+# Source elevations used by tools/bake_range.gd.
+func _bake_height(x: float, z: float) -> float:
 	var hills := _noise.get_noise_2d(x, z) * 3.5
 
 	# Flatten the spawn clearing and the area around the test grid.
@@ -135,20 +115,19 @@ func height_at(x: float, z: float) -> float:
 		flat = maxf(flat, 1.0 - smoothstep(3.0, 15.0, distance))
 	var height := hills * (1.0 - flat)
 
-	# Mountains: a rounded square ring around the map, rough and ridged.
+	# Broad peaks set the skyline, with shallower cuts above the shoulders.
 	var edge := pow(pow(absf(x), 4.0) + pow(absf(z), 4.0), 0.25)
 	var mountain := smoothstep(MOUNTAIN_START, MOUNTAIN_FULL, edge)
 	var foothill := smoothstep(145.0, 320.0, edge)
 	height += foothill * (7.0 + _noise.get_noise_2d(x * 0.43 - 89.0, z * 0.43) * 18.0) * (1.0 - flat)
 	if mountain > 0.0:
-		var warp_x := _noise.get_noise_2d(x * 0.67 + 193.0, z * 0.67) * 46.0
-		var warp_z := _noise.get_noise_2d(x * 0.67, z * 0.67 - 161.0) * 46.0
-		var crest := _ridges.get_noise_2d(x + warp_x, z + warp_z) * 0.5 + 0.5
-		var mass := _noise.get_noise_2d(x * 0.29 + 61.0, z * 0.29 + 393.0) * 24.0
-		var peaks := 37.0 + pow(crest, 1.45) * 110.0 + mass
-		var ravine := absf(_ravines.get_noise_2d(x + warp_x * 0.7, z + warp_z * 0.7))
-		var channels := 1.0 - smoothstep(0.035, 0.27, ravine)
-		height += mountain * mountain * (peaks - channels * 10.0)
+		var warped := point + 34.0 * Vector2(_noise.get_noise_2d(x * 0.29 + 193.0, z * 0.29),
+			_noise.get_noise_2d(x * 0.29, z * 0.29 - 161.0))
+		var crest := smoothstep(-0.76, 0.76, _peaks.get_noise_2dv(warped))
+		var rear_slope := 1.0 - 0.47 * smoothstep(413.0, 578.0, edge)
+		var ravine := absf(_ravines.get_noise_2dv(warped))
+		var channels := (1.0 - smoothstep(0.05, 0.34, ravine)) * lerpf(21.0, 5.0, mountain)
+		height += mountain * mountain * ((63.0 + crest * 100.0) * rear_slope - channels)
 
 	# Sink the ground a little under the grid slab, so the slab sits flush.
 	if grid_distance <= 0.0:
@@ -201,94 +180,10 @@ func _build_sky_and_sun() -> void:
 # Terrain
 # ---------------------------------------------------------------------------
 
-func _build_terrain() -> void:
-	var points := int(TERRAIN_HALF_SIZE * 2.0 / CELL) + 1
-	var heights := PackedFloat32Array()
-	heights.resize(points * points)
-	for row in points:
-		var z := -TERRAIN_HALF_SIZE + row * CELL
-		for col in points:
-			var x := -TERRAIN_HALF_SIZE + col * CELL
-			heights[row * points + col] = height_at(x, z)
-	_terrain_heights = heights
-	_terrain_points = points
-
-	var ground := StaticBody3D.new()
-	ground.name = "Ground"
-	add_child(ground)
-
-	# Visuals: a smooth mesh through the grid of points.
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	vertices.resize(points * points)
-	normals.resize(points * points)
-	for row in points:
-		for col in points:
-			var i := row * points + col
-			vertices[i] = Vector3(-TERRAIN_HALF_SIZE + col * CELL, heights[i], -TERRAIN_HALF_SIZE + row * CELL)
-			var left := heights[row * points + maxi(col - 1, 0)]
-			var right := heights[row * points + mini(col + 1, points - 1)]
-			var up := heights[maxi(row - 1, 0) * points + col]
-			var down := heights[mini(row + 1, points - 1) * points + col]
-			normals[i] = Vector3(left - right, 2.0 * CELL, up - down).normalized()
-	var ground_mesh := _terrain_mesh(vertices, normals, _terrain_indices(points, points))
-
-	# Keep the continuous trimesh for thin ragdoll limbs while culling visuals in chunks.
-	var collision := CollisionShape3D.new()
-	collision.shape = ground_mesh.create_trimesh_shape()
-	ground.add_child(collision)
-
-	var material := ShaderMaterial.new()
-	material.shader = GROUND_SHADER
-	material.set_shader_parameter("meadow_map", preload("res://assets/textures/valley_meadow.png"))
-	material.set_shader_parameter("meadow_normal", preload("res://assets/textures/valley_meadow_normal.png"))
-	material.set_shader_parameter("trail_map", preload("res://assets/textures/valley_trail.png"))
-	material.set_shader_parameter("trail_normal", preload("res://assets/textures/valley_trail_normal.png"))
-	material.set_shader_parameter("cliff_map", preload("res://assets/textures/valley_cliff.png"))
-	material.set_shader_parameter("cliff_normal", preload("res://assets/textures/valley_cliff_normal.png"))
-	material.set_shader_parameter("snow_map", preload("res://assets/textures/valley_snow.jpg"))
-	material.set_shader_parameter("tracks", PackedVector4Array(TRACKS))
-	for row in range(0, points - 1, TERRAIN_CHUNK_CELLS):
-		for col in range(0, points - 1, TERRAIN_CHUNK_CELLS):
-			var chunk_width := mini(TERRAIN_CHUNK_CELLS, points - 1 - col) + 1
-			var chunk_height := mini(TERRAIN_CHUNK_CELLS, points - 1 - row) + 1
-			var chunk_vertices := PackedVector3Array()
-			var chunk_normals := PackedVector3Array()
-			for offset in chunk_height:
-				var start := (row + offset) * points + col
-				chunk_vertices.append_array(vertices.slice(start, start + chunk_width))
-				chunk_normals.append_array(normals.slice(start, start + chunk_width))
-			var visual := MeshInstance3D.new()
-			visual.mesh = _terrain_mesh(chunk_vertices, chunk_normals, _terrain_indices(chunk_width, chunk_height))
-			visual.material_override = material
-			ground.add_child(visual)
-
-
-func _terrain_indices(width: int, height: int) -> PackedInt32Array:
-	var indices := PackedInt32Array()
-	for row in height - 1:
-		for col in width - 1:
-			var a := row * width + col
-			var b := a + 1
-			var c := a + width
-			indices.append_array([a, b, c, b, c + 1, c])
-	return indices
-
-
 func _ground_at(point: Vector2) -> Vector3:
-	var p := (point + Vector2.ONE * TERRAIN_HALF_SIZE) / CELL
-	var x := clampi(floori(p.x), 0, _terrain_points - 2)
-	var z := clampi(floori(p.y), 0, _terrain_points - 2)
-	var u := clampf(p.x - x, 0.0, 1.0)
-	var v := clampf(p.y - z, 0.0, 1.0)
-	var i := z * _terrain_points + x
-	var a := _terrain_heights[i]
-	var b := _terrain_heights[i + 1]
-	var c := _terrain_heights[i + _terrain_points]
-	var d := _terrain_heights[i + _terrain_points + 1]
-	if u + v <= 1.0:
-		return Vector3(a + u * (b - a) + v * (c - a), (b - a) / CELL, (c - a) / CELL)
-	return Vector3(d + (1.0 - v) * (b - d) + (1.0 - u) * (c - d), (d - c) / CELL, (d - b) / CELL)
+	var position := Vector3(point.x, 0.0, point.y)
+	var normal: Vector3 = _ground_data.get_normal(position)
+	return Vector3(height_at(point.x, point.y), -normal.x / normal.y, -normal.z / normal.y)
 
 
 func _terrain_mesh(vertices: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array) -> ArrayMesh:
@@ -324,11 +219,6 @@ func _build_boundary() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_test_grid() -> void:
-	var shader := Shader.new()
-	shader.code = GRID_SHADER
-	_grid_material = ShaderMaterial.new()
-	_grid_material.shader = shader
-
 	var center := Vector3(GRID_CENTER.x, 0.0, GRID_CENTER.y)
 	var size := GRID_HALF_SIZE * 2.0
 	_add_block("TestGrid", Vector3(size, 2.0, size), Transform3D(Basis(), center + Vector3(0.0, GRID_SLAB_TOP - 1.0, 0.0)))
@@ -405,7 +295,7 @@ func _build_test_bowl() -> void:
 	body.add_child(collision)
 	var visual := MeshInstance3D.new()
 	visual.mesh = bowl_mesh
-	visual.material_override = _grid_material
+	visual.material_override = GRID_MATERIAL
 	body.add_child(visual)
 	_add_sign("TEST BOWL", Vector3(223.0, 2.85, -19.0), 170)
 
@@ -424,7 +314,7 @@ func _add_block(block_name: String, size: Vector3, where: Transform3D) -> void:
 	mesh.size = size
 	var visual := MeshInstance3D.new()
 	visual.mesh = mesh
-	visual.material_override = _grid_material
+	visual.material_override = GRID_MATERIAL
 	body.add_child(visual)
 
 
@@ -469,31 +359,28 @@ func _build_trees() -> void:
 
 	spots = spots.filter(func(spot: Transform3D) -> bool:
 		return _is_plantable(Vector2(spot.origin.x, spot.origin.z)))
+	_fill_groves(spots, rng)
 	Forest.populate(self, spots, [])
 
 
-func _grass_placement(point: Vector2) -> Vector2:
-	if maxf(absf(point.x), absf(point.y)) > PLAY_HALF_SIZE + 27.0 or point.length_squared() < 36.0:
-		return Vector2.ZERO
-	if (is_in_test_area(point.x, point.y) or IndustrialYard.YARD.grow(0.7).has_point(point)
-			or IndustrialYard.ACCESS.grow(0.7).has_point(point)):
-		return Vector2.ZERO
-	var ground := _ground_at(point)
-	var slope := Vector2(ground.y, ground.z).length()
-	if ground.x > 42.0 or slope > 0.72:
-		return Vector2.ZERO
-	var coverage := lerpf(0.19, 1.0, smoothstep(-0.33, 0.11, _noise.get_noise_2d(point.x * 3.9 + 87.0, point.y * 3.9)))
-	for track: Vector4 in TRACKS:
-		var start := Vector2(track.x, track.y)
-		var end := Vector2(track.z, track.w)
-		var heading := end - start
-		var along := clampf((point - start).dot(heading) / heading.length_squared(), 0.0, 1.0)
-		var bend := sin(along * TAU) * sin(along * PI) * 3.0
-		var distance := point.distance_to(start + heading * along + heading.orthogonal().normalized() * bend)
-		coverage *= smoothstep(0.92, 3.0, distance)
-	coverage *= smoothstep(7.0, 15.0, point.length())
-	coverage *= (1.0 - smoothstep(29.0, 42.0, ground.x)) * (1.0 - smoothstep(0.38, 0.72, slope))
-	return Vector2(ground.x, coverage)
+func _fill_groves(spots: Array[Transform3D], rng: RandomNumberGenerator) -> void:
+	for center: Vector2 in GROVES:
+		var planted := 0
+		for attempt in 54:
+			if planted >= 21:
+				break
+			var point := center + Vector2.RIGHT.rotated(rng.randf() * TAU) * sqrt(rng.randf()) * 25.0
+			if not _is_plantable(point):
+				continue
+			var ground := _ground_at(point)
+			if ground.x > 48.0 or Vector2(ground.y, ground.z).length() > 0.54:
+				continue
+			var origin := Vector3(point.x, ground.x - 0.09, point.y)
+			if spots.any(func(tree: Transform3D) -> bool: return origin.distance_squared_to(tree.origin) < 20.25):
+				continue
+			var scale := rng.randf_range(0.62, 1.22)
+			spots.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale), origin))
+			planted += 1
 
 
 func _is_plantable(point: Vector2) -> bool:

@@ -53,6 +53,7 @@ const OPTIONS := [
 		["reflections", "Screen reflections"],
 		["glow", "Glow"],
 		["fog", "Distance haze"],
+		["fog_density", "Fog density", Vector3(0.0, INF, 0.05), "×"],
 	]],
 	["Detail", [
 		["view_distance", "View distance", Vector3(1.0, INF, 1.0), "m"],
@@ -75,42 +76,63 @@ static func is_preset_setting(setting: String) -> bool:
 
 
 static func apply(s, viewport: Viewport) -> void:
-	viewport.scaling_3d_scale = s.render_scale
-	viewport.scaling_3d_mode = [Viewport.SCALING_3D_MODE_BILINEAR, Viewport.SCALING_3D_MODE_FSR,
-			Viewport.SCALING_3D_MODE_FSR2][s.upscaler]
-	viewport.msaa_3d = s.msaa
-	viewport.screen_space_aa = s.screen_aa
-	viewport.use_taa = s.taa
-	viewport.use_debanding = s.debanding
-	viewport.anisotropic_filtering_level = s.texture_filtering
-	viewport.mesh_lod_threshold = LOD_THRESHOLDS[s.model_detail]
+	var renderer := RenderingServer.get_current_rendering_method()
+	var forward_plus := renderer == "forward_plus"
+	_apply_viewport(s, viewport, renderer)
+	var shadow_atlas: int = SHADOW_SIZES[s.shadows] if s.shadows > 0 else 0
+	for studio_view: Viewport in viewport.get_tree().get_nodes_in_group("studio_viewports"):
+		if studio_view != viewport:
+			_apply_viewport(s, studio_view, renderer)
+		# The console monitor has a 480×270 render target.
+		studio_view.positional_shadow_atlas_size = shadow_atlas >> 2 if studio_view is SubViewport and not studio_view.own_world_3d else shadow_atlas
 
 	for meadow in viewport.get_tree().get_nodes_in_group("meadow"):
 		meadow.set_detail(s.model_detail)
-	for sky in viewport.get_tree().get_nodes_in_group("clouds"):
-		sky.set_detail(s.model_detail)
 
 	RenderingServer.directional_shadow_atlas_set_size(SHADOW_SIZES[s.shadows], true)
 	RenderingServer.directional_soft_shadow_filter_set_quality(SHADOW_FILTERS[s.shadows])
+	RenderingServer.positional_soft_shadow_filter_set_quality(SHADOW_FILTERS[s.shadows])
 	for sun in viewport.get_tree().get_nodes_in_group("sun"):
 		sun.shadow_enabled = s.shadows > 0
 		sun.directional_shadow_max_distance = s.shadow_distance
 	for lamp: Light3D in viewport.get_tree().get_nodes_in_group("industrial_lights"):
 		lamp.shadow_enabled = s.shadows > 1 and lamp.get_meta("shadow_fixture", true)
+	for lamp: SpotLight3D in viewport.get_tree().get_nodes_in_group("studio_lights"):
+		lamp.shadow_enabled = s.shadows > 0
+		lamp.distance_fade_enabled = true
+		lamp.distance_fade_shadow = s.shadow_distance
+		lamp.distance_fade_begin = maxf(s.view_distance, s.shadow_distance) + lamp.spot_range
 
-	for world_env in viewport.get_tree().get_nodes_in_group("world_environment"):
+	var fog_active: bool = s.fog and s.fog_density > 0.0
+	for world_env: WorldEnvironment in viewport.get_tree().get_nodes_in_group("world_environment"):
 		var env: Environment = world_env.environment
-		env.ssao_enabled = s.ambient_occlusion
-		env.ssil_enabled = s.indirect_light
-		env.sdfgi_enabled = s.global_illumination
-		env.ssr_enabled = s.reflections
+		var indoor: bool = world_env.get_meta("indoor", false)
+		env.ssao_enabled = s.ambient_occlusion and renderer != "mobile"
+		env.ssil_enabled = s.indirect_light and forward_plus
+		env.sdfgi_enabled = s.global_illumination and forward_plus
+		env.ssr_enabled = s.reflections and forward_plus
 		env.glow_enabled = s.glow
-		env.fog_enabled = s.fog
+		env.fog_density = float(world_env.get_meta("base_fog_density")) * s.fog_density
+		env.volumetric_fog_density = float(world_env.get_meta("base_volumetric_fog_density")) * s.fog_density
+		env.volumetric_fog_enabled = fog_active and indoor and forward_plus
+		env.fog_enabled = fog_active and not env.volumetric_fog_enabled
 		env.adjustment_enabled = true
 		env.adjustment_brightness = s.brightness
 		env.adjustment_contrast = s.contrast
 		env.adjustment_saturation = s.saturation
-	# How far you can see is the cameras' far plane (player.gd reads view_distance too).
+
+
+static func _apply_viewport(s, viewport: Viewport, renderer: StringName) -> void:
+	var forward_plus := renderer == "forward_plus"
+	viewport.scaling_3d_scale = s.render_scale
+	viewport.scaling_3d_mode = [Viewport.SCALING_3D_MODE_BILINEAR, Viewport.SCALING_3D_MODE_FSR,
+			Viewport.SCALING_3D_MODE_FSR2][s.upscaler] if forward_plus else Viewport.SCALING_3D_MODE_BILINEAR
+	viewport.msaa_3d = s.msaa
+	viewport.screen_space_aa = s.screen_aa if renderer != "gl_compatibility" else Viewport.SCREEN_SPACE_AA_DISABLED
+	viewport.use_taa = s.taa and forward_plus
+	viewport.use_debanding = s.debanding
+	viewport.anisotropic_filtering_level = s.texture_filtering
+	viewport.mesh_lod_threshold = LOD_THRESHOLDS[s.model_detail]
 	var camera := viewport.get_camera_3d()
 	if camera:
 		camera.far = s.view_distance

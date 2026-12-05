@@ -1,74 +1,45 @@
-shader_type canvas_item;
-render_mode unshaded, blend_disabled;
-
-uniform mat3 camera_basis;
-uniform mat4 inverse_projection;
-uniform vec3 camera_origin;
+shader_type spatial;
+render_mode unshaded, fog_disabled, cull_disabled, depth_draw_never, shadows_disabled;
 
 uniform sampler2D cover_texture : filter_linear_mipmap, repeat_enable;
-uniform sampler3D erosion_texture : filter_linear, repeat_enable;
 uniform vec3 sun_direction = vec3(0.3, 0.8, 0.5);
 uniform float daylight = 1.0;
 uniform float warmth = 0.0;
-uniform int march_steps = 8;
 
-const float BASE = 335.0;
-const float TOP = 520.0;
+varying vec3 sky_ray;
 
-float density_at(vec3 pos, float lod) {
-	float height = (pos.y - BASE) / (TOP - BASE);
-	vec2 uv = pos.xz * 0.00061;
-	float cover = textureLod(cover_texture, uv, lod).r;
-	float profile = smoothstep(0.0, 0.30, height) * (1.0 - smoothstep(0.61, 1.0, height));
-	float shape = cover + 0.23 * profile - 0.73;
-	if (shape < -0.09) {
-		return 0.0;
-	}
-	float erosion = textureLod(erosion_texture, pos * 0.0036, 0.0).r;
-	return clamp((shape + (erosion - 0.53) * 0.38) * 4.0, 0.0, 1.0) * profile;
+void vertex() {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	POSITION = vec4(VERTEX.xy, -0.999999, 1.0);
+#else
+	POSITION = vec4(VERTEX.xy, 0.000001, 1.0);
+#endif
+	vec4 ray = INV_PROJECTION_MATRIX * vec4(VERTEX.xy, 1.0, 1.0);
+	sky_ray = mat3(INV_VIEW_MATRIX) * ray.xyz;
 }
 
 void fragment() {
-	vec2 ndc = vec2(UV.x * 2.0 - 1.0, 1.0 - UV.y * 2.0);
-	vec4 ray = inverse_projection * vec4(ndc, 1.0, 1.0);
-	vec3 view = normalize(camera_basis * ray.xyz);
-	vec3 origin = camera_origin;
-	float transmittance = 1.0;
-	vec3 incident = vec3(0.0);
-	if (abs(view.y) > 0.024) {
-		float a = (BASE - origin.y) / view.y;
-		float b = (TOP - origin.y) / view.y;
-		float start = max(min(a, b), 0.0);
-		float end = min(max(a, b), 4200.0);
-		if (end > start) {
-			float step_size = (end - start) / float(march_steps);
-			vec3 wind = vec3(2.1, 0.0, 0.8) * TIME;
-			float lod = log2(max(start * 0.00054, 1.0));
-			float phase = 0.77 + 0.56 * pow(max(dot(view, sun_direction), 0.0), 7.0);
-			vec3 fill = mix(vec3(0.018, 0.027, 0.049), vec3(0.37, 0.46, 0.60), daylight);
-			vec3 sun_color = mix(vec3(0.97, 0.98, 0.97), vec3(1.08, 0.63, 0.36), warmth);
-			float jitter = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
-			for (int i = 0; i < march_steps; i++) {
-				float depth = start + (float(i) + mix(0.37, 0.63, jitter)) * step_size;
-				vec3 pos = origin + wind + view * depth;
-				float density = density_at(pos, lod);
-				if (density > 0.005) {
-					float shadow = density_at(pos + sun_direction * 43.0, lod);
-					float scattered = exp(-2.5 * shadow - 0.87 * density);
-					vec3 light = fill + sun_color * scattered * phase * daylight;
-					float opacity = 1.0 - exp(-density * step_size * 0.019);
-					incident += light * opacity * transmittance;
-					transmittance *= 1.0 - opacity;
-				}
-				if (transmittance < 0.035) {
-					break;
-				}
-			}
-			float distance_fade = 1.0 - smoothstep(2000.0, 4200.0, start);
-			incident *= distance_fade;
-			transmittance = mix(1.0, transmittance, distance_fade);
-		}
+	vec3 view = normalize(sky_ray);
+	float depth = (435.0 - CAMERA_POSITION_WORLD.y) / view.y;
+	if (abs(view.y) < 0.023 || depth < 0.0 || depth > 5200.0) {
+		discard;
 	}
-	// Premultiply before upsampling so cloud edges stay clean against the sky.
-	COLOR = vec4(incident * 0.5, 1.0 - transmittance);
+	vec2 position = CAMERA_POSITION_WORLD.xz + depth * view.xz;
+	vec2 uv = position * 0.00065 + vec2(0.00106, 0.00038) * TIME;
+	float lod = log2(max(depth / 1250.0, 1.0));
+	float base = textureLod(cover_texture, uv, lod).r;
+	float grain = textureLod(cover_texture, uv * 3.2 + vec2(0.21, 0.63), lod + 0.5).r;
+	float mass = base * 0.80 + grain * 0.20;
+	float opacity = 0.92 * smoothstep(0.52, 0.66, mass);
+	float thin = smoothstep(0.56, 0.72, grain) * 0.16 * smoothstep(0.25, 0.7, abs(view.y));
+	float alpha = max(opacity, thin) * (1.0 - smoothstep(2600.0, 5200.0, depth));
+	if (alpha < 0.004) {
+		discard;
+	}
+	float shade = textureLod(cover_texture, uv + sun_direction.xz * 0.052, lod).r;
+	float rim = smoothstep(-0.07, 0.09, (base - shade) * 0.65 + 0.025);
+	vec3 low = mix(vec3(0.023, 0.035, 0.061), vec3(0.40, 0.50, 0.65), daylight);
+	vec3 high = mix(vec3(0.10, 0.14, 0.22), mix(vec3(1.35, 1.38, 1.42), vec3(1.30, 0.81, 0.55), warmth), daylight);
+	ALBEDO = mix(low, high, rim * (1.0 - 0.31 * smoothstep(0.59, 0.79, mass)));
+	ALPHA = alpha;
 }

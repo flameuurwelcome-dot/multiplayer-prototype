@@ -136,7 +136,8 @@ var spawn_position: Vector3
 var spawn_revision := 0
 var combat: Node3D
 var health := 100
-var _gun := "" # the gun in your hands ("" = none)
+var photo_view := false
+var _gun := "" # the gun or tool in your hands ("" = none)
 var _gun_model: GunModel
 var _fire_held := false
 var _fire_after := 0
@@ -213,13 +214,14 @@ func _process(delta: float) -> void:
 		look = remote_look
 
 	var body_basis := body_pivot.get_global_transform_interpolated().basis.orthonormalized()
+	var posing := motion and motion.static_pose != &""
 	if reach:
 		reach.facing = body_basis
 		var aim := Basis.from_euler(Vector3(look.y, look.x, 0.0))
 		var holding := grabbing if is_multiplayer_authority() else remote_holding
 		var armed := not _gun.is_empty() and is_instance_valid(_gun_model)
-		if armed: # put away while knocked out or driving
-			_gun_model.visible = health > 0 and driving_car.is_empty()
+		if armed: # put away while knocked out, driving or posing
+			_gun_model.visible = health > 0 and driving_car.is_empty() and not posing
 			armed = _gun_model.visible
 			if not armed:
 				_equip = 0.0 # drawn again when it comes back out
@@ -228,13 +230,13 @@ func _process(delta: float) -> void:
 		else:
 			reach.hand_targets.clear()
 			grab_pose.gun_hands.clear()
-		reach.update_pose(aim, health > 0 and (holding or armed), delta, armed)
+		reach.update_pose(aim, not posing and (holding or armed), delta, armed)
 		grab_pose.aim = reach.active_aim
 		grab_pose.holding_tool = armed
 		grab_pose.target = grab_body.to_global(grab_local_point) if is_instance_valid(grab_body) else Vector3.INF
-		grab_pose.influence = reach.influence
+		grab_pose.influence = 0.0 if posing else reach.influence
 	if view_arms:
-		var showing := health > 0 and first_person and (grabbing or (not _gun.is_empty() and driving_car.is_empty()))
+		var showing := health > 0 and first_person and not photo_view and not posing and (grabbing or (not _gun.is_empty() and driving_car.is_empty()))
 		view_arms.visible = showing and not avatar_arms
 		if avatar_arms:
 			avatar_arms.visible = showing
@@ -248,17 +250,21 @@ func _process(delta: float) -> void:
 	if look_modifier:
 		var twist: float = Guns.held(_gun).get("twist", 0.0) if health > 0 else 0.0
 		look_modifier.twist = move_toward(look_modifier.twist, twist, delta * 2.5)
+		look_modifier.influence = 0.0 if posing else 1.0
 		look_modifier.facing = body_basis
 		look_modifier.yaw = angle_difference(body_basis.get_euler().y, look.x)
 		look_modifier.pitch = look.y
 	if motion:
+		var feet := avatar.stride if avatar and avatar.stride else stride
+		if feet:
+			feet.influence = 0.0 if posing else 1.0
 		motion.update(current_anim, motion_velocity, crouched, delta)
 		_update_footsteps()
 
 
 func _on_reach_pose() -> void:
 	if health > 0 and is_instance_valid(_gun_model) and _gun_model.visible:
-		if is_multiplayer_authority() and first_person and (view_arms or avatar_arms):
+		if _gun_in_view() and (view_arms or avatar_arms):
 			_frame_arms(_arms_framing)
 		if grabbing or remote_holding: # the beam comes out of the tool's emitter
 			_update_grab_visuals(_gun_model.effect_point("Muzzle"))
@@ -305,6 +311,9 @@ func _physics_process(delta: float) -> void:
 		current_anim = _choose_animation(delta)
 		var actual := body_pivot.global_basis.inverse() * get_real_velocity()
 		motion_velocity = Vector2(actual.x, -actual.z) if current_anim <= PlayerMotion.State.LAND else Vector2.ZERO
+		if motion and motion.static_pose != &"" and (motion_velocity.length_squared() > 0.04 or crouched \
+				or current_anim not in [PlayerMotion.State.GROUND, PlayerMotion.State.FLY]):
+			motion.static_pose = &""
 		_update_grab()
 		_update_reload()
 		if _fire_held and Guns.DATA.has(_gun) and Guns.DATA[_gun].auto:
@@ -319,7 +328,7 @@ func _physics_process(delta: float) -> void:
 			resizer.clear()
 		var look := Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
 		var held_prop := grab_prop if grabbing else ""
-		_receive_state.rpc(position, body_pivot.rotation.y, current_anim, motion_velocity, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, motion.phase if motion else 0.0, protogen, vclip)
+		_receive_state.rpc(position, body_pivot.rotation.y, current_anim, motion_velocity, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, motion.phase if motion else 0.0, protogen, vclip, motion.static_pose if motion else &"")
 	else:
 		var t := clampf(delta * REMOTE_SMOOTHING, 0.0, 1.0)
 		position = position.lerp(target_position, t)
@@ -329,7 +338,7 @@ func _physics_process(delta: float) -> void:
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _receive_state(new_position: Vector3, new_yaw: float, anim: int, travel: Vector2, look: Vector2,
 		new_crouched: bool, held_prop: String, held_part: int, held_point: Vector3, revision: int, gait_phase: float,
-		new_protogen: bool, flying: bool) -> void:
+		new_protogen: bool, flying: bool, pose: StringName) -> void:
 	if health == 0:
 		return
 	vclip = flying and props.session_rules.vclip
@@ -356,6 +365,16 @@ func _receive_state(new_position: Vector3, new_yaw: float, anim: int, travel: Ve
 	motion_velocity = travel if travel.is_finite() else Vector2.ZERO
 	if motion:
 		motion.sync_phase(gait_phase)
+		motion.static_pose = pose if PlayerMotion.STATIC_POSES.has(pose) else &""
+
+
+func set_static_pose(pose: StringName) -> void:
+	if not motion or health == 0 or not driving_car.is_empty():
+		return
+	motion.static_pose = pose if PlayerMotion.STATIC_POSES.has(pose) else &""
+	if motion.static_pose != &"":
+		_release_grab()
+		_fire_held = false
 
 
 func respawn() -> void:
@@ -366,7 +385,7 @@ func respawn() -> void:
 func set_player_health(next_health: int, respawned: bool) -> void:
 	health = next_health
 	body_pivot.visible = health > 0
-	name_tag.visible = health > 0 and (not is_multiplayer_authority() or not first_person)
+	_update_name_tag_visibility()
 	if respawned:
 		_reset_motion()
 		if is_multiplayer_authority():
@@ -410,6 +429,7 @@ func _respawn_at_spawn() -> void:
 	position = spawn_position
 	spawn_revision += 1
 	reset_physics_interpolation()
+	inventory.reset_loadout()
 
 
 func apply_blast_kick(kick: Vector3) -> void:
@@ -735,6 +755,8 @@ const WELD_RANGE := 20.0
 func _use_tool(pressed: bool) -> void:
 	if driving_car != "":
 		return # hands on the wheel
+	if pressed and motion:
+		motion.static_pose = &""
 	var tool_id: String = inventory.current_tool()
 	if Guns.DATA.has(tool_id):
 		_fire_held = pressed
@@ -788,6 +810,8 @@ func _use_tool(pressed: bool) -> void:
 func _use_tool_secondary() -> void:
 	if driving_car != "":
 		return
+	if motion:
+		motion.static_pose = &""
 	match inventory.current_tool():
 		"welder":
 			_use_welder(true)
@@ -831,13 +855,18 @@ func _clear_weld_selection() -> void:
 		grab_outline.clear()
 
 
-# E: get in/out of a car, or pick up a tool you're looking at.
+# E: interact with the object you're looking at.
 func _interact() -> void:
 	if driving_car != "":
 		props.request_exit_car()
 		return
-	var hit := _aim_at_prop(INTERACT_RANGE + (5.0 if not first_person else 0.0)) # third-person camera sits back
+	var hit := _aim_ray(INTERACT_RANGE + (5.0 if not first_person else 0.0)) # third-person camera sits back
 	if hit.is_empty() or hit.position.distance_to(global_position + Vector3.UP) > INTERACT_RANGE:
+		return
+	if hit.collider.has_meta("studio_console"):
+		hit.collider.get_parent().open(self)
+		return
+	if not hit.collider.has_meta("prop_name"):
 		return
 	var prop_name: String = hit.collider.get_meta("prop_name")
 	var kind: String = props.kind_of(prop_name)
@@ -857,19 +886,11 @@ func _on_tool_received(tool_id: String) -> void:
 # G: drop the tool you're holding (not your Hands) in front of you.
 func _drop_tool() -> void:
 	var tool_id: String = inventory.current_tool()
-	if driving_car != "" or not props.can_spawn(multiplayer.get_unique_id()):
-		return
-	if Guns.DATA.has(tool_id):
-		_cancel_reload()
-		_ammo.erase(tool_id)
-		combat.request_drop_gun(tool_id)
-		return
-	if not Items.DROPPABLE.has(tool_id):
-		return
-	_release_grab()
-	inventory.remove_tool(tool_id)
-	var spot := global_position + cam_yaw.global_basis * Vector3(0.0, 1.2, -1.2)
-	props.request_spawn(Items.PICKUP_PREFIX + tool_id, Transform3D(Basis(Vector3.UP, cam_yaw.rotation.y), spot))
+	if tool_id != "hands" and driving_car.is_empty():
+		if Guns.DATA.has(tool_id):
+			_cancel_reload()
+			_ammo.erase(tool_id)
+		combat.request_drop_item(tool_id)
 
 
 # ---------------------------------------------------------------------------
@@ -949,8 +970,10 @@ func set_gun(id: String) -> void:
 		return
 	_gun_model = Guns.model_for(id)
 	_gun_model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	for mesh: MeshInstance3D in _gun_model.find_children("*", "MeshInstance3D", true, false):
+		mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	_gun_holder().add_child(_gun_model)
-	_gun_model.set_first_person(first_person and is_multiplayer_authority())
+	_gun_model.set_first_person(_gun_in_view())
 	_equip = 0.0
 	_aim = 0.0
 	if is_multiplayer_authority() and Guns.DATA.has(id):
@@ -1002,7 +1025,12 @@ var _arms_framing := Vector3.ZERO # first person: how far the view arms are move
 
 # In first person the gun is a child of the camera; otherwise the body carries it.
 func _gun_holder() -> Node3D:
-	return camera if is_multiplayer_authority() and first_person else body_pivot
+	return camera if _gun_in_view() else body_pivot
+
+
+# Your own gun is drawn as a first-person viewmodel on the camera, except in photo mode.
+func _gun_in_view() -> bool:
+	return is_multiplayer_authority() and first_person and not photo_view
 
 
 # Places the gun and tells both hands where to hold it. In first person the gun sits in
@@ -1012,7 +1040,7 @@ func _place_gun(look: Vector2, delta: float) -> void:
 	var spec: Dictionary = Guns.held(_gun)
 	var local := is_multiplayer_authority()
 	var held: Transform3D # the gun where the body's own hands hold it (world space)
-	if local and first_person:
+	if _gun_in_view():
 		var view := _gun_view_transform(spec)
 		_gun_model.transform = view
 		held = camera.global_transform * view
@@ -1467,22 +1495,37 @@ func _set_first_person(on: bool) -> void:
 	first_person = on
 	camera.position = Vector3.ZERO if on else THIRD_PERSON_OFFSET
 	_update_body_visibility()
-	name_tag.visible = not on and health > 0
+	_update_name_tag_visibility()
 	var limits := FIRST_PERSON_PITCH if on else THIRD_PERSON_PITCH
 	cam_pitch.rotation.x = clampf(cam_pitch.rotation.x, limits.x, limits.y)
 	if is_instance_valid(_gun_model):
 		_gun_model.reparent(_gun_holder(), false)
-		_gun_model.set_first_person(on)
+		_gun_model.set_first_person(_gun_in_view())
 
 
 func _update_body_visibility() -> void:
-	var shadow_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if first_person else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var shadow_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if first_person and not photo_view else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	for mesh in model_meshes:
 		mesh.visible = avatar == null
 		mesh.cast_shadow = shadow_mode
+		mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	if avatar:
 		for mesh: MeshInstance3D in avatar.meshes:
 			mesh.cast_shadow = shadow_mode
+			mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+
+
+func _update_name_tag_visibility() -> void:
+	name_tag.visible = health > 0 and not photo_view and not settings.hud_hidden and (not is_multiplayer_authority() or not first_person)
+
+
+func set_photo_view(active: bool) -> void:
+	photo_view = active
+	_update_name_tag_visibility()
+	_update_body_visibility()
+	if is_instance_valid(_gun_model):
+		_gun_model.reparent(_gun_holder(), false)
+		_gun_model.set_first_person(_gun_in_view())
 
 
 func set_avatar(asset: Dictionary) -> void:
@@ -1578,6 +1621,7 @@ func _build_body() -> void:
 	joint_material.albedo_color = Color(0.12, 0.12, 0.14)
 	for node in model.find_children("*", "MeshInstance3D", true, false):
 		var mesh := node as MeshInstance3D
+		mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		model_meshes.append(mesh)
 		if mesh.get_surface_override_material_count() > 0:
 			mesh.set_surface_override_material(0, body_material) # body
@@ -1614,6 +1658,7 @@ func _build_body() -> void:
 	name_tag.outline_size = 12
 	name_tag.position.y = 2.2
 	add_child(name_tag)
+	_update_name_tag_visibility()
 
 
 func _build_camera() -> void:

@@ -20,6 +20,7 @@ const TOOLS := {
 	"rifle": {"name": "Rifle", "slot": 8, "color": Color("#9aa19a")},
 }
 const DROPPABLE := ["gravity", "launcher", "remover", "resizer", "welder"] # Hands can't be dropped
+const LOADOUT := ["hands"] + DROPPABLE + Guns.IDS
 const PICKUP_PREFIX := "pickup_"
 
 
