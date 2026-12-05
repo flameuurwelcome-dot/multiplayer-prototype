@@ -1,6 +1,6 @@
 extends RefCounted
 
-const MAPS := {"range": "Test Range", "market": "Wide Awake Market"}
+const MAPS := {"range": "Test Range", "market": "Wide Awake Market", "studio": "Soundstage Studio"}
 const TOGGLES := {
 	"guest_spawn": "Guests can spawn props",
 	"guest_clear": "Guests can clear all props",

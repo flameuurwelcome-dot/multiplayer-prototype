@@ -10,6 +10,7 @@ const REFRESH_PERIOD := 0.25
 
 var hour := 14.0
 var cycling := false
+var indoor := false
 var environment: Environment
 var sun: DirectionalLight3D
 var moon: DirectionalLight3D
@@ -19,6 +20,21 @@ var _remaining := 0.0
 
 
 func _ready() -> void:
+	if indoor:
+		environment = Environment.new()
+		environment.background_mode = Environment.BG_COLOR
+		environment.background_color = Color("#111618")
+		environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		environment.ambient_light_color = Color("#bac7d1")
+		environment.ambient_light_energy = 0.39
+		environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+		environment.ssao_enabled = true
+		environment.ssao_radius = 0.8
+		environment.ssao_intensity = 1.4
+		_add_environment()
+		set_process(false)
+		return
+
 	_sky_material = ShaderMaterial.new()
 	_sky_material.shader = SKY_SHADER
 	_sky_material.set_shader_parameter("stars", _star_map())
@@ -36,10 +52,7 @@ func _ready() -> void:
 	environment.fog_density = 0.00043
 	environment.fog_sky_affect = 0.0
 	environment.fog_aerial_perspective = 0.25
-	var world_env := WorldEnvironment.new()
-	world_env.environment = environment
-	world_env.add_to_group("world_environment")
-	add_child(world_env)
+	_add_environment()
 
 	sun = DirectionalLight3D.new()
 	sun.name = "Sun"
@@ -57,6 +70,14 @@ func _ready() -> void:
 	configure(hour, cycling)
 
 
+func _add_environment() -> void:
+	var world_env := WorldEnvironment.new()
+	world_env.environment = environment
+	world_env.set_meta("indoor", indoor)
+	world_env.add_to_group("world_environment")
+	add_child(world_env)
+
+
 func configure(value: float, advance: bool) -> void:
 	hour = fposmod(value, 24.0)
 	cycling = advance
@@ -68,7 +89,7 @@ func configure(value: float, advance: bool) -> void:
 func _process(delta: float) -> void:
 	hour = fposmod(hour + delta * HOURS_PER_SECOND, 24.0)
 	_remaining -= delta
-	if _remaining <= 0.0:
+	if sun and _remaining <= 0.0:
 		_refresh()
 
 

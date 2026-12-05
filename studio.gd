@@ -1,0 +1,175 @@
+extends "res://map_geometry.gd"
+
+const Atmosphere := preload("res://atmosphere.gd")
+const SWEEP_FLOOR := 0.022
+const STAGE_MARK := Vector3(0.0, 0.117, -8.1)
+const CONCRETE := preload("res://assets/textures/concrete_floor_worn_001_diff_1k.jpg")
+const CONCRETE_NORMAL := preload("res://assets/textures/concrete_floor_worn_001_nor_gl_512.png")
+
+var _floor := _surface(CONCRETE, 4.8, CONCRETE_NORMAL)
+var _plaster := _surface(CONCRETE, 3.6, CONCRETE_NORMAL)
+var _steel := _color_material(Color("#303437"))
+var _trim := _color_material(Color("#666964"))
+var _panel := _color_material(Color("#374548"))
+var _paint := _color_material(Color("#b49765"))
+var _practical := _color_material(Color("#ffd3a1"), true)
+var _diffuser := _color_material(Color("#c5dfed"), true)
+
+
+func _ready() -> void:
+	var atmosphere := Atmosphere.new()
+	atmosphere.name = "Atmosphere"
+	atmosphere.indoor = true
+	add_child(atmosphere)
+	_floor.albedo_color = Color("#aba8a2")
+	_floor.roughness = 0.67
+	_floor.normal_scale = 0.40
+	_plaster.albedo_color = Color("#707879")
+	_plaster.normal_scale = 0.20
+	_build_room()
+	_build_cyclorama()
+	_build_turntable()
+	_build_rig()
+	_light_stage()
+
+
+func _build_room() -> void:
+	_begin("Soundstage", Vector3.ZERO)
+	_box(Vector3(0, -0.22, 2), Vector3(34, 0.44, 32), _floor)
+	_box(Vector3(0, 7.36, 2), Vector3(34, 0.72, 32), _steel)
+	for side in [-1.0, 1.0]:
+		_box(Vector3(side * 16.9, 3.5, 2), Vector3(0.28, 7.0, 32), _plaster)
+		_box(Vector3(0, 3.5, 2 + side * 15.9), Vector3(34, 7.0, 0.28), _plaster)
+		for i in 9:
+			var z := -12.0 + i * 3.45
+			_box(Vector3(side * 16.58, 3.5, z), Vector3(0.46, 7.0, 0.30), _steel)
+			_box(Vector3(side * 16.56, 1.95, z + 1.64), Vector3(0.12, 2.55, 2.65), _panel, false)
+			_box(Vector3(side * 16.46, 3.56, z + 1.64), Vector3(0.10, 0.13, 2.25), _practical, false)
+		_box(Vector3(side * 7.12, 0.006, -8.6), Vector3(0.045, 0.012, 8), _paint, false)
+		_box(Vector3(side * 8.42, 2.70, -12.28), Vector3(2.5, 5.4, 0.28), _steel)
+		for slat in 9:
+			var x: float = side * (7.28 + slat * 0.285)
+			_box(Vector3(x, 2.70, -12.10), Vector3(0.18, 5.38, 0.11), _panel, false)
+		_box(Vector3(side * 7.06, 2.70, -12.02), Vector3(0.055, 4.55, 0.08), _practical, false)
+		_box(Vector3(side * 11.9, 0.61, -11.5), Vector3(3.5, 1.22, 1.42), _steel)
+		_box(Vector3(side * 11.9, 1.24, -11.5), Vector3(3.55, 0.10, 1.47), _trim, false)
+		for edge in [-1.0, 1.0]:
+			_box(Vector3(side * 11.9 + edge * 1.45, 0.61, -10.76), Vector3(0.09, 1.24, 0.09), _trim, false)
+		_box(Vector3(side * 12.3, 2.29, -13.69), Vector3(4.15, 4.58, 0.30), _steel, false)
+		for slat in 18:
+			_box(Vector3(side * 12.3, 0.30 + slat * 0.225, -13.51), Vector3(3.82, 0.028, 0.05), _trim, false)
+		var stand := Vector3(side * 4.88, 0.0, -10.4)
+		_box(stand + Vector3.UP * 0.035, Vector3(0.88, 0.07, 0.11), _steel)
+		_box(stand + Vector3.UP * 0.041, Vector3(0.11, 0.08, 0.88), _steel)
+		_box(stand + Vector3.UP * 1.05, Vector3(0.085, 2.1, 0.085), _trim, false)
+		var angle := Basis.looking_at(Vector3(-side * 1.0, 0.20, 0.58))
+		_box(stand + Vector3.UP * 2.12, Vector3(0.56, 0.52, 0.40), _steel, false, angle)
+		_box(stand + Vector3.UP * 2.12 - angle.z * 0.21, Vector3(0.43, 0.39, 0.027), _diffuser, false, angle)
+	_finish()
+
+
+func _build_cyclorama() -> void:
+	const WIDTH := 6.95
+	const RADIUS := 2.8
+	const START_Z := -9.35
+	var points := PackedVector3Array([Vector3(0, SWEEP_FLOOR, -5.9)])
+	var normals := PackedVector3Array([Vector3.UP])
+	for i in 25:
+		var angle := PI * 0.5 * i / 24.0
+		points.append(Vector3(0, SWEEP_FLOOR + RADIUS * (1.0 - cos(angle)), START_Z - RADIUS * sin(angle)))
+		normals.append(Vector3(0, cos(angle), sin(angle)))
+	points.append(Vector3(0, 6.6, START_Z - RADIUS))
+	normals.append(Vector3.BACK)
+
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row in points.size():
+		for side in [-1.0, 1.0]:
+			surface.set_normal(normals[row])
+			surface.add_vertex(points[row] + Vector3(side * WIDTH, 0, 0))
+	for row in points.size() - 1:
+		var v := row * 2
+		for index in [v, v + 2, v + 1, v + 1, v + 2, v + 3]:
+			surface.add_index(index)
+	var material := _surface(CONCRETE, 6.0, CONCRETE_NORMAL)
+	material.albedo_color = Color("#637277")
+	material.normal_scale = 0.14
+	material.roughness = 0.85
+	surface.set_material(material)
+	var backdrop := MeshInstance3D.new()
+	backdrop.name = "Cyclorama"
+	backdrop.mesh = surface.commit()
+	add_child(backdrop)
+	backdrop.create_trimesh_collision()
+
+
+func _build_turntable() -> void:
+	var table := MeshInstance3D.new()
+	table.name = "Turntable"
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 1.85
+	mesh.bottom_radius = 1.94
+	mesh.height = STAGE_MARK.y - SWEEP_FLOOR
+	mesh.radial_segments = 72
+	mesh.rings = 0
+	table.mesh = mesh
+	table.position = STAGE_MARK - Vector3.UP * mesh.height * 0.5
+	table.material_override = _surface(CONCRETE, 3.4, CONCRETE_NORMAL)
+	table.material_override.albedo_color = Color("#828b8a")
+	add_child(table)
+	table.create_trimesh_collision()
+
+
+func _build_rig() -> void:
+	_begin("LightingRig", Vector3.ZERO)
+	for z in [-10.45, -4.3, 3.7, 11.2]:
+		_box(Vector3(0, 6.36, z), Vector3(33.8, 0.29, 0.24), _steel)
+		_box(Vector3(0, 6.54, z), Vector3(33.8, 0.07, 0.54), _trim, false)
+		for x in [-10.5, 0.0, 10.5]:
+			_box(Vector3(x, 6.06, z), Vector3(2.08, 0.14, 0.42), _steel, false)
+			_box(Vector3(x, 5.985, z), Vector3(1.97, 0.021, 0.32), _diffuser, false)
+	for side in [-1.0, 1.0]:
+		# The angled softboxes are built around their light axes.
+		var point := Vector3(side * 5.15, 4.75, -3.65 if side < 0.0 else -10.85)
+		var aim := Basis.looking_at(STAGE_MARK + Vector3.UP - point)
+		_box(Vector3(point.x, 5.70, point.z), Vector3(0.14, 1.35, 0.14), _steel, false)
+		_box(point + aim.z * 0.20, Vector3(2.22, 1.30, 0.38), _steel, false, aim)
+		_box(point, Vector3(2.06, 1.14, 0.045), _diffuser, false, aim)
+	_finish()
+
+
+func _light_stage() -> void:
+	var subject := STAGE_MARK + Vector3.UP
+	_spot("Key", Vector3(-5.15, 4.75, -3.65), subject, Color("#ffe0bb"), 4.2, 15, 36, true)
+	_spot("Rim", Vector3(5.15, 4.75, -10.85), subject, Color("#a8dfff"), 5.3, 15, 33)
+	_spot("Fill", Vector3(3.0, 3.25, -3.0), subject, Color("#d8e5ff"), 1.2, 11, 43)
+	_spot("BackdropWash", Vector3(1.4, 5.7, -8.7), Vector3(-0.6, 1.6, -12.0), Color("#aacbdf"), 1.55, 10, 48)
+	for side in [-1.0, 1.0]:
+		var at := Vector3(side * 9.7, 5.2, -8.5)
+		_spot("EquipmentWash", at, Vector3(side * 12.0, 1.6, -13.6), Color("#f4d7b5"), 3.0, 13, 49)
+	for z in [-10.45, 3.7, 11.2]:
+		for x in [-11.0, 0.0, 11.0]:
+			if x == 0.0 and z < 0.0:
+				continue
+			var at := Vector3(x, 5.91, z)
+			_spot("HouseLight", at, at + Vector3(0.0, -5.0, 0.05), Color("#e5dccd"), 3.1, 14, 58,
+					x == 0.0 and z == 3.7)
+
+
+func _spot(label: String, at: Vector3, target: Vector3, tint: Color, energy: float,
+		reach: float, angle: float, shadows := false) -> void:
+	var light := SpotLight3D.new()
+	light.name = label
+	light.position = at - (at - target).normalized() * 0.065
+	light.basis = Basis.looking_at(target - at)
+	light.light_color = tint
+	light.light_energy = energy
+	light.spot_range = reach
+	light.spot_angle = angle
+	light.spot_angle_attenuation = 1.2
+	light.shadow_enabled = shadows
+	light.shadow_blur = 2.0
+	light.light_size = 0.17 if shadows else 0.0
+	light.set_meta("shadow_fixture", shadows)
+	light.add_to_group("industrial_lights")
+	add_child(light)
