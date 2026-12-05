@@ -12,4 +12,16 @@ fi
 if [ "$#" -eq 0 ]; then
     set -- --editor
 fi
+
+# Running the game directly skips Godot's editor import after a Git pull.
+for arg in "$@"; do
+    case "$arg" in
+        --editor|-e|--project-manager|-p|--import|--export-*|--help|-h|--version)
+            exec "$godot_bin" --path "$project_dir" "$@"
+            ;;
+        --) break ;;
+    esac
+done
+"$godot_bin" --path "$project_dir" --headless --import
+
 exec "$godot_bin" --path "$project_dir" "$@"
