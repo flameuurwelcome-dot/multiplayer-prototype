@@ -7,8 +7,9 @@ extends Node3D
 ## muzzle flash and throws out spent cases.
 
 const Effects := preload("res://prop_effects.gd")
-const PALM := Vector2(0.09, 0.03) # palm centre from the wrist: along the fingers, then out of the palm
-const POUCH := Vector3(-0.08, -0.36, 0.1) # where the left hand fetches magazines and shells
+const POUCH := Vector3(-0.14, -0.24, -0.035)
+const LOAD_CURLS := [Vector3(0.68, 0.77, 0.48), Vector3(0.85, 0.95, 0.64),
+	Vector3(0.9, 1.0, 0.62), Vector3(0.95, 0.95, 0.65), Vector3(0.65, 0.52, 0.24)]
 const Guns := preload("res://guns.gd")
 const Sfx := preload("res://sfx.gd")
 const Viewmodel := preload("res://viewmodel.gd")
@@ -39,6 +40,7 @@ var _shell_time := -1.0
 var _shell: MeshInstance3D
 var _dot: MeshInstance3D
 var _left_offset := Vector3.ZERO # left hand away from its usual spot (reloading)
+var _left_loading := 0.0
 var _mag_bottom := Vector3.ZERO # bottom of the magazine at rest, in the gun's space
 
 
@@ -88,23 +90,38 @@ func setup(gun_id: String, data: Dictionary, scene: Node3D, material: Material) 
 	_build_flash()
 
 
-# Where a hand holds the gun this frame: the wrist bone's transform in the gun's
-# space (0 right hand on the grip, 1 left hand on the support point).
-func hand_frame(hand: int) -> Transform3D:
+# Palm contact in gun space. The rig supplies its own wrist and finger offsets.
+func palm_frame(hand: int) -> Transform3D:
 	var held: Array = spec.hands[hand]
 	var point: Vector3 = held[0]
+	var fingers := (held[1] as Vector3).normalized()
+	var back := (held[2] as Vector3).slide(fingers).normalized()
+	var palm := Basis(back, fingers, back.cross(fingers))
 	if hand == 1:
 		point += marker("Support") + _left_offset
 		if spec.action == "Pump" and _parts.has("Pump"):
-			point += _parts.Pump.position - _rest.Pump.origin
-	var fingers := (held[1] as Vector3).normalized()
-	var back := (held[2] as Vector3).slide(fingers).normalized()
-	var x := -back if hand == 1 else back
-	return Transform3D(Basis(x, fingers, x.cross(fingers)), point - fingers * PALM.x + back * PALM.y)
+			point += (_parts.Pump.position - _rest.Pump.origin) * (1.0 - _left_loading)
+		var loading := Basis(Vector3.DOWN, Vector3.FORWARD, Vector3.RIGHT)
+		if spec.action != "Pump":
+			var forward := Vector3(0.14, 0.62, -0.77).normalized()
+			var outer := Vector3(-1.0, -0.15, -0.15).slide(forward).normalized()
+			loading = Basis(outer, forward, outer.cross(forward))
+		palm = palm.slerp(loading, _left_loading)
+	return Transform3D(palm, point)
 
 
 func curls(hand: int) -> Array:
-	return Guns.HAND_CURLS["grip" if hand == 0 else spec.left_curl]
+	var held: Array = Guns.HAND_CURLS["grip" if hand == 0 else spec.left_curl]
+	if hand == 0 and _trigger > 0.0:
+		var firing := held.duplicate()
+		firing[0] = (held[0] as Vector3).lerp(Vector3(0.48, 0.78, 0.50), _trigger)
+		return firing
+	if hand == 1 and _left_loading > 0.0:
+		var loading := held.duplicate()
+		for i in loading.size():
+			loading[i] = (held[i] as Vector3).lerp(LOAD_CURLS[i], _left_loading)
+		return loading
+	return held
 
 
 func marker(name: String) -> Vector3:
@@ -226,12 +243,14 @@ func _process(delta: float) -> void:
 			travel = 1.0
 
 	var left_goal := Vector3.ZERO
+	var loading := 0.0
 	var support := marker("Support") + (spec.hands[1][0] as Vector3)
 	if _reload_time >= 0.0:
 		_reload_time += delta
 		var t := _reload_time / _reload_length
 		var mag := _animate_magazine(t)
 		left_goal = _reload_hand(t, mag) - support
+		loading = smoothstep(0.0, 0.20, t) * (1.0 - smoothstep(0.75, 1.0, t))
 		if t >= float(spec.rack) and t < float(spec.rack) + 0.16:
 			locked_open = false
 			var r := (t - float(spec.rack)) / 0.16
@@ -243,20 +262,21 @@ func _process(delta: float) -> void:
 	if _shell_time >= 0.0:
 		_shell_time += delta
 		var t := _shell_time / float(spec.reload)
-		# From the pouch up under the gun, into the loading port, then pushed home.
-		var port := Vector3(0.0, -0.012, -0.2)
-		var below := port + Vector3(0.0, -0.05, 0.0)
+		var port := Vector3(0.0, -0.012, -0.17)
+		var below := port + Vector3(-0.025, -0.055, 0.035)
 		var spot := POUCH.lerp(below, smoothstep(0.0, 0.3, t)).lerp(port, smoothstep(0.3, 0.55, t)) + Vector3(0.0, 0.0, -0.06 * smoothstep(0.55, 0.85, t))
 		_shell.transform = Transform3D(Basis(Vector3.RIGHT, PI / 2.0), spot)
 		_shell.visible = t < 0.85
-		var hand := spot + Vector3(0.0, -0.016, 0.03)
-		left_goal = hand.lerp(POUCH, smoothstep(0.85, 1.0, t)) - support
+		var hand := spot + Vector3(-0.015, -0.023, 0.04)
+		loading = smoothstep(0.0, 0.22, t) * (1.0 - smoothstep(0.82, 1.0, t))
+		left_goal = (hand - support) * loading
 		if t >= 1.0:
 			_shell_time = -1.0
 	if _reload_time >= 0.0 or _shell_time >= 0.0:
 		_left_offset = left_goal
 	else:
 		_left_offset = _left_offset.lerp(Vector3.ZERO, 1.0 - exp(-10.0 * delta))
+	_left_loading = lerpf(_left_loading, loading, 1.0 - exp(-28.0 * delta))
 
 	var action: String = spec.action
 	if _parts.has(action):

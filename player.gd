@@ -101,6 +101,7 @@ const Items := preload("res://items.gd")
 const Sfx := preload("res://sfx.gd")
 const Guns := preload("res://guns.gd")
 const GunModel := preload("res://gun_model.gd")
+const WeaponPose := preload("res://player_weapon_pose.gd")
 const Viewmodel := preload("res://viewmodel.gd")
 const Protogen := preload("res://protogen.gd")
 const INTERACT_RANGE := 3.5 # how close you must be to press E on something
@@ -139,6 +140,9 @@ var health := 100
 var photo_view := false
 var _gun := "" # the gun or tool in your hands ("" = none)
 var _gun_model: GunModel
+var _body_weapon_pose: WeaponPose
+var _avatar_weapon_pose: WeaponPose
+var _view_weapon_pose: WeaponPose
 var _fire_held := false
 var _fire_after := 0
 var _ammo := {} # gun id -> rounds left (your own player only)
@@ -173,6 +177,7 @@ func _ready() -> void:
 		if reach:
 			view_arms = reach.build_view_arms(model_meshes, camera)
 			Viewmodel.apply(view_arms, true)
+			_build_view_weapon_pose()
 		props.prop_frozen.connect(_on_prop_frozen)
 		props.tool_received.connect(_on_tool_received)
 		grab_outline = GrabOutline.new()
@@ -228,11 +233,11 @@ func _process(delta: float) -> void:
 		if armed:
 			_place_gun(look, delta)
 		else:
-			reach.hand_targets.clear()
-			grab_pose.gun_hands.clear()
-		reach.update_pose(aim, not posing and (holding or armed), delta, armed)
+			_body_weapon_pose.weapon = null
+			if _avatar_weapon_pose:
+				_avatar_weapon_pose.weapon = null
+		reach.update_pose(aim, not posing and holding and not armed, delta)
 		grab_pose.aim = reach.active_aim
-		grab_pose.holding_tool = armed
 		grab_pose.target = grab_body.to_global(grab_local_point) if is_instance_valid(grab_body) else Vector3.INF
 		grab_pose.influence = 0.0 if posing else reach.influence
 	if view_arms:
@@ -264,10 +269,6 @@ func _process(delta: float) -> void:
 
 func _on_reach_pose() -> void:
 	if health > 0 and is_instance_valid(_gun_model) and _gun_model.visible:
-		if _gun_in_view() and (view_arms or avatar_arms):
-			_frame_arms(_arms_framing)
-		if grabbing or remote_holding: # the beam comes out of the tool's emitter
-			_update_grab_visuals(_gun_model.effect_point("Muzzle"))
 		return
 	if not grabbing and not remote_holding:
 		return
@@ -397,6 +398,8 @@ func set_player_health(next_health: int, respawned: bool) -> void:
 	elif health == 0:
 		_fire_held = false
 		remote_holding = false
+		if is_instance_valid(_gun_model):
+			_gun_model.hide()
 		grab_line.hide()
 		if view_arms:
 			view_arms.hide()
@@ -960,15 +963,17 @@ func set_gun(id: String) -> void:
 		_gun_model.get_parent().remove_child(_gun_model)
 		_gun_model.queue_free()
 		_gun_model = null
-	if reach:
-		reach.hand_targets.clear()
-		grab_pose.gun_hands.clear()
+	if _body_weapon_pose:
+		_body_weapon_pose.weapon = null
+	if _avatar_weapon_pose:
+		_avatar_weapon_pose.weapon = null
 	if is_multiplayer_authority():
 		settings.aiming = false
 	if id.is_empty():
 		_refresh_ammo()
 		return
 	_gun_model = Guns.model_for(id)
+	_gun_model.process_priority = -1 # animate contacts before the arms solve to them
 	_gun_model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	for mesh: MeshInstance3D in _gun_model.find_children("*", "MeshInstance3D", true, false):
 		mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
@@ -1019,8 +1024,7 @@ func _show_pump() -> void:
 		_gun_model.pump(false)
 
 
-const VIEW_SHOULDER := Vector3(0.17, -0.27, 0.0) # where your right shoulder seems to be in first person
-var _arms_framing := Vector3.ZERO # first person: how far the view arms are moved from the body's
+const VIEW_SHOULDERS := Vector3(0.0, -0.30, -0.025)
 
 
 # In first person the gun is a child of the camera; otherwise the body carries it.
@@ -1033,32 +1037,36 @@ func _gun_in_view() -> bool:
 	return is_multiplayer_authority() and first_person and not photo_view
 
 
-# Places the gun and tells both hands where to hold it. In first person the gun sits in
-# front of the camera (hip or sights) and the view arms are moved so the shoulders stay
-# in the same spot on screen; everyone else sees it held in front of the chest.
+# Each visible rig solves against the weapon from its own shoulders.
 func _place_gun(look: Vector2, delta: float) -> void:
 	var spec: Dictionary = Guns.held(_gun)
-	var local := is_multiplayer_authority()
-	var held: Transform3D # the gun where the body's own hands hold it (world space)
-	if _gun_in_view():
-		var view := _gun_view_transform(spec)
-		_gun_model.transform = view
-		held = camera.global_transform * view
-		var skeleton := reach.get_skeleton()
-		var shoulder := skeleton.to_global(skeleton.get_bone_global_pose(reach.get_root_bone(0)).origin)
-		_arms_framing = VIEW_SHOULDER - camera.to_local(shoulder)
-		held.origin -= camera.global_basis * _arms_framing
-	else:
-		if not local:
-			_equip = move_toward(_equip, 1.0, delta / 0.42)
-			_reload_pose = move_toward(_reload_pose, 1.0 if _gun_model.reloading() else 0.0, delta * 4.0)
-		held = _third_person_gun(spec, look)
-		_gun_model.global_transform = held
-	var right := held * _gun_model.hand_frame(0)
-	var left := held * _gun_model.hand_frame(1)
-	reach.hand_targets.assign([right.origin, left.origin])
-	grab_pose.gun_hands.assign([right, left])
-	grab_pose.gun_curls = [_gun_model.curls(0), _gun_model.curls(1)]
+	if not is_multiplayer_authority():
+		_equip = move_toward(_equip, 1.0, delta / 0.42)
+		_reload_pose = move_toward(_reload_pose, 1.0 if _gun_model.reloading() else 0.0, delta * 4.0)
+	var world_pose := _avatar_weapon_pose if _avatar_weapon_pose and _avatar_weapon_pose.usable() else _body_weapon_pose
+	world_pose.weapon = _gun_model
+	world_pose.placement = _third_person_gun(spec, look)
+	world_pose.move_weapon = not _gun_in_view()
+	if world_pose.move_weapon:
+		_gun_model.global_transform = world_pose.placement
+		return
+
+	var view := _gun_view_transform(spec)
+	_gun_model.transform = view
+	if _view_weapon_pose and _view_weapon_pose.usable():
+		_frame_arms(Vector3.ZERO)
+		var arms := _view_weapon_pose.get_skeleton()
+		arms.basis = Basis(Vector3.RIGHT, look.y) * arms.basis
+		arms.position += VIEW_SHOULDERS - arms.transform * _view_weapon_pose.shoulder_center()
+		_view_weapon_pose.weapon = _gun_model
+		_view_weapon_pose.placement = camera.global_transform * view
+		_view_weapon_pose.hold()
+	_update_tool_beam()
+
+
+func _update_tool_beam() -> void:
+	if (grabbing or remote_holding) and is_instance_valid(_gun_model) and _gun_model.visible:
+		_update_grab_visuals(_gun_model.effect_point("Muzzle"))
 
 
 # The gun in someone's hands as others see it (and you, in third person).
@@ -1529,6 +1537,9 @@ func set_photo_view(active: bool) -> void:
 
 
 func set_avatar(asset: Dictionary) -> void:
+	if _body_weapon_pose:
+		_body_weapon_pose.weapon = null
+	_avatar_weapon_pose = null
 	if avatar_arms:
 		camera.remove_child(avatar_arms)
 		avatar_arms.queue_free()
@@ -1563,6 +1574,10 @@ func set_avatar(asset: Dictionary) -> void:
 				stride.active = false
 			else:
 				feet.queue_free()
+			_avatar_weapon_pose = WeaponPose.new()
+			_avatar_weapon_pose.bone_map = asset.rig.bones
+			avatar.skeleton.add_child(_avatar_weapon_pose)
+			_avatar_weapon_pose.modification_processed.connect(_on_world_weapon_pose.bind(_avatar_weapon_pose))
 			if view_arms:
 				var arms := reach.build_view_arms(avatar.meshes, camera, avatar.skeleton, avatar.arm_bones)
 				if arms.get_child_count() > 0:
@@ -1573,6 +1588,24 @@ func set_avatar(asset: Dictionary) -> void:
 		else:
 			appearance.queue_free()
 	_update_body_visibility()
+	if view_arms:
+		_build_view_weapon_pose(asset.rig.bones if avatar_arms else {})
+
+
+func _build_view_weapon_pose(bones := {}) -> void:
+	if is_instance_valid(_view_weapon_pose):
+		_view_weapon_pose.queue_free()
+	_view_weapon_pose = WeaponPose.new()
+	_view_weapon_pose.bone_map = bones
+	_view_weapon_pose.active = false
+	_view_weapon_pose.move_weapon = true
+	var arms := avatar_arms if avatar_arms else view_arms
+	arms.add_child(_view_weapon_pose)
+
+
+func _on_world_weapon_pose(pose: WeaponPose) -> void:
+	if pose.move_weapon and is_instance_valid(pose.weapon):
+		_update_tool_beam()
 
 
 func _frame_arms(framing: Vector3) -> void:
@@ -1649,6 +1682,9 @@ func _build_body() -> void:
 		skeleton.add_child(reach)
 		grab_pose = PlayerGrip.new()
 		skeleton.add_child(grab_pose)
+		_body_weapon_pose = WeaponPose.new()
+		skeleton.add_child(_body_weapon_pose)
+		_body_weapon_pose.modification_processed.connect(_on_world_weapon_pose.bind(_body_weapon_pose))
 
 	# Name tag floating above the head, always facing the camera
 	name_tag = Label3D.new()

@@ -53,6 +53,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `inventory.gd` | Hotbar inventory (tools you own, keys 1–9 / scroll) and its HUD at the bottom center; local player only |
 | `combat.gd`, `sparring_bot.gd` | Host-owned health, recovery and gun fire (hitscan, pellets, impacts), and bots that collapse into physics ragdolls |
 | `guns.gd`, `gun_model.gd` | Gun data (pistol, pump shotgun, rifle, plus `TOOL_SPEC` for the held sandbox tool), tracers, smoke, holes, casings; the held model with slide/bolt/pump/magazine animation, reloads and where each hand grips |
+| `player_weapon_pose.gd` | Poses both arms around the weapon's palm contacts using the visible rig's arm lengths and finger joints |
 | `viewmodel.gd` | Draws first-person guns and arms with their own 52 degree FOV and in front of the world; `apparent()` moves effects to where the gun is drawn |
 | `tools/build_guns.py`, `tools/prepare_gun_audio.py` | Blender scripts that model and bake the guns and tool (`assets/guns/`) and trim the gun sounds (`assets/audio/guns/`) |
 | `avatar_import_menu.gd`, `avatar_converter.gd`, `avatar_model.gd`, `avatar_rig.gd` | Player model picker and preview, Blender/SourceIO conversion, and animation retargeting for shared GLBs |
@@ -236,8 +237,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
-- Update 63 replaced the toy blasters with modelled, textured guns (recorded sounds, ADS, recoil,
-  reloads, both hands on the gun), gave the sandbox tools a held model, and replaced the white spawn
-  box with a concrete platform. The mannequin's short arms limit how far back the first-person
-  shoulders can sit (`VIEW_SHOULDER` in `player.gd`).
+- Guns and held tools use the mannequin's or imported model's own arm lengths, including in first person.
+  Reloads move and turn the support hand through separate grip poses.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

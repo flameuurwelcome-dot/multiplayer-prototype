@@ -28,13 +28,13 @@ const DATA := {
 		"hip_spread": 0.014, "ads_spread": 0.0025, "move_spread": 0.02, "distance": 150.0, "force": 3.5,
 		"capacity": 17, "reload": 1.45, "mag_out": 0.1, "mag_in": 0.42, "rack": 0.7,
 		"kick": Vector2(0.026, 0.008), "push": 0.9, "lift": 1.0,
-		"hip": Vector3(0.085, -0.115, -0.4), "ads_depth": 0.42, "zoom": 1.12,
+		"hip": Vector3(0.115, -0.16, -0.52), "ads_depth": 0.47, "zoom": 1.12,
 		"action": "Slide", "travel": 0.022, "cycle": 0.075,
 		"casing": "pistol", "flash": 0.09, "tracer": 0.45,
 		"mag_drop": Vector3(0.0, -0.94, 0.34), "sound": "pistol_shot", "reload_sound": "pistol_reload",
 		"third": Vector3(0.06, -0.24, -0.44), "twist": 0.15, "rack_at": Vector3(-0.004, 0.09, 0.025),
-		"hands": [[Vector3(0.0, 0.018, 0.004), Vector3(-0.2, -0.15, -1.0), Vector3(1.0, 0.3, 0.0)],
-				[Vector3(-0.02, 0.006, -0.008), Vector3(0.45, -0.6, -0.6), Vector3(-1.0, 0.0, -0.2)]],
+		"hands": [[Vector3(0.013, 0.003, 0.006), Vector3(-0.24, -0.20, -1.0), Vector3(1.0, 0.32, 0.0)],
+				[Vector3(-0.027, -0.005, -0.009), Vector3(0.5, -0.64, -0.65), Vector3(-1.0, -0.1, 0.0)]],
 		"left_curl": "wrap",
 	},
 	"shotgun": {
@@ -43,7 +43,7 @@ const DATA := {
 		"hip_spread": 0.02, "ads_spread": 0.006, "move_spread": 0.02, "distance": 70.0, "force": 2.6,
 		"capacity": 6, "reload": 0.55, "pump_delay": 0.2, "pump_time": 0.42,
 		"kick": Vector2(0.075, 0.018), "push": 1.6, "lift": 1.6,
-		"hip": Vector3(0.1, -0.12, -0.34), "ads_depth": 0.4, "eye_lift": 0.035, "zoom": 1.1,
+		"hip": Vector3(0.12, -0.15, -0.34), "ads_depth": 0.4, "eye_lift": 0.035, "zoom": 1.1,
 		"action": "Pump", "travel": 0.085, "cycle": 0.42,
 		"casing": "shotgun", "flash": 0.17, "tracer": 0.22,
 		"sound": "shotgun_shot", "reload_sound": "shotgun_shell",
@@ -58,7 +58,7 @@ const DATA := {
 		"hip_spread": 0.02, "ads_spread": 0.0012, "move_spread": 0.025, "distance": 250.0, "force": 4.0,
 		"capacity": 30, "reload": 1.6, "mag_out": 0.08, "mag_in": 0.5, "rack": 0.62,
 		"kick": Vector2(0.012, 0.0055), "push": 0.45, "lift": 0.55,
-		"hip": Vector3(0.095, -0.115, -0.33), "ads_depth": 0.19, "zoom": 1.35,
+		"hip": Vector3(0.115, -0.14, -0.33), "ads_depth": 0.19, "zoom": 1.35,
 		"action": "Bolt", "travel": 0.03, "cycle": 0.06,
 		"casing": "rifle", "flash": 0.12, "tracer": 0.6,
 		"mag_drop": Vector3(0.0, -1.0, 0.0), "sound": "rifle_shot", "reload_sound": "rifle_reload",
@@ -83,9 +83,9 @@ const TOOL_IDS := ["gravity", "launcher", "remover", "resizer", "welder"]
 
 # Finger bends (radians at each of the three joints) for: index, middle, ring, pinky, thumb.
 const HAND_CURLS := {
-	"grip": [Vector3(0.3, 0.45, 0.3), Vector3(1.35, 1.5, 0.9), Vector3(1.4, 1.5, 0.9), Vector3(1.45, 1.5, 0.85), Vector3(0.45, 0.35, 0.25)],
+	"grip": [Vector3(0.25, 0.5, 0.3), Vector3(1.2, 1.35, 0.9), Vector3(1.25, 1.4, 0.9), Vector3(1.3, 1.4, 0.85), Vector3(0.62, 0.45, 0.35)],
 	"wrap": [Vector3(1.1, 1.2, 0.7), Vector3(1.15, 1.2, 0.7), Vector3(1.2, 1.25, 0.7), Vector3(1.25, 1.25, 0.7), Vector3(0.05, 0.05, 0.0)],
-	"under": [Vector3(0.8, 1.0, 0.6), Vector3(0.85, 1.0, 0.6), Vector3(0.9, 1.05, 0.6), Vector3(0.95, 1.05, 0.6), Vector3(0.35, 0.2, 0.1)],
+	"under": [Vector3(0.8, 1.0, 0.65), Vector3(0.85, 1.0, 0.65), Vector3(0.9, 1.05, 0.65), Vector3(0.95, 1.05, 0.65), Vector3(0.82, 0.55, 0.25)],
 	"fore": [Vector3(1.3, 1.45, 0.9), Vector3(1.35, 1.5, 0.9), Vector3(1.4, 1.5, 0.9), Vector3(1.45, 1.5, 0.85), Vector3(0.5, 0.4, 0.25)],
 }
 
