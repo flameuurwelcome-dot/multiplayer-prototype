@@ -6,6 +6,8 @@ signal canceled
 const Rules := preload("res://session_rules.gd")
 var _checks := {}
 var _hour: SpinBox
+var _hour_label: Label
+var _cycle_label: Label
 var _map: Label
 var _submit: Button
 var _map_id := "range"
@@ -43,10 +45,12 @@ func _ready() -> void:
 	_hour.step = 0.25
 	_hour.suffix = "h"
 	_hour.custom_minimum_size.x = 115
-	_add_row(grid, "Starting time (24-hour)", _hour)
+	_hour_label = _add_row(grid, "Starting time (24-hour)", _hour)
 	for key: String in Rules.TOGGLES:
 		var check := CheckButton.new()
-		_add_row(grid, Rules.TOGGLES[key], check)
+		var label := _add_row(grid, Rules.TOGGLES[key], check)
+		if key == "cycle":
+			_cycle_label = label
 		_checks[key] = check
 
 	body.add_child(HSeparator.new())
@@ -71,8 +75,15 @@ func open(rules: Dictionary) -> void:
 	_map_id = rules.map
 	_map.text = Rules.MAPS[_map_id]
 	_hour.value = rules.hour
+	var outdoor := _map_id != "studio"
+	_hour.visible = outdoor
+	_hour_label.visible = outdoor
+	_cycle_label.visible = outdoor
+	_checks["cycle"].visible = outdoor
 	for key in _checks:
 		_checks[key].button_pressed = rules[key]
+	if not outdoor:
+		_checks["cycle"].button_pressed = false
 	show()
 	_submit.grab_focus()
 
@@ -90,10 +101,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		canceled.emit()
 
 
-func _add_row(grid: GridContainer, caption: String, field: Control) -> void:
+func _add_row(grid: GridContainer, caption: String, field: Control) -> Label:
 	var label := Label.new()
 	label.text = caption
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_child(label)
 	field.accessibility_name = caption
 	grid.add_child(field)
+	return label

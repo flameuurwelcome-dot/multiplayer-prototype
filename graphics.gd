@@ -98,12 +98,13 @@ static func apply(s, viewport: Viewport) -> void:
 
 	for world_env in viewport.get_tree().get_nodes_in_group("world_environment"):
 		var env: Environment = world_env.environment
+		var indoor: bool = world_env.get_meta("indoor", false)
 		env.ssao_enabled = s.ambient_occlusion
-		env.ssil_enabled = s.indirect_light
-		env.sdfgi_enabled = s.global_illumination
-		env.ssr_enabled = s.reflections
+		env.ssil_enabled = s.indirect_light and not indoor
+		env.sdfgi_enabled = s.global_illumination and not indoor
+		env.ssr_enabled = s.reflections and not indoor
 		env.glow_enabled = s.glow
-		env.fog_enabled = s.fog
+		env.fog_enabled = s.fog and not indoor
 		env.adjustment_enabled = true
 		env.adjustment_brightness = s.brightness
 		env.adjustment_contrast = s.contrast

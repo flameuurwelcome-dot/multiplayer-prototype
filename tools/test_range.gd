@@ -11,6 +11,7 @@ func _check_range() -> void:
 		assert(ProjectSettings.load_resource_pack(args[0], true), "Range update pack did not mount")
 	var game := (load("res://main.tscn") as PackedScene).instantiate()
 	root.add_child(game)
+	game.call("_set_world", "range")
 	var range_map: Node3D = game.get("world")
 	var terrain := range_map.get_node("Ground")
 	assert(terrain.is_class("Terrain3D"))
