@@ -370,6 +370,7 @@ func _respawn_at_spawn() -> void:
 	position = spawn_position
 	spawn_revision += 1
 	reset_physics_interpolation()
+	inventory.reset_loadout()
 
 
 func apply_blast_kick(kick: Vector3) -> void:
@@ -812,17 +813,8 @@ func _on_tool_received(tool_id: String) -> void:
 # G: drop the tool you're holding (not your Hands) in front of you.
 func _drop_tool() -> void:
 	var tool_id: String = inventory.current_tool()
-	if driving_car != "" or not props.can_spawn(multiplayer.get_unique_id()):
-		return
-	if Blasters.DATA.has(tool_id):
-		combat.request_drop_blaster(tool_id)
-		return
-	if not Items.DROPPABLE.has(tool_id):
-		return
-	_release_grab()
-	inventory.remove_tool(tool_id)
-	var spot := global_position + cam_yaw.global_basis * Vector3(0.0, 1.2, -1.2)
-	props.request_spawn(Items.PICKUP_PREFIX + tool_id, Transform3D(Basis(Vector3.UP, cam_yaw.rotation.y), spot))
+	if tool_id != "hands" and driving_car.is_empty():
+		combat.request_drop_item(tool_id)
 
 
 # ---------------------------------------------------------------------------

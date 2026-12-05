@@ -20,6 +20,7 @@ const TOOLS := {
 	"repeater": {"name": "Repeater", "slot": 8, "color": Color("#bfa8ff")},
 }
 const DROPPABLE := ["gravity", "launcher", "remover", "resizer", "welder"] # Hands can't be dropped
+const LOADOUT := ["hands"] + DROPPABLE + Blasters.IDS
 const PICKUP_PREFIX := "pickup_"
 
 

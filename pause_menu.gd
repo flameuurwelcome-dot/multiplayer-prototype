@@ -213,7 +213,7 @@ func _build_controls_screen() -> Control:
 		["Things", [
 			["E", "Pick up a tool / get in a car"],
 			["E / Space", "Respawn when knocked out"],
-			["G", "Drop your tool"],
+			["G", "Drop equipped item"],
 			["Q", "Spawn menu"],
 			["Z", "Undo your last spawn"],
 			["`", "Sandbox console"],
