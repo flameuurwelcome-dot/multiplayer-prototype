@@ -31,8 +31,10 @@ You spawn with every tool and gun. Use **1–9** or the mouse wheel to switch, *
 Switch to the pistol, pump shotgun or rifle with **7–9**.
 Left click shoots (hold it for the rifle), right click aims down the sights and **R** reloads.
 Spawn a **Sparring Bot** from the Things section to practise on. Fast props can cause damage,
-and falls leave health alone. When knocked out, press **E** or **Space** to respawn. The host
+and falls leave health alone. When knocked out, your body drops as a ragdoll and you press **E** or **Space** to respawn. The host
 can turn off gun damage between players and prop impact damage on the game setup screen.
+
+The spawn menu also has scanned props such as crates, a sofa, a tyre and a football. Shoot an **Explosive Barrel** or a **Propane Tank** to set it off; one blast sets off the others nearby.
 
 ## Player models
 

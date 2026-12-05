@@ -15,7 +15,7 @@ import urllib.request
 
 PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(PROJECT, "assets", "props")
-# kind: Poly Haven id, objects to keep (None = all), texture name, texture size in the game,
+# kind: Poly Haven id, objects to keep (None = all), texture name, color texture size in the game,
 # most triangles, degrees to turn around X (so it lies the way it is spawned)
 PROPS = {
     "wooden_crate": ("wooden_crate_02", None, "wooden_crate_02", 1024, 0, 0),
@@ -117,7 +117,8 @@ def build(folder):
             shutil.copyfile(original, target)
             if not os.path.exists(target + ".import"):
                 with open(target + ".import", "w", newline="\n") as settings:
-                    settings.write(IMPORT % (1 if name == "normal" else 2, size if size < 1024 else 0))
+                    limit = size if name == "albedo" else min(size, 512) # detail maps at half size keep downloads small
+                    settings.write(IMPORT % (1 if name == "normal" else 2, limit if limit < 1024 else 0))
         model.data.calc_loop_triangles()
         print("PROP", kind, len(model.data.loop_triangles), "triangles", [round(d, 3) for d in model.dimensions])
 

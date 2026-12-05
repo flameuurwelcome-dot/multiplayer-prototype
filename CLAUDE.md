@@ -61,7 +61,10 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `items.gd` | Tool list (names, slots, colors) and the tool pickup props you press E on |
 | `car.gd` | Sedan, host-side four-wheel suspension and tire forces, guest wheel animation and self-righting |
 | `props.gd` | Spawned physics props (ragdoll, crate, ball, car, bomb, tool pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, pickups, bomb blasts |
-| `spawn_menu.gd` | Q catalog with categories, global search and a scrolling thumbnail grid. Add built-in props to `CATALOG` and run `tools/bake_spawn_thumbnails.gd` with a display after changing the thumbnail slots. |
+| `furniture_props.gd` | Furniture catalog entries, GLB models and compound collision shapes for each prop |
+| `prop_models.gd`, `tools/build_props.py` | Scanned Poly Haven props (wooden crate, cardboard box, barrel, propane tank, trash can, tyre, football, road barrier, floor sign, table, sofa): weight, collision shape and which ones explode. The Blender script downloads and converts them into `assets/props/`. Also builds the framed plain crate. |
+| `ragdoll_skin.gd`, `mannequin_look.gd` | Draws a ragdoll as the mannequin by moving its bones onto the eleven physics bodies each frame, and starts one in a character's current pose. The shell and joint materials shared by players, bots and ragdolls. |
+| `spawn_menu.gd` | Q catalog with categories, global search and a scrolling thumbnail grid. Add furniture to `furniture_props.gd` and other built-in catalog entries to `CATALOG`. Append new thumbnail slots and run `tools/bake_spawn_thumbnails.gd` with a display. |
 | `obj_import_menu.gd`, `obj_model.gd` | Import menu, spinning preview, bounded OBJ geometry, and rigid-body mesh/collision building |
 | `grab_outline.gd`, `grab_outline.gdshader` | Outline drawn on props you can grab |
 | `pause_menu.gd` | Esc menu (room code and players at the top), Settings, Graphics, Controls, a small Credits link (picture: `assets/credits_picture.webp`). Centered panels using `interface_theme.tres` |
@@ -94,13 +97,20 @@ Almost everything is built in code. The `.tscn` files are tiny.
   host pushes the prop there with impulses. Late joiners get `send_everything_to`.
   The other tools work the same way: guests ask the host (`request_push`,
   `request_remove`, `begin_grab`/`end_grab(freeze)` in `props.gd`) and the host does it for everyone.
-- Cars are props too (kind `car`). The host keeps who drives which car (`_drivers`, sent to
-  everyone with `_set_driver`); the driver sends throttle/steer/brake every physics frame
+- Chairs and cars share host-owned seat occupancy. Press E on a nearby seat to enter and E again to exit.
+  The driver of a car sends throttle/steer/brake every physics frame
   (`send_drive_input`) and the host turns them into engine force, brake and steering on
   its rigid chassis (`Car.apply_drive`). Only the car body is synced; its steering angle and
   wheel heights ride along at the end of the pose (`Car.wheel_state`), and guests spin
   their wheels from how fast the copy moves (`Car.animate_copy`). The driver's player sits
   at `Car.SEAT` with its collision off on every computer.
+- Ragdolls are eleven bodies in a fixed order, built to the mannequin's joint positions. A knocked-out player
+  (not while seated) drops as the prop kind `corpse_<peer ID>` in their color, created by the host with creator 0
+  so Undo leaves it alone, and removed when they respawn or leave. Defeated bots become `bot_ragdoll`. Both start
+  in the pose the character was in (`RagdollSkin.capture`), and the knocked-out player's camera follows their body.
+- Explosive props (`blast` in `prop_models.gd`: the red barrel and the propane tank) go off when the host sees a
+  bullet hit them (`shot_as_host`) or a blast reaches them. They use the bomb's blast code with their own radius
+  and speed, and do not go off from knocks.
 - Bombs (kind `bomb`): the host sets one off when it hits something hard (contact plus a
   sudden velocity change; while held on the Gravity Gun only a sudden stop counts), not
   for 1 s after spawning or right after a Launcher/Hands push. `_explode_as_host` removes
@@ -164,7 +174,8 @@ has in memory, not what's on disk.
 - `--test-fps` (not headless): records frame timings and window focus for 30 s using the saved
   display settings. In a match, the console's `perf` records the same report and `perf copy` copies it.
 - `tools/open-godot.sh --headless --script tools/test_combat.gd` checks landing, slow and fast
-  prop contacts, player defeat and respawn, and a sparring bot's attacks, health, and ragdoll.
+  prop contacts, player defeat (the ragdoll it leaves) and respawn, a sparring bot's attacks, health,
+  and ragdoll, and a shot barrel setting off a propane tank. A failed assert leaves it running: use a timeout.
 - `--test-items` (guest; host with plain `--host` and a long `--quit-after`, e.g. 4000, or
   the host quits first and the guest's props vanish): checks the loadout, drops and picks up a tool, uses the
   Launcher, then drives the starting car with real key presses and gets out with E.
@@ -185,7 +196,7 @@ WASD move (Shift sprint, Ctrl crouch), Space jump, click to capture the mouse, Q
 menu, V VClip flight along your aim (Space up, Ctrl down, Shift doubles speed),
 F5 camera, Esc pause menu.
 Hotbar: you spawn with all tools and guns. E picks up a tool lying in the world, and
-G drops the equipped item. 1–9 or scroll switches. 1 Hands (click shoves), 2 Gravity Gun (hold click to drag, scroll for
+G drops the equipped item. 1–9 or scroll switches. 1 Hands (click shoves, with a strike animation others can see), 2 Gravity Gun (hold click to drag, scroll for
 distance, hold R to rotate, R + Ctrl snaps 45 degrees, right click freezes it in place;
 grabbing again unfreezes), 3 Launcher (right click picks a prop up and holds it in front of
 you, click fires it; click without holding punts what you aim at), 4 Remover (click
@@ -207,6 +218,7 @@ the clock, give themselves tools, clear props, or spawn named props.
 Car: E to get in or out. W/S throttle and reverse (S brakes first when rolling forward),
 A/D steer (less at speed), Space brake. A car with nobody in it keeps its handbrake on. A
 car stuck on its roof flips back onto its wheels after 2.5 s.
+Explosive Barrel and Propane Tank (Q menu > Explosives): shoot one and it blows up; a blast sets off the others nearby.
 Bomb (Q menu): smack it into something (drop it, slam it with the Gravity Gun, launch it at
 a wall) and it blows everything nearby away.
 
@@ -242,3 +254,5 @@ barely visible. The host spawns one donut near the spawn box with the starting i
   shoulder move together as the player aims up or down.
   Reloads move and turn the support hand through separate grip poses.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
+- A knocked-out player's ragdoll is always the mannequin, also when they wear an imported model.
+- Hands shove in first person has no visible arms; the strike animation shows in third person and to others.

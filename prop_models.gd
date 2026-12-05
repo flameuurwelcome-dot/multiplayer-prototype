@@ -4,7 +4,7 @@ extends RefCounted
 ## mesh from assets/props/ with albedo, ORM and normal textures, a collision shape fitted
 ## to it and a believable weight. tools/build_props.py makes the files.
 
-# kind: weight in kg, collision shape (box, cylinder, sphere or hull), optional bounce.
+# kind: weight in kg, collision shape (box, cylinder, sphere, hull or boxes), optional bounce.
 # "blast" (radius in m, speed in m/s) marks the ones that explode when shot or blown up.
 const DATA := {
 	"wooden_crate": {"mass": 24.0, "shape": "box"},
@@ -14,8 +14,14 @@ const DATA := {
 	"trash_can": {"mass": 7.0, "shape": "cylinder"},
 	"tyre": {"mass": 9.0, "shape": "cylinder", "bounce": 0.45},
 	"football": {"mass": 0.6, "shape": "sphere", "bounce": 0.7},
-	"table": {"mass": 18.0, "shape": "hull"},
-	"sofa": {"mass": 40.0, "shape": "hull"},
+	# Furniture is a few boxes (centre, size) so things fit under the table and on the seat.
+	"table": {"mass": 18.0, "shape": "boxes", "boxes": [
+		[Vector3(0, 0.239, 0), Vector3(1.8, 0.07, 0.657)], [Vector3(0, -0.17, 0), Vector3(1.65, 0.04, 0.05)],
+		[Vector3(-0.824, -0.034, -0.247), Vector3(0.07, 0.48, 0.07)], [Vector3(0.824, -0.034, -0.247), Vector3(0.07, 0.48, 0.07)],
+		[Vector3(-0.824, -0.034, 0.247), Vector3(0.07, 0.48, 0.07)], [Vector3(0.824, -0.034, 0.247), Vector3(0.07, 0.48, 0.07)]]},
+	"sofa": {"mass": 40.0, "shape": "boxes", "boxes": [
+		[Vector3(0, -0.209, 0.02), Vector3(1.57, 0.378, 0.62)], [Vector3(0, 0, -0.244), Vector3(1.57, 0.796, 0.17)],
+		[Vector3(-0.688, -0.039, 0.02), Vector3(0.195, 0.72, 0.62)], [Vector3(0.688, -0.039, 0.02), Vector3(0.195, 0.72, 0.62)]]},
 	"road_barrier": {"mass": 260.0, "shape": "hull"},
 	"floor_sign": {"mass": 1.5, "shape": "hull"},
 }
@@ -63,7 +69,7 @@ func shape_for(kind: String) -> Shape3D:
 			"sphere":
 				shape = SphereShape3D.new()
 				shape.radius = (size.x + size.y + size.z) / 6.0
-			_:
+			"hull":
 				shape = mesh.create_convex_shape(true, true)
 		_shapes[kind] = shape
 	return _shapes[kind]
@@ -120,7 +126,14 @@ func build(prop: Node3D, kind: String, where: Transform3D, simulate: bool, make_
 	var lift := Vector3.UP * (mesh.get_aabb().size.y * 0.5 + 0.02)
 	var body: RigidBody3D = make_body.call(prop, "body", where * Transform3D(Basis(), lift), shape_for(kind), mesh,
 			Color.WHITE, info.mass, simulate)
-	(body.get_child(1) as MeshInstance3D).material_override = material_for(kind)
+	(body.get_child(-1) as MeshInstance3D).material_override = material_for(kind) # the mesh was added last
+	for box: Array in info.get("boxes", []):
+		var part := BoxShape3D.new()
+		part.size = box[1]
+		var collider := CollisionShape3D.new()
+		collider.shape = part
+		collider.position = box[0]
+		body.add_child(collider)
 	if info.has("bounce"):
 		var surface := PhysicsMaterial.new()
 		surface.bounce = info.bounce

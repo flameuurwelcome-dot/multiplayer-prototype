@@ -166,7 +166,7 @@ func damage(target: CharacterBody3D, amount: int, kick := Vector3.ZERO) -> bool:
 		return false
 	var next := maxi(old - amount, 0)
 	if next == 0:
-		var seated: bool = not props.car_of_driver(peer_id).is_empty()
+		var seated: bool = not props.seat_of_player(peer_id).is_empty()
 		props.release_player(peer_id)
 		if not seated: # the body drops as a ragdoll where the player stood
 			props.drop_player_body(peer_id, Transform3D(Basis(Vector3.UP, target.body_pivot.rotation.y), target.global_position),
@@ -281,7 +281,7 @@ func _drop_as_host(peer_id: int, id: String) -> void:
 	var player := players.get_node_or_null(str(peer_id)) as CharacterBody3D
 	if id == "hands" or not _owned_items.get(peer_id, []).has(id):
 		return
-	if not player or player.health == 0 or not props.car_of_driver(peer_id).is_empty():
+	if not player or player.health == 0 or not props.seat_of_player(peer_id).is_empty():
 		return
 	var yaw: float = player.cam_yaw.rotation.y if player.is_multiplayer_authority() else player.target_look.x
 	if not is_finite(yaw) or not player.global_position.is_finite():
@@ -352,7 +352,7 @@ func _fire_as_host(peer_id: int, direction: Vector3) -> void:
 	var now := Time.get_ticks_msec()
 	if not Guns.DATA.has(id) or player == null or player.health == 0 or player.vclip or not direction.is_finite() or not direction.is_normalized():
 		return
-	if now < int(_next_shot.get(peer_id, 0)) or not props.car_of_driver(peer_id).is_empty():
+	if now < int(_next_shot.get(peer_id, 0)) or not props.seat_of_player(peer_id).is_empty():
 		return
 	var spec: Dictionary = Guns.DATA[id]
 	_next_shot[peer_id] = now + int(spec.wait) - 15 # Allow packet jitter without changing the firing cadence.

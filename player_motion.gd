@@ -39,6 +39,7 @@ var lean := Vector2.ZERO
 var landing_drop := 0.0
 var settling := false
 var static_pose: StringName = &""
+var chair := {}
 var holding_weapon := false
 var armed_sprint := 0.0
 
@@ -188,9 +189,10 @@ static func walk_speed(travel: Vector2) -> float:
 	return lerpf(straight, WALK_SIDE_SPEED, lateral)
 
 
-func update(state: int, travel: Vector2, low: bool, delta: float) -> void:
+func update(state: int, travel: Vector2, low: bool, delta: float, seat := {}) -> void:
 	if not _tree:
 		return
+	chair = seat
 	var previous_velocity := _velocity
 	_velocity = _velocity.lerp(travel, 1.0 - exp(-18.0 * delta))
 	var speed := _velocity.length()
@@ -252,6 +254,8 @@ func update(state: int, travel: Vector2, low: bool, delta: float) -> void:
 	_tree.set("parameters/ground/blend_amount", _armed_upper)
 	var locomotion := State.GROUND if state == State.LAND and _landing_in_stride else state
 	var pose := _inputs.find(static_pose) if static_pose != &"" else locomotion
+	if not chair.is_empty():
+		pose = _inputs.find(&"pose_sitting")
 	if pose != _state:
 		_state = pose
 		_tree.set("parameters/state/transition_request", _inputs[pose])

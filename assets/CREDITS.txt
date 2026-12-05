@@ -24,6 +24,19 @@ Corrugated Iron 02: https://polyhaven.com/a/corrugated_iron_02
 Red Bricks 04: https://polyhaven.com/a/red_bricks_04
 Plywood: https://polyhaven.com/a/plywood
 Color maps were sourced at 1K.
+
+Poly Haven scanned props (assets/props/) — CC0 1.0, converted with tools/build_props.py
+Wooden Crate 02 by James Ray Cock and Jurita Burger: https://polyhaven.com/a/wooden_crate_02
+Cardboard Box 01 by Rahul Chaudhary: https://polyhaven.com/a/cardboard_box_01
+Barrel 01 by Jorge Camacho: https://polyhaven.com/a/Barrel_01
+Propane Tank by Slinc: https://polyhaven.com/a/propane_tank
+Metal Trash Can by GurJas Studios: https://polyhaven.com/a/metal_trash_can
+Old Tyre by MP: https://polyhaven.com/a/old_tyre
+Football by Amal Kumar: https://polyhaven.com/a/football
+Concrete Road Barrier 02 by Amal Kumar: https://polyhaven.com/a/concrete_road_barrier_02
+Wet Floor Sign 01 by Fran Calvente: https://polyhaven.com/a/WetFloorSign_01
+Wooden Table 01 by Ethan Place: https://polyhaven.com/a/WoodenTable_01
+Sofa 01 by Kirill Sannikov: https://polyhaven.com/a/Sofa_01
 Range terrain uses Grass 001 blended with Leafy Grass, Grass Path 2, Rock Face 03 and Snow 02.
 https://ambientcg.com/view?id=Grass001
 https://polyhaven.com/a/leafy_grass
@@ -55,3 +68,9 @@ https://opengameart.org/content/the-free-firearm-sound-library
 Gun reload sounds by SpringySpringo — https://opengameart.org/content/gun-reload-sounds
 Handgun Reload Sound Effect by zer0_sol — https://opengameart.org/content/handgun-reload-sound-effect
 Shotgun Reload Sound effects by zer0_sol — https://opengameart.org/content/shotgun-reload-sound-effects
+
+Chair models and materials, CC0 1.0
+Painted Wooden Chair 01 by Kuutti Siitonen — https://polyhaven.com/a/painted_wooden_chair_01
+Plastic Monobloc Chair 01 by Kuutti Siitonen — https://polyhaven.com/a/plastic_monobloc_chair_01
+Mid Century Lounge Chair by Kuutti Siitonen — https://polyhaven.com/a/mid_century_lounge_chair
+Mesh-back Armless Office Task Chair by Innerscene — https://www.innerscene.com/tools/library/3d-parts/office-task-chair-with-mesh-back-armless-dba987cc

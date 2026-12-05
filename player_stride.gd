@@ -17,6 +17,8 @@ var avatar_bones := {}
 var body_frame: Node3D
 var _legs: Array[Vector4i] = []
 var _pelvis := -1
+var _spine := -1
+var _upper_arms: PackedInt32Array
 var _heel: Array[Vector3] = []
 var _toe: Array[Vector3] = []
 var _foot_length: Array[float] = []
@@ -72,6 +74,8 @@ func _ready() -> void:
 		_ankle_rest.append(shin_rest.transposed() * ankle.basis.orthonormalized())
 		_legs.append(leg)
 	_pelvis = int(avatar_bones.get("DEF-hips", skeleton.get_bone_parent(_legs[0].x)))
+	_spine = _bone("DEF-spine.001")
+	_upper_arms = PackedInt32Array([_bone("DEF-upper_arm.L"), _bone("DEF-upper_arm.R")])
 	_knee_right = (skeleton.get_bone_global_rest(_legs[1].x).origin - skeleton.get_bone_global_rest(_legs[0].x).origin).normalized()
 
 
@@ -100,6 +104,9 @@ func _process_modification_with_delta(delta: float) -> void:
 	if _legs.size() != 2 or not motion:
 		return
 	var skeleton := get_skeleton()
+	if not motion.chair.is_empty():
+		_fit_seated_pose(skeleton)
+		return
 	var world := skeleton.get_global_transform_interpolated()
 	if not _last_origin.is_finite() or _last_origin.distance_squared_to(world.origin) > 1.0:
 		reset()
@@ -188,6 +195,37 @@ func _process_modification_with_delta(delta: float) -> void:
 		var basis := world.basis.orthonormalized()
 		_solve_leg(skeleton, foot, _correction[foot] + pelvis_offset,
 			basis.inverse() * world_rotation * basis, forward)
+
+
+func _fit_seated_pose(skeleton: Skeleton3D) -> void:
+	var pivot: Node3D = body.body_pivot
+	var frame := pivot.global_transform.affine_inverse() * skeleton.global_transform
+	var local := frame.affine_inverse()
+	var pelvis := skeleton.get_bone_global_pose(_pelvis)
+	var hip_width := (frame.basis * (skeleton.get_bone_global_rest(_legs[1].x).origin
+			- skeleton.get_bone_global_rest(_legs[0].x).origin)).length()
+	# Place the pelvis joint above the cushion by the model's approximate hip radius.
+	var seat: Vector3 = motion.chair.seat + Vector3.UP * clampf(hip_width * 0.56, 0.075, 0.14)
+	pelvis.origin = local * seat
+	skeleton.set_bone_global_pose(_pelvis, pelvis)
+	if _spine >= 0:
+		var axis := local.basis.x.normalized()
+		var lean := deg_to_rad(motion.chair.recline)
+		var torso := skeleton.get_bone_global_pose(_spine)
+		torso.basis = Basis(axis, lean) * torso.basis
+		skeleton.set_bone_global_pose(_spine, torso)
+		# Counter the torso's tilt so the hands stay close to the lap.
+		for bone in _upper_arms:
+			if bone >= 0:
+				var arm := skeleton.get_bone_global_pose(bone)
+				arm.basis = Basis(axis, -lean * 0.75) * arm.basis
+				skeleton.set_bone_global_pose(bone, arm)
+	for foot in 2:
+		var leg := _legs[foot]
+		var heel := frame * (skeleton.get_bone_global_pose(leg.z) * _heel[foot])
+		var toe := frame * (skeleton.get_bone_global_pose(leg.w) * _toe[foot])
+		var offset := clampf(SOLE_HEIGHT - minf(heel.y, toe.y), -0.22, 0.22)
+		_solve_leg(skeleton, foot, local.basis.y * offset, Basis.IDENTITY, local.basis * Vector3.FORWARD)
 
 
 func _ground_contact(point: Vector3) -> Dictionary:

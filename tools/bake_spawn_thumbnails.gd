@@ -69,6 +69,11 @@ func _bake() -> void:
 				bounds = bounds.merge(box) if bounds.has_volume() else box
 		var center := bounds.get_center()
 		var angle := Vector3(2.8, 1.4, -1.1) if kind.begins_with("pickup_") else Vector3(2.1, 1.5, 2.7)
+		var furniture := Props.Furniture.ITEMS.has(kind)
+		if furniture:
+			angle.z = -2.7
+		key.rotation_degrees.y = 145 if furniture else 35
+		rim.rotation_degrees.y = -40 if furniture else -140
 		camera.position = center + angle * maxf(1.0, bounds.size.length())
 		camera.look_at(center)
 		var cam_bounds := camera.global_transform.affine_inverse() * bounds

@@ -9,6 +9,7 @@ signal clear_requested
 
 const Items := preload("res://items.gd")
 const Guns := preload("res://guns.gd")
+const Furniture := preload("res://furniture_props.gd")
 const InterfaceTheme := preload("res://interface_theme.tres")
 
 const CATALOG := {
@@ -16,7 +17,7 @@ const CATALOG := {
 		["Resize Cube", "resize_cube"], ["Ball", "ball"], ["Football", "football"], ["Tyre", "tyre"],
 		["Trash Can", "trash_can"], ["Road Barrier", "road_barrier"], ["Wet Floor Sign", "floor_sign"],
 		["Donut", "donut"]],
-	"Furniture": [["Wooden Table", "table"], ["Sofa", "sofa"]],
+	"Furniture": [["Wooden Table", "table"], ["Sofa", "sofa"]], # the sittable chairs are added in _ready
 	"Explosives": [["Bomb", "bomb"], ["Custom Bomb…", "custom_bomb"], ["Explosive Barrel", "barrel"],
 		["Propane Tank", "propane_tank"]],
 	"Characters": [["Ragdoll Dummy", "ragdoll"], ["Sparring Bot", "sparring_bot"]],
@@ -26,6 +27,7 @@ const CATALOG := {
 const THUMBNAILS := ["crate", "resize_cube", "ball", "donut", "bomb", "ragdoll", "sparring_bot", "car",
 	"pickup_gravity", "pickup_launcher", "pickup_remover", "pickup_resizer", "pickup_welder",
 	"pickup_pistol", "pickup_shotgun", "pickup_rifle", "_model",
+	"chair_wood", "chair_patio", "chair_lounge", "chair_office",
 	"wooden_crate", "cardboard_box", "football", "tyre", "trash_can", "road_barrier", "floor_sign",
 	"table", "sofa", "barrel", "propane_tank"]
 const THUMBNAIL_SIZE := Vector2i(180, 116)
@@ -56,6 +58,9 @@ var _open_tween: Tween
 func _ready() -> void:
 	layer = 5
 	_groups = CATALOG.duplicate()
+	_groups["Furniture"] = Furniture.ITEMS.keys().map(func(id: String) -> Array:
+		return [Furniture.ITEMS[id].label, id]
+	) + CATALOG["Furniture"]
 	_groups["Tools"] = _pickups(Items.DROPPABLE)
 	_groups["Weapons"] = _pickups(Guns.IDS)
 	_load_icons()

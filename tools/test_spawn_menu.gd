@@ -26,6 +26,21 @@ func run() -> void:
 	menu._catalog.item_clicked.emit(0, Vector2.ZERO, MOUSE_BUTTON_LEFT)
 	assert(game.props.get_child_count() == before + 1)
 
+	_search(menu, "office chair")
+	assert(menu._catalog.item_count == 1 and menu._catalog.get_item_text(0) == "Mesh Office Chair")
+	menu._categories["Furniture"].pressed.emit()
+	assert(menu._catalog.item_count == 6) # four chairs, the table and the sofa
+	for index in menu._catalog.item_count:
+		var kind: String = menu._catalog.get_item_metadata(index)[0]
+		var icon := menu._catalog.get_item_icon(index) as AtlasTexture
+		assert(icon and icon.region.end.y <= icon.atlas.get_height())
+		menu._catalog.item_clicked.emit(index, Vector2.ZERO, MOUSE_BUTTON_LEFT)
+		var prop: Node3D = game.props.get_child(-1)
+		assert(prop.get_meta("kind") == kind and game.props.can_weld(prop.name))
+		var body: RigidBody3D = game.props.get_prop_body(prop.name, 0)
+		assert(body.find_children("*", "CollisionShape3D", false, false).size() > 1)
+		assert(not body.find_children("*", "MeshInstance3D", true, false).is_empty())
+
 	for index in 300:
 		menu.add_cached_model("model_%d" % index, "Workbench %d" % index)
 	_search(menu, "workbench 299")
@@ -66,7 +81,7 @@ func run() -> void:
 	assert(not menu.visible and game.obj_menu.visible)
 	game._leave_game("")
 	await create_timer(0.4).timeout
-	print("SPAWN MENU: Q tap/hold, atlas icons, categories, global search, item clicks, custom options and 300 session models passed.")
+	print("SPAWN MENU: Q tap/hold, atlas icons, categories, global search, furniture spawns, custom options and 300 session models passed.")
 	quit()
 
 
