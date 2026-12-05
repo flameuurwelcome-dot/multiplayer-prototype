@@ -1080,10 +1080,19 @@ func _third_person_gun(spec: Dictionary, look: Vector2) -> Transform3D:
 		ready = 1.0
 	var carry := 1.0 - ready
 	var heading := Basis(Vector3.UP, look.x)
-	var place: Vector3 = spec.third
-	place += Vector3(0.0, -0.065, 0.012) * carry
-	var pitch := clampf(look.y - 0.20 * carry, -1.16, 1.12)
-	var turn := Basis.from_euler(Vector3(pitch, 0.13 * carry, -0.055 * carry))
+	var place := (spec.carry as Vector3).lerp(spec.third, ready)
+	var down := smoothstep(0.1, 1.15, -look.y)
+	var up := smoothstep(0.1, 1.15, look.y)
+	var aim_pitch := clampf(look.y, -1.03, 1.03)
+	# As the arms aim vertically, move the whole grip instead of swinging it about a fixed shoulder.
+	if spec.has("stock_contact"):
+		place += Vector3(0.054, 0.025, -0.09) * down + Vector3(0.065, 0.055, -0.075) * up
+		aim_pitch = clampf(aim_pitch, -0.75, 0.87)
+	else:
+		place += Vector3(0.0, -0.13, -0.075) * down + Vector3(0.028, 0.20, 0.045) * up
+	var carry_pitch := -0.29 - 0.24 * down + 0.60 * up
+	var pitch := lerpf(carry_pitch, aim_pitch, ready)
+	var turn := Basis.from_euler(Vector3(pitch, 0.15 * carry, -0.09 * carry))
 	var reload := smoothstep(0.0, 1.0, _reload_pose)
 	turn *= Basis.from_euler(Vector3(0.23, 0.18, 0.25) * reload)
 	place += Vector3(-0.024, -0.07, -0.04) * reload

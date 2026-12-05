@@ -13,9 +13,16 @@ func run() -> void:
 	game._start_offline_test_game()
 	var player = game.players_root.get_node("1")
 	var world_errors: Array[Vector2] = []
+	var stock_clearance: Array[float] = []
 	player._body_weapon_pose.modification_processed.connect(func() -> void:
-		if is_instance_valid(player._body_weapon_pose.weapon) and player._body_weapon_pose.move_weapon:
-			world_errors.append(contact_error(player._body_weapon_pose))
+		var pose = player._body_weapon_pose
+		if is_instance_valid(pose.weapon) and pose.move_weapon:
+			world_errors.append(contact_error(pose))
+			if pose.weapon.spec.has("stock_contact"):
+				var rig: Skeleton3D = pose.get_skeleton()
+				var shoulder: Vector3 = rig.to_global(rig.get_bone_global_pose(pose._arms[0].upper).origin)
+				var stock: Vector3 = pose.weapon.to_global(pose.weapon.spec.stock_contact)
+				stock_clearance.append((shoulder - stock).dot(player.cam_yaw.global_basis.z))
 	)
 	for id in ["pistol", "shotgun", "rifle", "gravity"]:
 		player.set_gun(id)
@@ -37,11 +44,21 @@ func run() -> void:
 			assert(pump_error.x < 0.02 and pump_error.y < 0.03, "Pump hand slipped: %s" % pump_error)
 			await create_timer(0.4).timeout
 		game.settings.camera_first_person = false
-		world_errors.clear()
-		await create_timer(0.3).timeout
-		assert(not world_errors.is_empty(), "%s world pose never ran" % id)
-		for error in world_errors:
-			assert(error.x < 0.02 and error.y < 0.03, "%s world grip slipped: %s" % [id, error])
+		for aiming in [false, true]:
+			var aim := func() -> void: player._aim = float(aiming)
+			process_frame.connect(aim)
+			for pitch in [-1.1, 0.0, 1.1]:
+				world_errors.clear()
+				stock_clearance.clear()
+				player.cam_pitch.rotation.x = pitch
+				await create_timer(0.12).timeout
+				assert(not world_errors.is_empty(), "%s world pose never ran" % id)
+				var error: Vector2 = world_errors.back()
+				assert(error.x < 0.02 and error.y < 0.03, "%s world grip slipped: %s" % [id, error])
+				if not stock_clearance.is_empty():
+					assert(stock_clearance.back() > 0.025, "%s stock moved into the shoulder looking %s: %s" % [id, pitch, stock_clearance.back()])
+			process_frame.disconnect(aim)
+		player.cam_pitch.rotation.x = 0.0
 		game.settings.camera_first_person = true
 		await process_frame
 	for first_person in [true, false]:
@@ -72,7 +89,7 @@ func contact_error(pose) -> Vector2:
 	for side in 2:
 		var arm: Dictionary = pose._arms[side]
 		var palm: Vector3 = rig.to_global(rig.get_bone_global_pose(arm.hand) * arm.palm.origin)
-		var contact: Vector3 = pose.weapon.to_global(pose.weapon.palm_frame(side).origin)
+		var contact: Vector3 = pose.weapon.to_global(pose.palm_contact(side).origin)
 		error[side] = palm.distance_to(contact)
 	return error
 

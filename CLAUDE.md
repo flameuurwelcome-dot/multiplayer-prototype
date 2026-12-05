@@ -238,6 +238,7 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 ## Status (keep this short and current)
 
 - Guns and held tools use the mannequin's or imported model's own arm lengths, including in first person.
-  Third-person long guns sit at the shoulder and sprinting leaves the upper body in its holding stance.
+  Third-person carry and aim poses blend independently from locomotion. The weapon and support
+  shoulder move together as the player aims up or down.
   Reloads move and turn the support hand through separate grip poses.
 - Seen once, not reproduced: a player's mannequin frozen in one pose.

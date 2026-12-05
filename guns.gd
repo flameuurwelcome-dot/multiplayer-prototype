@@ -16,7 +16,7 @@ const IDS := ["pistol", "shotgun", "rifle"]
 # wait: ms between shots. spread: radians (hip, aiming). kick: view climb per shot
 # (pitch, random yaw). push: how far the gun jumps back in your hands.
 # hip: where the grip sits in front of the camera. ads_depth: eye to rear sight.
-# third: where the grip sits in front of the eyes, seen in third person.
+# third / carry: aimed and relaxed third-person positions, relative to the shoulders.
 # Reload times are in seconds; mag_out/mag_in/rack are fractions of the reload.
 # hands: [right, left], each [palm centre, finger direction, back of the hand] in the
 # gun's space (forward is -Z); the left palm centre is relative to the Support marker.
@@ -32,7 +32,8 @@ const DATA := {
 		"action": "Slide", "travel": 0.022, "cycle": 0.075,
 		"casing": "pistol", "flash": 0.09, "tracer": 0.45,
 		"mag_drop": Vector3(0.0, -0.94, 0.34), "sound": "pistol_shot", "reload_sound": "pistol_reload",
-		"third": Vector3(0.075, -0.115, -0.43), "twist": 0.10, "rack_at": Vector3(-0.004, 0.09, 0.025),
+		"third": Vector3(0.035, -0.045, -0.49), "carry": Vector3(0.075, -0.19, -0.34),
+		"twist": 0.10, "rack_at": Vector3(-0.004, 0.09, 0.025),
 		"hands": [[Vector3(0.013, 0.003, 0.006), Vector3(-0.24, -0.20, -1.0), Vector3(1.0, 0.32, 0.0)],
 				[Vector3(-0.027, -0.005, -0.009), Vector3(0.5, -0.64, -0.65), Vector3(-1.0, -0.1, 0.0)]],
 		"left_curl": "wrap",
@@ -47,7 +48,8 @@ const DATA := {
 		"action": "Pump", "travel": 0.085, "cycle": 0.42,
 		"casing": "shotgun", "flash": 0.17, "tracer": 0.22,
 		"sound": "shotgun_shot", "reload_sound": "shotgun_shell",
-		"third": Vector3(-0.062, -0.058, -0.105), "stock_contact": Vector3(0.0, -0.062, 0.260), "twist": 0.24,
+		"third": Vector3(-0.051, -0.04, -0.09), "carry": Vector3(-0.035, -0.125, -0.15),
+		"stock_contact": Vector3(0.0, -0.062, 0.260), "support_slide": 0.082, "twist": 0.24,
 		"hands": [[Vector3(0.0, 0.0, 0.01), Vector3(-0.15, -0.3, -1.0), Vector3(1.0, 0.35, 0.0)],
 				[Vector3(0.0, -0.018, 0.0), Vector3(0.5, 0.1, -1.0), Vector3(-0.35, -1.0, 0.0)]],
 		"left_curl": "under",
@@ -62,7 +64,8 @@ const DATA := {
 		"action": "Bolt", "travel": 0.03, "cycle": 0.06,
 		"casing": "rifle", "flash": 0.12, "tracer": 0.6,
 		"mag_drop": Vector3(0.0, -1.0, 0.0), "sound": "rifle_shot", "reload_sound": "rifle_reload",
-		"third": Vector3(-0.060, -0.06, -0.105), "stock_contact": Vector3(0.0, 0.042, 0.289), "twist": 0.26,
+		"third": Vector3(-0.055, -0.037, -0.09), "carry": Vector3(-0.04, -0.12, -0.15),
+		"stock_contact": Vector3(0.0, 0.042, 0.289), "support_slide": 0.05, "twist": 0.26,
 		"rack_at": Vector3(-0.03, 0.07, -0.085),
 		"hands": [[Vector3(0.0, 0.0, 0.006), Vector3(-0.15, -0.35, -1.0), Vector3(1.0, 0.35, 0.0)],
 				[Vector3(0.0, -0.01, 0.0), Vector3(0.5, 0.1, -1.0), Vector3(-0.35, -1.0, 0.0)]],
@@ -74,7 +77,8 @@ const DATA := {
 # whose light strips take the tool's colour (items.gd). They never fire or aim.
 const TOOL_SPEC := {
 	"scene": preload("res://assets/guns/toolgun.glb"), "model": "toolgun",
-	"hip": Vector3(0.12, -0.135, -0.42), "third": Vector3(0.09, -0.15, -0.35), "twist": 0.08, "zoom": 1.0,
+	"hip": Vector3(0.12, -0.135, -0.42), "third": Vector3(0.07, -0.12, -0.43),
+	"carry": Vector3(0.11, -0.205, -0.31), "twist": 0.08, "zoom": 1.0,
 	"ads_depth": 0.3, "action": "", "cycle": 1.0, "travel": 0.0, "flash": 0.0, "reload": 1.0,
 	"hands": [[Vector3(0.0, 0.008, 0.004), Vector3(-0.2, -0.2, -1.0), Vector3(1.0, 0.3, 0.0)],
 			[Vector3(0.0, 0.0, 0.0), Vector3(0.2, -0.2, -1.0), Vector3(-1.0, 0.3, 0.0)]],

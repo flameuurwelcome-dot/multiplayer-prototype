@@ -91,7 +91,7 @@ func setup(gun_id: String, data: Dictionary, scene: Node3D, material: Material) 
 
 
 # Palm contact in gun space. The rig supplies its own wrist and finger offsets.
-func palm_frame(hand: int) -> Transform3D:
+func palm_frame(hand: int, support_slide := 0.0) -> Transform3D:
 	var held: Array = spec.hands[hand]
 	var point: Vector3 = held[0]
 	var fingers := (held[1] as Vector3).normalized()
@@ -99,6 +99,7 @@ func palm_frame(hand: int) -> Transform3D:
 	var palm := Basis(back, fingers, back.cross(fingers))
 	if hand == 1:
 		point += marker("Support") + _left_offset
+		point.z += support_slide * (1.0 - _left_loading)
 		if spec.action == "Pump" and _parts.has("Pump"):
 			point += (_parts.Pump.position - _rest.Pump.origin) * (1.0 - _left_loading)
 		var loading := Basis(Vector3.DOWN, Vector3.FORWARD, Vector3.RIGHT)
