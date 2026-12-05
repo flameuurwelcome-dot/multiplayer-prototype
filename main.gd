@@ -110,6 +110,7 @@ func _ready() -> void:
 	pause_menu.leave_requested.connect(_on_leave_requested)
 	pause_menu.respawn_requested.connect(_on_respawn_requested)
 	pause_menu.photo_requested.connect(_on_photo_requested)
+	pause_menu.pose_selected.connect(_on_pose_selected)
 	pause_menu.avatar_requested.connect(_open_avatar_menu)
 	pause_menu.lobby_settings_closed.connect(func() -> void:
 		_show_lobby_actions()
@@ -127,7 +128,10 @@ func _ready() -> void:
 	props.combat = combat
 	add_child(combat)
 	photo_mode = PhotoMode.new()
-	photo_mode.closed.connect(pause_menu.open_pause)
+	photo_mode.closed.connect(func() -> void:
+		_sync_hud()
+		pause_menu.open_pause()
+	)
 	add_child(photo_mode)
 
 	spawn_menu = SpawnMenuScript.new()
@@ -192,6 +196,25 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if _fps_test_running and event is InputEventMouseMotion:
 		_fps_mouse_motion_events += 1
+	var key := event as InputEventKey
+	if not key or not key.pressed or key.echo or not pause_menu or not pause_menu.in_game:
+		return
+	match key.keycode:
+		KEY_F1:
+			settings.hud_hidden = not settings.hud_hidden
+			if settings.hud_hidden and pause_menu.poses_root.visible:
+				pause_menu.close_poses()
+			_sync_hud()
+		KEY_F2:
+			if pause_menu.poses_root.visible:
+				pause_menu.close_poses()
+			elif not settings.spawn_menu_open and (not settings.menu_open or photo_mode.active):
+				var player = players_root.get_node_or_null(str(multiplayer.get_unique_id()))
+				if player and player.motion and player.health > 0 and player.driving_car.is_empty():
+					pause_menu.open_poses(player.motion.static_pose)
+		_:
+			return
+	get_viewport().set_input_as_handled()
 
 
 # Lets a shortcut start the game already hosting or joining (used by "Test multiplayer.bat"):
@@ -315,6 +338,8 @@ func _leave_game(message: String) -> void:
 	online.close()
 	pause_menu.in_game = false
 	pause_menu.close_all()
+	settings.hud_hidden = false
+	_sync_hud()
 	_remove_all_players()
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
 		multiplayer.multiplayer_peer.close()
@@ -451,8 +476,28 @@ func _on_photo_requested() -> void:
 	if not player or not pause_menu.in_game:
 		return
 	pause_menu.close_all()
-	var layers: Array[CanvasLayer] = [hud_layer, combat.hud, player.inventory, download_stack.get_parent()]
-	photo_mode.open(player, players_root, layers)
+	photo_mode.open(player, players_root)
+	_sync_hud()
+
+
+func _on_pose_selected(pose: StringName) -> void:
+	var player = players_root.get_node_or_null(str(multiplayer.get_unique_id()))
+	if player:
+		player.set_static_pose(pose)
+
+
+func _sync_hud() -> void:
+	var visible_hud: bool = not settings.hud_hidden and not photo_mode.active
+	hud_layer.visible = visible_hud or not pause_menu.in_game
+	combat.hud.visible = pause_menu.in_game and visible_hud and not (world is StudioWorld and world.console.is_processing())
+	download_stack.get_parent().visible = visible_hud
+	for player in players_root.get_children():
+		player._update_name_tag_visibility()
+		if player.inventory:
+			player.inventory.visible = visible_hud
+	if world is StudioWorld:
+		world.console.set_hud_hidden(not visible_hud)
+	photo_mode.set_hud_hidden(settings.hud_hidden)
 
 
 func _open_avatar_menu(from_settings: bool) -> void:
@@ -902,7 +947,7 @@ func _enter_game(title: String, details := "") -> void:
 	pause_menu.in_game = true
 	spawn_menu.in_game = true
 	sandbox_console.in_game = true
-	combat.hud.show()
+	_sync_hud()
 	sandbox_console.cheats_enabled = multiplayer.is_server() and session_rules.cheats
 	get_viewport().gui_release_focus()
 	_set_status("")

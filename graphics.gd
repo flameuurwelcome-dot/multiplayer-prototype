@@ -53,6 +53,7 @@ const OPTIONS := [
 		["reflections", "Screen reflections"],
 		["glow", "Glow"],
 		["fog", "Distance haze"],
+		["fog_density", "Fog density", Vector3(0.0, INF, 0.05), "×"],
 	]],
 	["Detail", [
 		["view_distance", "View distance", Vector3(1.0, INF, 1.0), "m"],
@@ -102,7 +103,8 @@ static func apply(s, viewport: Viewport) -> void:
 		lamp.distance_fade_shadow = s.shadow_distance
 		lamp.distance_fade_begin = maxf(s.view_distance, s.shadow_distance) + lamp.spot_range
 
-	for world_env in viewport.get_tree().get_nodes_in_group("world_environment"):
+	var fog_active: bool = s.fog and s.fog_density > 0.0
+	for world_env: WorldEnvironment in viewport.get_tree().get_nodes_in_group("world_environment"):
 		var env: Environment = world_env.environment
 		var indoor: bool = world_env.get_meta("indoor", false)
 		env.ssao_enabled = s.ambient_occlusion and renderer != "mobile"
@@ -110,8 +112,10 @@ static func apply(s, viewport: Viewport) -> void:
 		env.sdfgi_enabled = s.global_illumination and forward_plus
 		env.ssr_enabled = s.reflections and forward_plus
 		env.glow_enabled = s.glow
-		env.volumetric_fog_enabled = s.fog and indoor and forward_plus
-		env.fog_enabled = s.fog and not env.volumetric_fog_enabled
+		env.fog_density = float(world_env.get_meta("base_fog_density")) * s.fog_density
+		env.volumetric_fog_density = float(world_env.get_meta("base_volumetric_fog_density")) * s.fog_density
+		env.volumetric_fog_enabled = fog_active and indoor and forward_plus
+		env.fog_enabled = fog_active and not env.volumetric_fog_enabled
 		env.adjustment_enabled = true
 		env.adjustment_brightness = s.brightness
 		env.adjustment_contrast = s.contrast

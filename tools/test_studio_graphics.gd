@@ -32,6 +32,17 @@ func run() -> void:
 			assert(env.volumetric_fog_enabled == forward_plus and env.fog_enabled != forward_plus)
 			assert(env.sdfgi_enabled == (forward_plus and preset == "Max"))
 			assert(env.ssr_enabled == env.sdfgi_enabled and env.ssil_enabled == env.sdfgi_enabled)
+	var density: SpinBox = game.pause_menu._graphics_widgets["fog_density"][0]
+	for multiplier in [3.25, 0.0, 0.65]:
+		density.value = multiplier
+		for photo_set: WorldEnvironment in get_nodes_in_group("world_environment"):
+			var env := photo_set.environment
+			assert(is_equal_approx(env.fog_density, 0.004 * multiplier))
+			assert(is_equal_approx(env.volumetric_fog_density, 0.006 * multiplier))
+			assert((env.fog_enabled or env.volumetric_fog_enabled) == (multiplier > 0.0))
+	var saved = game.settings.get_script().new()
+	saved.load_from_disk()
+	assert(is_equal_approx(saved.fog_density, 0.65))
 	var lighting = game.world.lighting
 	var strip_index: int = lighting.fixture_names.find("Right wall strips")
 	var strips: Array = lighting._lights[strip_index]
@@ -53,5 +64,7 @@ func run() -> void:
 	assert(root.positional_shadow_atlas_size == 0 and lobby.positional_shadow_atlas_size == 0)
 	game._leave_game("")
 	assert(root.positional_shadow_atlas_size == defaults and not root.is_in_group("studio_viewports"))
+	game._set_world("market")
+	assert(is_equal_approx(game.atmosphere.environment.fog_density, 0.00043 * 0.65))
 	print("STUDIO GRAPHICS: lobby, match and console monitor respond to presets and shadow controls.")
 	quit()

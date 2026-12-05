@@ -190,18 +190,21 @@ func _process(delta: float) -> void:
 		look = remote_look
 
 	var body_basis := body_pivot.get_global_transform_interpolated().basis.orthonormalized()
+	var posing := motion and motion.static_pose != &""
 	if reach:
 		reach.facing = body_basis
 		var aim := Basis.from_euler(Vector3(look.y, look.x, 0.0))
 		var holding := grabbing if is_multiplayer_authority() else remote_holding
-		var armed := not _blaster.is_empty()
-		reach.update_pose(aim, health > 0 and (holding or armed), delta, armed)
+		var armed := not _blaster.is_empty() and not posing
+		reach.update_pose(aim, not posing and (holding or armed), delta, armed)
 		grab_pose.aim = reach.active_aim
 		grab_pose.holding_tool = armed
 		grab_pose.target = grab_body.to_global(grab_local_point) if is_instance_valid(grab_body) else Vector3.INF
-		grab_pose.influence = reach.influence
+		grab_pose.influence = 0.0 if posing else reach.influence
+	if is_instance_valid(_blaster_model):
+		_blaster_model.visible = not posing
 	if view_arms:
-		var showing := health > 0 and first_person and not photo_view and (grabbing or not _blaster.is_empty())
+		var showing := first_person and not photo_view and not posing and (grabbing or not _blaster.is_empty())
 		view_arms.visible = showing and not avatar_arms
 		if avatar_arms:
 			avatar_arms.visible = showing
@@ -213,10 +216,14 @@ func _process(delta: float) -> void:
 
 	name_tag.position.y = move_toward(name_tag.position.y, 1.5 if crouched else 2.2, 5.0 * delta)
 	if look_modifier:
+		look_modifier.influence = 0.0 if posing else 1.0
 		look_modifier.facing = body_basis
 		look_modifier.yaw = angle_difference(body_basis.get_euler().y, look.x)
 		look_modifier.pitch = look.y
 	if motion:
+		var feet := avatar.stride if avatar and avatar.stride else stride
+		if feet:
+			feet.influence = 0.0 if posing else 1.0
 		motion.update(current_anim, motion_velocity, crouched, delta)
 		_update_footsteps()
 
@@ -267,6 +274,9 @@ func _physics_process(delta: float) -> void:
 		current_anim = _choose_animation(delta)
 		var actual := body_pivot.global_basis.inverse() * get_real_velocity()
 		motion_velocity = Vector2(actual.x, -actual.z) if current_anim <= PlayerMotion.State.LAND else Vector2.ZERO
+		if motion and motion.static_pose != &"" and (motion_velocity.length_squared() > 0.04 or crouched \
+				or current_anim not in [PlayerMotion.State.GROUND, PlayerMotion.State.FLY]):
+			motion.static_pose = &""
 		_update_grab()
 		if _fire_held and _blaster == "repeater":
 			if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -280,7 +290,7 @@ func _physics_process(delta: float) -> void:
 			resizer.clear()
 		var look := Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
 		var held_prop := grab_prop if grabbing else ""
-		_receive_state.rpc(position, body_pivot.rotation.y, current_anim, motion_velocity, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, motion.phase if motion else 0.0, protogen, vclip)
+		_receive_state.rpc(position, body_pivot.rotation.y, current_anim, motion_velocity, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, motion.phase if motion else 0.0, protogen, vclip, motion.static_pose if motion else &"")
 	else:
 		var t := clampf(delta * REMOTE_SMOOTHING, 0.0, 1.0)
 		position = position.lerp(target_position, t)
@@ -290,7 +300,7 @@ func _physics_process(delta: float) -> void:
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _receive_state(new_position: Vector3, new_yaw: float, anim: int, travel: Vector2, look: Vector2,
 		new_crouched: bool, held_prop: String, held_part: int, held_point: Vector3, revision: int, gait_phase: float,
-		new_protogen: bool, flying: bool) -> void:
+		new_protogen: bool, flying: bool, pose: StringName) -> void:
 	if health == 0:
 		return
 	vclip = flying and props.session_rules.vclip
@@ -317,6 +327,16 @@ func _receive_state(new_position: Vector3, new_yaw: float, anim: int, travel: Ve
 	motion_velocity = travel if travel.is_finite() else Vector2.ZERO
 	if motion:
 		motion.sync_phase(gait_phase)
+		motion.static_pose = pose if PlayerMotion.STATIC_POSES.has(pose) else &""
+
+
+func set_static_pose(pose: StringName) -> void:
+	if not motion or health == 0 or not driving_car.is_empty():
+		return
+	motion.static_pose = pose if PlayerMotion.STATIC_POSES.has(pose) else &""
+	if motion.static_pose != &"":
+		_release_grab()
+		_fire_held = false
 
 
 func respawn() -> void:
@@ -692,6 +712,8 @@ const WELD_RANGE := 20.0
 func _use_tool(pressed: bool) -> void:
 	if driving_car != "":
 		return # hands on the wheel
+	if pressed and motion:
+		motion.static_pose = &""
 	var tool_id: String = inventory.current_tool()
 	if Blasters.DATA.has(tool_id):
 		_fire_held = pressed
@@ -745,6 +767,8 @@ func _use_tool(pressed: bool) -> void:
 func _use_tool_secondary() -> void:
 	if driving_car != "":
 		return
+	if motion:
+		motion.static_pose = &""
 	match inventory.current_tool():
 		"welder":
 			_use_welder(true)
@@ -1184,7 +1208,7 @@ func _update_body_visibility() -> void:
 
 
 func _update_name_tag_visibility() -> void:
-	name_tag.visible = health > 0 and not photo_view and (not is_multiplayer_authority() or not first_person)
+	name_tag.visible = health > 0 and not photo_view and not settings.hud_hidden and (not is_multiplayer_authority() or not first_person)
 
 
 func set_photo_view(active: bool) -> void:
@@ -1322,6 +1346,7 @@ func _build_body() -> void:
 	name_tag.outline_size = 12
 	name_tag.position.y = 2.2
 	add_child(name_tag)
+	_update_name_tag_visibility()
 
 
 func _build_camera() -> void:
