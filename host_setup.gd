@@ -75,7 +75,7 @@ func open(rules: Dictionary) -> void:
 	_map_id = rules.map
 	_map.text = Rules.MAPS[_map_id]
 	_hour.value = rules.hour
-	var outdoor := _map_id != "studio"
+	var outdoor := not Rules.INDOOR_MAPS.has(_map_id)
 	_hour.visible = outdoor
 	_hour_label.visible = outdoor
 	_cycle_label.visible = outdoor
