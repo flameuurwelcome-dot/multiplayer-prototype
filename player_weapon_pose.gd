@@ -89,6 +89,12 @@ func shoulder_center() -> Vector3:
 	return (rig.get_bone_global_pose(_arms[0].upper).origin + rig.get_bone_global_pose(_arms[1].upper).origin) * 0.5
 
 
+# From the left shoulder to the right one, in skeleton space.
+func shoulder_line() -> Vector3:
+	var rig := get_skeleton()
+	return rig.get_bone_global_pose(_arms[0].upper).origin - rig.get_bone_global_pose(_arms[1].upper).origin
+
+
 func palm_contact(side: int) -> Transform3D:
 	var slide := float(weapon.spec.get("support_slide", 0.0)) if shoulder_anchored else 0.0
 	return weapon.palm_frame(side, slide)
@@ -159,6 +165,22 @@ func hold() -> void:
 		var wrist := wrists[side]
 		wrist.origin += offset
 		_solve(rig, side, wrist, elbow_frame, reach[side])
+		_aim_thumb(rig, side, frame.basis.orthonormalized())
+
+
+# Swing the thumb from its root so it lies along the weapon (the curls alone only bend it toward the palm).
+func _aim_thumb(rig: Skeleton3D, side: int, weapon_basis: Basis) -> void:
+	var aim: Vector3 = weapon.thumb_aim(side)
+	var thumb: Array = _arms[side].digits[4]
+	if aim.is_zero_approx() or thumb.size() < 3:
+		return
+	var root := rig.get_bone_global_pose(thumb[0][0])
+	var along := rig.get_bone_global_pose(thumb[2][0]).origin - root.origin
+	if along.is_zero_approx():
+		return
+	var turn := Quaternion(along.normalized(), (weapon_basis * aim).normalized())
+	root.basis = Basis(Quaternion.IDENTITY.slerp(turn, minf(aim.length(), 1.0))) * root.basis
+	rig.set_bone_global_pose(thumb[0][0], root)
 
 
 func _solve(rig: Skeleton3D, side: int, wrist: Transform3D, facing: Basis, reach: Vector2) -> void:

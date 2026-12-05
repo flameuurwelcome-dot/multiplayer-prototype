@@ -111,11 +111,19 @@ func palm_frame(hand: int, support_slide := 0.0) -> Transform3D:
 	return Transform3D(palm, point)
 
 
+# Where the thumb points, in gun space, or zero to leave it to the curls. Its length is how much it applies.
+func thumb_aim(hand: int) -> Vector3:
+	var held: Array = spec.hands[hand]
+	if held.size() < 4:
+		return Vector3.ZERO
+	return (held[3] as Vector3).normalized() * (1.0 - _left_loading if hand == 1 else 1.0)
+
+
 func curls(hand: int) -> Array:
-	var held: Array = Guns.HAND_CURLS["grip" if hand == 0 else spec.left_curl]
+	var held: Array = Guns.HAND_CURLS[spec.get("right_curl", "grip") if hand == 0 else spec.left_curl]
 	if hand == 0 and _trigger > 0.0:
 		var firing := held.duplicate()
-		firing[0] = (held[0] as Vector3).lerp(Vector3(0.48, 0.78, 0.50), _trigger)
+		firing[0] = (held[0] as Vector3) + Vector3(0.1, 0.22, 0.12) * _trigger # squeeze the trigger
 		return firing
 	if hand == 1 and _left_loading > 0.0:
 		var loading := held.duplicate()
