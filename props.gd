@@ -18,6 +18,10 @@ const Obj := preload("res://obj_model.gd")
 const Avatar := preload("res://avatar_model.gd")
 const ResizeTool := preload("res://resize_tool.gd")
 const SparringBot := preload("res://sparring_bot.gd")
+const PropModels := preload("res://prop_models.gd")
+const RagdollSkin := preload("res://ragdoll_skin.gd")
+const Player := preload("res://player.gd")
+const CORPSE_PREFIX := "corpse_" # a knocked-out player's ragdoll is the kind corpse_<peer ID>
 const MODEL_CHUNK := 12 * 1024
 const MODEL_CHUNKS_PER_TICK := 4
 const MODEL_IDLE_TIMEOUT := 30000
@@ -53,6 +57,7 @@ const MAX_PUSH_SPEED := 40.0 # fastest the Launcher can throw something (m/s)
 
 var session_rules := preload("res://session_rules.gd").DEFAULTS.duplicate()
 var combat: Node3D
+var models := PropModels.new() # scanned prop meshes, shapes and materials, loaded when first spawned
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
@@ -92,6 +97,7 @@ func _ready() -> void:
 		_avatar_models.erase(peer_id)
 		_prune_avatar_assets()
 		if multiplayer.is_server():
+			remove_player_body(peer_id)
 			for car in _drivers.keys():
 				if _drivers[car] == peer_id:
 					_set_driver_as_host(car, 0)
@@ -99,7 +105,8 @@ func _ready() -> void:
 
 
 func _is_known_kind(kind: String) -> bool:
-	return KINDS.has(kind) or kind in ["car", "bot_ragdoll"] or Items.pickup_kinds().has(kind)
+	return KINDS.has(kind) or PropModels.DATA.has(kind) or kind in ["car", "bot_ragdoll"] or Items.pickup_kinds().has(kind) \
+			or (kind.begins_with(CORPSE_PREFIX) and kind.trim_prefix(CORPSE_PREFIX).is_valid_int())
 
 
 func kind_of(prop_name: String) -> String:
@@ -898,7 +905,9 @@ func _spawn_as_host(kind: String, where: Transform3D, creator: int, bomb_setting
 	return _spawn_prop(kind, where, creator, bomb_settings)
 
 
-func _spawn_prop(kind: String, where: Transform3D, creator: int, bomb_settings := Vector2.ZERO) -> Node3D:
+# `stance` (RagdollSkin.capture) starts a ragdoll in the pose its character was in.
+func _spawn_prop(kind: String, where: Transform3D, creator: int, bomb_settings := Vector2.ZERO,
+		stance: Array[Transform3D] = []) -> Node3D:
 	if not _is_known_kind(kind) or not where.is_finite():
 		return null
 	var prop_name := "prop_%d" % _next_id
@@ -906,6 +915,8 @@ func _spawn_prop(kind: String, where: Transform3D, creator: int, bomb_settings :
 	_create(prop_name, kind, where, true)
 	var prop := get_node(prop_name) as Node3D
 	prop.set_meta("creator", creator)
+	if not stance.is_empty() and prop.has_node("Skin"):
+		prop.get_node("Skin").start_from(stance)
 	var custom := Vector2.ZERO
 	if kind == "bomb" and bomb_settings != Vector2.ZERO and bomb_settings.is_finite():
 		custom = bomb_settings.max(Vector2.ZERO)
@@ -1298,13 +1309,14 @@ func _detect_impacts() -> void:
 		if prop.get_parent() != self:
 			continue # blown up earlier in this loop
 		var kind: String = prop.get_meta("kind")
+		var explosive := is_explosive(prop)
 		for body: RigidBody3D in _bodies_of(prop):
-			if kind != "bomb" and body.freeze:
+			if not explosive and body.freeze:
 				if body.has_meta("last_velocity"):
 					body.remove_meta("last_velocity")
 					body.remove_meta("last_spin")
 				continue
-			var sleeping := kind != "bomb" and body.sleeping
+			var sleeping := not explosive and body.sleeping
 			var tunneled := ground != null and not body.freeze and not body.sleeping and _catch_tunneling(body, ground)
 			if sleeping and not body.has_meta("last_velocity"):
 				continue
@@ -1323,6 +1335,9 @@ func _detect_impacts() -> void:
 			# Bombs: a hard smack against something sets them off (not just waving one around
 			# on the Gravity Gun, and not the Launcher/Hands push itself). A blast nearby sets
 			# them off a moment later.
+			if kind != "bomb" and now >= int(prop.get_meta("blast_fuse", 1 << 62)):
+				_explode_as_host(prop) # a barrel or gas tank that was shot or caught in a blast
+				break
 			if kind == "bomb" and now >= int(prop.get_meta("armed_at", 0)):
 				# Held on the Gravity Gun, only a sudden stop counts (yanking it up doesn't).
 				var stopped := before.length() - velocity.length() > BOMB_TRIGGER * 0.8
@@ -1384,6 +1399,19 @@ func _damage_from_contacts(prop: Node, body: RigidBody3D, before: Vector3, spin:
 			prop.set_meta("injured", recent)
 
 
+func is_explosive(prop: Node) -> bool:
+	var kind: String = prop.get_meta("kind", "")
+	return kind == "bomb" or PropModels.DATA.get(kind, {}).has("blast")
+
+
+# Host only: a bullet hit this prop. Bombs, barrels and gas tanks go off.
+func shot_as_host(body: RigidBody3D) -> void:
+	var prop := get_node_or_null(str(body.get_meta("prop_name", "")))
+	if prop and is_explosive(prop) and not prop.has_meta("blast_fuse"):
+		prop.set_meta("blast_fuse", Time.get_ticks_msec() + 40)
+		body.sleeping = false
+
+
 func _is_held(prop_name: StringName) -> bool:
 	for grab: Dictionary in _grabs.values():
 		if str(grab["prop"]) == prop_name:
@@ -1426,7 +1454,7 @@ func _explode_as_host(bomb: Node) -> void:
 			return body.global_position.distance_to(center) < blast.x)
 		if near.is_empty():
 			continue
-		if prop.get_meta("kind", "") == "bomb" and not prop.has_meta("blast_fuse"):
+		if is_explosive(prop) and not prop.has_meta("blast_fuse"):
 			prop.set_meta("blast_fuse", Time.get_ticks_msec() + 120) # chain reaction
 		_set_frozen_as_host(prop.name, false) # frozen things get blown loose too
 		# Every part of a prop gets the same kick, so ragdolls fly whole instead of being torn apart.
@@ -1484,14 +1512,40 @@ func _remove_fallen() -> void:
 			_remove_copy.rpc(prop.name)
 
 
+# The ragdoll a knocked-out player left behind, or null.
+func player_body(peer_id: int) -> Node3D:
+	var kind := CORPSE_PREFIX + str(peer_id)
+	for prop in get_children():
+		if prop.get_meta("kind", "") == kind:
+			return prop
+	return null
+
+
+# Host only: a knocked-out player drops as a ragdoll in their color until they respawn.
+func drop_player_body(peer_id: int, where: Transform3D, kick: Vector3, stance: Array[Transform3D]) -> void:
+	remove_player_body(peer_id)
+	var fallen := _spawn_prop(CORPSE_PREFIX + str(peer_id), where, 0, Vector2.ZERO, stance)
+	if fallen and kick.is_finite():
+		for body: RigidBody3D in _bodies_of(fallen):
+			body.linear_velocity = kick
+
+
+func remove_player_body(peer_id: int) -> void:
+	var fallen := player_body(peer_id)
+	if fallen:
+		_remove(fallen)
+		_remove_copy.rpc(fallen.name)
+
+
 func _replace_defeated_bot(bot_prop: Node3D, where: Transform3D, kick: Vector3) -> void:
 	if not is_instance_valid(bot_prop) or bot_prop.get_parent() != self:
 		return
 	var creator := int(bot_prop.get_meta("creator", 1))
 	var prop_name := String(bot_prop.name)
+	var stance := RagdollSkin.capture(bot_prop.find_child("Skeleton3D", true, false) as Skeleton3D)
 	_remove(bot_prop)
 	_remove_copy.rpc(prop_name)
-	var corpse := _spawn_as_host("bot_ragdoll", where, creator)
+	var corpse := _spawn_prop("bot_ragdoll", where, creator, Vector2.ZERO, stance) if can_spawn(creator) else null
 	if corpse:
 		for body: RigidBody3D in _bodies_of(corpse):
 			body.linear_velocity = kick
@@ -1534,9 +1588,10 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 			bodies.append(_make_body(prop, "body", where * Transform3D(Basis(), Vector3.UP * 0.5),
 					_box_shape(size), _box_mesh(size), Color("#327e87"), 10.0, simulate))
 		"crate":
-			bodies.append(_make_body(prop, "body", where * Transform3D(Basis(), Vector3(0, 0.4, 0)),
-					_box_shape(Vector3(0.8, 0.8, 0.8)), _box_mesh(Vector3(0.8, 0.8, 0.8)),
-					Color(0.83, 0.73, 0.59), 10.0, simulate, preload("res://assets/textures/plywood_diff_1k.jpg")))
+			var crate := _make_body(prop, "body", where * Transform3D(Basis(), Vector3(0, 0.4, 0)),
+					_box_shape(Vector3.ONE * PropModels.CRATE_SIZE), models.crate_mesh(), Color.WHITE, 10.0, simulate)
+			(crate.get_child(1) as MeshInstance3D).material_override = null # the mesh has its own two woods
+			bodies.append(crate)
 		"ball":
 			var sphere_shape := SphereShape3D.new()
 			sphere_shape.radius = 0.35
@@ -1545,11 +1600,17 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 			sphere_mesh.height = 0.7
 			var ball := _make_body(prop, "body", where * Transform3D(Basis(), Vector3(0, 0.35, 0)),
 					sphere_shape, sphere_mesh, Color(0.9, 0.2, 0.2), 3.0, simulate)
+			var rubber := (ball.get_child(1) as MeshInstance3D).material_override as StandardMaterial3D
+			rubber.roughness = 0.3
+			rubber.clearcoat_enabled = true
+			rubber.clearcoat_roughness = 0.25
 			var bouncy := PhysicsMaterial.new()
 			bouncy.bounce = 0.6
 			ball.physics_material_override = bouncy
 			bodies.append(ball)
 		"ragdoll", "bot_ragdoll":
+			bodies = _build_ragdoll(prop, where, simulate)
+		_ when kind.begins_with(CORPSE_PREFIX):
 			bodies = _build_ragdoll(prop, where, simulate)
 		"sparring_bot":
 			var bot := SparringBot.new()
@@ -1573,7 +1634,9 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 		"bomb":
 			bodies.append(_build_bomb(prop, where, simulate))
 		_:
-			if Items.pickup_kinds().has(kind):
+			if PropModels.DATA.has(kind):
+				bodies = models.build(prop, kind, where, simulate, _make_body)
+			elif Items.pickup_kinds().has(kind):
 				bodies = Items.build_pickup(prop, kind, where, simulate, _make_body)
 	for i in bodies.size():
 		bodies[i].set_meta("prop_kind", kind)
@@ -1624,6 +1687,9 @@ func _build_bomb(prop: Node3D, where: Transform3D, simulate: bool) -> RigidBody3
 	mesh.height = 0.56
 	var bomb := _make_body(prop, "body", where * Transform3D(Basis(), Vector3(0, 0.28, 0)),
 			shape, mesh, Color(0.08, 0.08, 0.09), 5.0, simulate)
+	var iron := (bomb.get_child(1) as MeshInstance3D).material_override as StandardMaterial3D
+	iron.metallic = 0.75
+	iron.roughness = 0.36
 	var cap := MeshInstance3D.new()
 	var cap_mesh := CylinderMesh.new()
 	cap_mesh.top_radius = 0.08
@@ -1657,7 +1723,7 @@ func _build_bomb(prop: Node3D, where: Transform3D, simulate: bool) -> RigidBody3
 	spark.position = Vector3(0.045, 0.49, 0)
 	var glow := StandardMaterial3D.new()
 	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow.albedo_color = Color(1.0, 0.55, 0.15)
+	glow.albedo_color = Color(3.0, 1.4, 0.35) # bright enough to bloom
 	spark.material_override = glow
 	bomb.add_child(spark)
 	if simulate:
@@ -1689,34 +1755,32 @@ func _capsule(radius: float, height: float) -> Array:
 	return [shape, mesh]
 
 
-# A crash-test-style dummy made of 11 simple shapes held together by joints.
-# Positions are in meters, measured from the feet, standing upright.
+# A jointed dummy: 11 simple shapes held together by joints, drawn as the mannequin
+# (ragdoll_skin.gd). Positions are in meters from the feet, standing upright with the arms
+# hanging down, and follow the mannequin's own joints.
 func _build_ragdoll(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
-	var skin := SparringBot.SHELL if prop.get_meta("kind") == "bot_ragdoll" else Color(0.93, 0.79, 0.35)
-	var dark := Color(0.15, 0.15, 0.17)
+	var kind: String = prop.get_meta("kind")
+	var skin := Color(0.93, 0.79, 0.35)
+	if kind == "bot_ragdoll":
+		skin = SparringBot.SHELL
+	elif kind.begins_with(CORPSE_PREFIX):
+		skin = Player.color_for(int(kind.trim_prefix(CORPSE_PREFIX)))
 	var parts := {}
 
-	var add := func(part_name: String, center: Vector3, shape: Shape3D, mesh: Mesh, color: Color, mass: float) -> void:
-		parts[part_name] = _make_body(prop, part_name, where * Transform3D(Basis(), center), shape, mesh, color, mass, simulate)
+	var add := func(part_name: String, center: Vector3, shape: Shape3D, mass: float) -> void:
+		parts[part_name] = _make_body(prop, part_name, where * Transform3D(Basis(), center), shape, null, skin, mass, simulate)
 
-	add.call("pelvis", Vector3(0, 0.95, 0), _box_shape(Vector3(0.32, 0.18, 0.2)), _box_mesh(Vector3(0.32, 0.18, 0.2)), dark, 8.0)
-	add.call("chest", Vector3(0, 1.3, 0), _box_shape(Vector3(0.38, 0.45, 0.22)), _box_mesh(Vector3(0.38, 0.45, 0.22)), skin, 12.0)
+	add.call("pelvis", Vector3(0, 0.96, 0), _box_shape(Vector3(0.3, 0.2, 0.2)), 8.0)
+	add.call("chest", Vector3(0, 1.27, 0), _box_shape(Vector3(0.34, 0.42, 0.22)), 12.0)
 	var head_shape := SphereShape3D.new()
-	head_shape.radius = 0.12
-	var head_mesh := SphereMesh.new()
-	head_mesh.radius = 0.12
-	head_mesh.height = 0.24
-	add.call("head", Vector3(0, 1.67, 0), head_shape, head_mesh, skin, 4.0)
+	head_shape.radius = 0.115
+	add.call("head", Vector3(0, 1.655, 0), head_shape, 4.0)
 	for side in [-1.0, 1.0]:
 		var s := "L" if side < 0.0 else "R"
-		var upper_arm := _capsule(0.06, 0.32)
-		add.call("upper_arm_" + s, Vector3(0.26 * side, 1.36, 0), upper_arm[0], upper_arm[1], skin, 3.0)
-		var lower_arm := _capsule(0.05, 0.30)
-		add.call("lower_arm_" + s, Vector3(0.26 * side, 1.05, 0), lower_arm[0], lower_arm[1], dark, 2.0)
-		var upper_leg := _capsule(0.08, 0.45)
-		add.call("upper_leg_" + s, Vector3(0.1 * side, 0.66, 0), upper_leg[0], upper_leg[1], skin, 6.0)
-		var lower_leg := _capsule(0.065, 0.42)
-		add.call("lower_leg_" + s, Vector3(0.1 * side, 0.22, 0), lower_leg[0], lower_leg[1], dark, 4.0)
+		add.call("upper_arm_" + s, Vector3(0.2 * side, 1.304, 0), _capsule(0.05, 0.3)[0], 3.0)
+		add.call("lower_arm_" + s, Vector3(0.2 * side, 0.987, 0), _capsule(0.045, 0.36)[0], 2.0)
+		add.call("upper_leg_" + s, Vector3(0.089 * side, 0.732, 0), _capsule(0.075, 0.42)[0], 6.0)
+		add.call("lower_leg_" + s, Vector3(0.089 * side, 0.282, 0), _capsule(0.06, 0.5)[0], 4.0)
 
 	if simulate:
 		# Joints: where two parts connect and how far they can bend (degrees).
@@ -1727,10 +1791,10 @@ func _build_ragdoll(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
 		_joint(prop, parts["chest"], parts["head"], where * Transform3D(up, Vector3(0, 1.54, 0)), 40.0, 40.0)
 		for s in ["L", "R"]:
 			var side := -1.0 if s == "L" else 1.0
-			_joint(prop, parts["chest"], parts["upper_arm_" + s], where * Transform3D(down, Vector3(0.26 * side, 1.52, 0)), 85.0, 30.0)
-			_joint(prop, parts["upper_arm_" + s], parts["lower_arm_" + s], where * Transform3D(down, Vector3(0.26 * side, 1.2, 0)), 70.0, 10.0)
-			_joint(prop, parts["pelvis"], parts["upper_leg_" + s], where * Transform3D(down, Vector3(0.1 * side, 0.88, 0)), 60.0, 15.0)
-			_joint(prop, parts["upper_leg_" + s], parts["lower_leg_" + s], where * Transform3D(down, Vector3(0.1 * side, 0.43, 0)), 70.0, 5.0)
+			_joint(prop, parts["chest"], parts["upper_arm_" + s], where * Transform3D(down, Vector3(0.2 * side, 1.441, 0)), 85.0, 30.0)
+			_joint(prop, parts["upper_arm_" + s], parts["lower_arm_" + s], where * Transform3D(down, Vector3(0.2 * side, 1.167, 0)), 70.0, 10.0)
+			_joint(prop, parts["pelvis"], parts["upper_leg_" + s], where * Transform3D(down, Vector3(0.089 * side, 0.932, 0)), 60.0, 15.0)
+			_joint(prop, parts["upper_leg_" + s], parts["lower_leg_" + s], where * Transform3D(down, Vector3(0.089 * side, 0.532, 0)), 70.0, 5.0)
 
 	# Fixed order, so the host and the guests agree on which part is which.
 	var order := ["pelvis", "chest", "head", "upper_arm_L", "lower_arm_L", "upper_leg_L", "lower_leg_L",
@@ -1745,6 +1809,10 @@ func _build_ragdoll(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
 		for j in range(i):
 			limb.add_collision_exception_with(bodies[j])
 			bodies[j].add_collision_exception_with(limb)
+	var look := RagdollSkin.new()
+	look.name = "Skin"
+	prop.add_child(look)
+	look.setup(bodies, where, skin)
 	return bodies
 
 

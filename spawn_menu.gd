@@ -12,15 +12,22 @@ const Guns := preload("res://guns.gd")
 const InterfaceTheme := preload("res://interface_theme.tres")
 
 const CATALOG := {
-	"Props": [["Crate", "crate"], ["Resize Cube", "resize_cube"], ["Ball", "ball"],
-		["Donut", "donut"], ["Bomb", "bomb"], ["Custom Bomb…", "custom_bomb"]],
+	"Props": [["Crate", "crate"], ["Wooden Crate", "wooden_crate"], ["Cardboard Box", "cardboard_box"],
+		["Resize Cube", "resize_cube"], ["Ball", "ball"], ["Football", "football"], ["Tyre", "tyre"],
+		["Trash Can", "trash_can"], ["Road Barrier", "road_barrier"], ["Wet Floor Sign", "floor_sign"],
+		["Donut", "donut"]],
+	"Furniture": [["Wooden Table", "table"], ["Sofa", "sofa"]],
+	"Explosives": [["Bomb", "bomb"], ["Custom Bomb…", "custom_bomb"], ["Explosive Barrel", "barrel"],
+		["Propane Tank", "propane_tank"]],
 	"Characters": [["Ragdoll Dummy", "ragdoll"], ["Sparring Bot", "sparring_bot"]],
 	"Vehicles": [["Car", "car"]],
 }
 # Slot order in the baked sheet. Append new icons when rebaking with tools/bake_spawn_thumbnails.gd.
 const THUMBNAILS := ["crate", "resize_cube", "ball", "donut", "bomb", "ragdoll", "sparring_bot", "car",
 	"pickup_gravity", "pickup_launcher", "pickup_remover", "pickup_resizer", "pickup_welder",
-	"pickup_pistol", "pickup_shotgun", "pickup_rifle", "_model"]
+	"pickup_pistol", "pickup_shotgun", "pickup_rifle", "_model",
+	"wooden_crate", "cardboard_box", "football", "tyre", "trash_can", "road_barrier", "floor_sign",
+	"table", "sofa", "barrel", "propane_tank"]
 const THUMBNAIL_SIZE := Vector2i(180, 116)
 const SHEET_COLUMNS := 4
 const SHEET_PATH := "res://assets/spawn_thumbnails.webp"

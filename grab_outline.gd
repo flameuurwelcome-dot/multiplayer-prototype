@@ -48,6 +48,10 @@ func show_prop(prop: Node3D) -> void:
 		proxy.mesh = source.mesh
 		proxy.material_override = _white
 		source.add_child(proxy)
+		var skeleton := source.get_node_or_null(source.skeleton) as Skeleton3D
+		if skeleton and source.skin: # a ragdoll's mannequin: follow its pose
+			proxy.skin = source.skin
+			proxy.skeleton = proxy.get_path_to(skeleton)
 		_proxies.append(proxy)
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_overlay.show()

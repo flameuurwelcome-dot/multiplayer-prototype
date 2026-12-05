@@ -12,6 +12,7 @@ var vclip_start := Vector3.ZERO
 ## animations. Grabbing: hold left mouse on a physics object (see props.gd).
 
 const MannequinScene := preload("res://assets/mannequin.glb")
+const MannequinLook := preload("res://mannequin_look.gd")
 const PlayerLook := preload("res://player_look.gd")
 const PlayerStride := preload("res://player_stride.gd")
 const PlayerMotion := preload("res://player_motion.gd")
@@ -159,6 +160,7 @@ var _equip := 1.0 # 0 when the gun comes out, 1 once it's up
 var _reload_pose := 0.0
 var _kick := Vector2.ZERO # recoil spring: x back, y up
 var _kick_speed := Vector2.ZERO
+var _shove := 0.0 # seconds left of the bare-hands shove animation
 var _sway := Vector2.ZERO
 var _sway_input := Vector2.ZERO
 var _bob_phase := 0.0
@@ -194,6 +196,8 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	if health == 0:
+		if is_multiplayer_authority():
+			_watch_fallen_body(delta)
 		return
 	var look: Vector2
 	if is_multiplayer_authority():
@@ -366,7 +370,7 @@ func _receive_state(new_position: Vector3, new_yaw: float, anim: int, travel: Ve
 	grab_part = held_part
 	grab_local_point = held_point
 	_set_crouched(new_crouched)
-	current_anim = clampi(anim, PlayerMotion.State.GROUND, PlayerMotion.State.SEATED)
+	current_anim = clampi(anim, PlayerMotion.State.GROUND, PlayerMotion.State.STRIKE)
 	motion_velocity = travel if travel.is_finite() else Vector2.ZERO
 	if motion:
 		motion.sync_phase(gait_phase)
@@ -415,9 +419,24 @@ func set_player_health(next_health: int, respawned: bool) -> void:
 			resizer.clear()
 
 
+# Knocked out: the camera pulls back and follows your ragdoll until you respawn.
+func _watch_fallen_body(delta: float) -> void:
+	var fallen: Node3D = props.player_body(get_multiplayer_authority())
+	if fallen == null:
+		return
+	var pelvis: Node3D = fallen.get_meta("bodies")[0]
+	var focus := pelvis.get_global_transform_interpolated().origin + Vector3.UP * 0.3
+	var behind := cam_yaw.global_basis.z
+	var eye := focus + Vector3(behind.x, 0.0, behind.z).normalized() * 3.4 + Vector3.UP * 1.6
+	camera.global_position = camera.global_position.lerp(eye, 1.0 - exp(-5.0 * delta))
+	camera.look_at(focus)
+
+
 func _respawn_at_spawn() -> void:
 	if not is_multiplayer_authority():
 		return
+	camera.rotation = Vector3.ZERO # back from watching the fallen body
+	camera.position = Vector3.ZERO if first_person else THIRD_PERSON_OFFSET
 	if driving_car != "":
 		props.request_exit_car()
 		leaving_car = driving_car # don't climb back in while the host catches up
@@ -591,6 +610,8 @@ func _update_body_facing(travel: Vector3, delta: float) -> void:
 		var turn := angle_difference(facing, camera_yaw)
 		if absf(turn) > 0.72:
 			facing += turn - signf(turn) * 0.48
+	if _shove > 0.0:
+		facing = camera_yaw # shove where you are looking
 	body_pivot.rotation.y = lerp_angle(body_pivot.rotation.y, facing, 1.0 - exp(-11.0 * delta))
 
 
@@ -611,6 +632,9 @@ func _choose_animation(delta: float) -> int:
 		return PlayerMotion.State.TAKEOFF if takeoff_timer > 0.0 else PlayerMotion.State.AIR
 	if land_timer > 0.0 and not crouched:
 		return PlayerMotion.State.LAND
+	_shove = maxf(_shove - delta, 0.0)
+	if _shove > 0.0 and not crouched and velocity.length() < 3.0:
+		return PlayerMotion.State.STRIKE # shoving with bare hands
 	return PlayerMotion.State.GROUND
 
 
@@ -751,6 +775,7 @@ func _aim_ray(max_distance: float) -> Dictionary:
 
 const SHOVE_RANGE := 3.0
 const SHOVE_SPEED := 5.0
+const SHOVE_TIME := 0.46 # how long the shove animation plays
 const LAUNCH_RANGE := 40.0 # punting something you aren't holding
 const LAUNCH_SPEED := 30.0
 const LAUNCHER_PICKUP_RANGE := 10.0
@@ -789,6 +814,7 @@ func _use_tool(pressed: bool) -> void:
 		return
 	match tool_id:
 		"hands":
+			_shove = SHOVE_TIME # everyone sees the push, whether or not it lands
 			var hit := _aim_at_prop(SHOVE_RANGE)
 			if not hit.is_empty():
 				props.request_push(hit.collider.get_meta("prop_name"), -camera.global_basis.z * SHOVE_SPEED)
@@ -799,18 +825,21 @@ func _use_tool(pressed: bool) -> void:
 				var held := grab_prop
 				_release_grab()
 				props.request_push(held, direction * LAUNCH_SPEED)
+				_kick_speed += Vector2(1.5, 4.0) # the tool bucks as it fires
 				return
 			var hit := _aim_at_prop(LAUNCH_RANGE)
 			if not hit.is_empty():
 				var speed := LAUNCH_SPEED * (0.3 if props.kind_of(hit.collider.get_meta("prop_name")) == "car" else 1.0)
 				props.request_push(hit.collider.get_meta("prop_name"), direction * speed)
 				_flash_beam(hit.position)
+				_kick_speed += Vector2(1.1, 2.8)
 		"welder":
 			_use_welder(false)
 		"remover":
 			var hit := _aim_at_prop(REMOVE_RANGE)
 			if not hit.is_empty():
 				props.request_remove(hit.collider.get_meta("prop_name"))
+				_kick_speed += Vector2(0.5, 1.2)
 				_flash_beam(hit.position, true)
 
 
@@ -1660,11 +1689,8 @@ func _build_body() -> void:
 	model.rotation.y = PI # the model faces +Z; Godot's "forward" is -Z
 	body_pivot.add_child(model)
 
-	body_material = StandardMaterial3D.new()
-	body_material.albedo_color = _color_for(owner_id)
-	body_material.roughness = 0.6
-	joint_material = StandardMaterial3D.new()
-	joint_material.albedo_color = Color(0.12, 0.12, 0.14)
+	body_material = MannequinLook.shell(color_for(owner_id))
+	joint_material = MannequinLook.joints()
 	for node in model.find_children("*", "MeshInstance3D", true, false):
 		var mesh := node as MeshInstance3D
 		mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
@@ -1753,7 +1779,7 @@ func set_protogen(on: bool) -> void:
 	if on == protogen or skeleton == null:
 		return
 	protogen = on
-	var color := _color_for(get_multiplayer_authority())
+	var color := color_for(get_multiplayer_authority())
 	body_material.albedo_color = Protogen.SUIT if on else color
 	joint_material.albedo_color = color if on else Color(0.12, 0.12, 0.14)
 	_recolor_view_arms()
@@ -1773,7 +1799,7 @@ func set_protogen(on: bool) -> void:
 	_update_body_visibility()
 
 
-func _color_for(id: int) -> Color:
+static func color_for(id: int) -> Color:
 	if id == 1:
 		return Color(0.25, 0.55, 1.0) # host is blue
 	# Everyone else gets one of these (picked from their network ID), never the host's blue.

@@ -5,6 +5,7 @@ signal defeated(where: Transform3D, kick: Vector3)
 const MAX_HEALTH := 70
 const SHELL := Color("#dc9e51")
 const MANNEQUIN := preload("res://assets/mannequin.glb")
+const MannequinLook := preload("res://mannequin_look.gd")
 const Motion := preload("res://player_motion.gd")
 const FootPlacement := preload("res://player_stride.gd")
 const ATTACK_RANGE := 1.55
@@ -43,12 +44,8 @@ func _ready() -> void:
 	_model = MANNEQUIN.instantiate()
 	_model.rotation.y = PI
 	add_child(_model)
-	_shell = StandardMaterial3D.new()
-	_shell.albedo_color = SHELL
-	_shell.roughness = 0.64
-	var joints := StandardMaterial3D.new()
-	joints.albedo_color = Color("#2b2d2c")
-	joints.roughness = 0.8
+	_shell = MannequinLook.shell(SHELL)
+	var joints := MannequinLook.joints()
 	for mesh: MeshInstance3D in _model.find_children("*", "MeshInstance3D", true, false):
 		mesh.set_surface_override_material(0, _shell)
 		if mesh.get_surface_override_material_count() > 1:
