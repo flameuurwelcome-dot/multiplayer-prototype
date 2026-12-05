@@ -93,8 +93,12 @@ var _fps_test_running := false
 var _fps_mouse_motion_events := 0
 
 
-func _ready() -> void:
+func _enter_tree() -> void:
+	# Set this before the authored title-stage children enter the rendering world.
 	get_tree().physics_interpolation = true
+
+
+func _ready() -> void:
 	get_window().content_scale_size = Vector2i(1280, 720)
 	get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
