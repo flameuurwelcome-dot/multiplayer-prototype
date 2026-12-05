@@ -11,7 +11,6 @@ signal tool_received(tool_id: String) # the host handed us a tool we picked up (
 
 const Car := preload("res://car.gd")
 const Items := preload("res://items.gd")
-const Blasters := preload("res://blasters.gd")
 const Donut := preload("res://donut.gd")
 const Sfx := preload("res://sfx.gd")
 const PropEffects := preload("res://prop_effects.gd")
@@ -236,13 +235,12 @@ func _pickup_as_host(peer_id: int, prop_name: String) -> void:
 	var tool_id := Items.tool_of_pickup(kind_of(prop_name))
 	if tool_id.is_empty():
 		return
-	if Blasters.DATA.has(tool_id):
-		var player := combat.players.get_node_or_null(str(peer_id)) as Node3D
-		var pickup: RigidBody3D = _bodies_of(get_node(prop_name))[0]
-		if not player or pickup.global_position.distance_to(player.global_position + Vector3.UP) > 4.1:
-			return
-		if not combat.grant_blaster(peer_id, tool_id):
-			return
+	var player := combat.players.get_node_or_null(str(peer_id)) as Node3D
+	var pickup := get_prop_body(prop_name, 0)
+	if not player or not pickup or pickup.global_position.distance_to(player.global_position + Vector3.UP) > player.INTERACT_RANGE + 0.6:
+		return
+	if not combat.grant_item(peer_id, tool_id):
+		return
 	_remove_as_host(prop_name) # first come, first served
 	if peer_id == 1:
 		tool_received.emit(tool_id)
@@ -255,15 +253,10 @@ func _give_tool(tool_id: String) -> void:
 	tool_received.emit(tool_id)
 
 
-# Host only, when a game starts: a car and a few tools to pick up near the spawn box.
-func spawn_starting_items() -> void:
+# Host only, when a game starts.
+func spawn_starting_props() -> void:
 	request_spawn("car", Transform3D(Basis(Vector3.UP, PI * 0.75), Vector3(9.0, 0.05, 9.0)))
 	request_spawn("donut", Transform3D(Basis(), Vector3(-6.0, 0.05, 6.0)))
-	# Two of each tool (one per player), in two rows in front of the spawn box.
-	for row in 2:
-		for i in Items.DROPPABLE.size():
-			var spot := Vector3(-1.5 + i * 1.5, 0.05, -4.0 - row * 1.3)
-			request_spawn(Items.PICKUP_PREFIX + Items.DROPPABLE[i], Transform3D(Basis(Vector3.UP, PI / 2.0), spot))
 
 
 # ---------------------------------------------------------------------------
@@ -900,7 +893,13 @@ func _ask_host_to_clear() -> void:
 
 
 func _spawn_as_host(kind: String, where: Transform3D, creator: int, bomb_settings := Vector2.ZERO) -> Node3D:
-	if not can_spawn(creator) or not _is_known_kind(kind) or not where.is_finite():
+	if not can_spawn(creator):
+		return null
+	return _spawn_prop(kind, where, creator, bomb_settings)
+
+
+func _spawn_prop(kind: String, where: Transform3D, creator: int, bomb_settings := Vector2.ZERO) -> Node3D:
+	if not _is_known_kind(kind) or not where.is_finite():
 		return null
 	var prop_name := "prop_%d" % _next_id
 	_next_id += 1

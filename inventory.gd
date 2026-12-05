@@ -1,8 +1,8 @@
 extends CanvasLayer
 
 ## Your hotbar inventory, laid out like a sandbox game's weapon slots: a row of
-## numbered slot columns along the bottom of the screen. You start with just your
-## Hands. Press E on a tool lying in the world to pick it up into its slot; G drops
+## numbered slot columns along the bottom of the screen. You spawn with the full
+## loadout and start on Hands. Press E to pick up a tool into its slot; G drops
 ## the tool you're holding. Number keys or the mouse wheel switch between the tools
 ## you have. The row pops up while you switch and fades out again.
 ##
@@ -18,7 +18,7 @@ const SLOT_COUNT := 9
 const SHOW_TIME := 1.6 # seconds the slot row stays up after switching
 
 var settings # shared settings object, set by player.gd
-var owned: Array[String] = ["hands"] # in slot order
+var owned: Array[String] = [] # in slot order
 var selected := "hands"
 
 var _slot_row: HBoxContainer
@@ -44,6 +44,7 @@ func _ready() -> void:
 	root.add_child(_slot_row)
 	_slot_row.modulate.a = 0.0
 
+	owned.assign(Items.LOADOUT)
 	_rebuild()
 
 
@@ -53,6 +54,11 @@ func current_tool() -> String:
 
 func has_tool(tool_id: String) -> bool:
 	return owned.has(tool_id)
+
+
+func reset_loadout() -> void:
+	owned.assign(Items.LOADOUT)
+	_select("hands")
 
 
 # Picked something up: put it in its slot and switch to it.

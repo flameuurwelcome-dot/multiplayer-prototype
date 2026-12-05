@@ -103,10 +103,9 @@ Almost everything is built in code. The `.tscn` files are tiny.
   it, plays `_play_explosion` everywhere and sets the velocity of every prop within
   `BLAST_RADIUS` (each part of a prop the same, so ragdolls fly whole). Other bombs in
   range go off 0.12 s later. Players are not knocked back.
-- Tool pickups are props of kind `pickup_<tool>`. E asks the host (`request_pickup`); the
-  host deletes the pickup and sends the tool to that player (`tool_received`). The host
-  spawns a car and two of each tool near the spawn box when a game starts (not with
-  `--test-props`, so that test's prop names stay prop_1..3).
+- The full hotbar is granted on spawn and respawn. G asks the host to drop the equipped
+  item as a `pickup_<tool>` prop, and E asks the host to pick one up. The host tracks
+  ownership and confirms both changes. The optional starter props are a car and a donut.
 - The Range ships the same editable Terrain3D regions to every peer. Trees are seeded
   and use that terrain for placement. Commit terrain edits with the update ZIP so peer
   collisions match.
@@ -163,7 +162,7 @@ has in memory, not what's on disk.
 - `tools/open-godot.sh --headless --script tools/test_combat.gd` checks landing, slow and fast
   prop contacts, player defeat and respawn, and a sparring bot's attacks, health, and ragdoll.
 - `--test-items` (guest; host with plain `--host` and a long `--quit-after`, e.g. 4000, or
-  the host quits first and the guest's props vanish): picks up tools, drops one, uses the
+  the host quits first and the guest's props vanish): checks the loadout, drops and picks up a tool, uses the
   Launcher, then drives the starting car with real key presses and gets out with E.
 - `--test-world` (not headless, e.g. `--path . --resolution 1280x720 -- --test-world`)
   checks ground collision and saves screenshots of the map and the tool HUD as
@@ -179,9 +178,8 @@ has in memory, not what's on disk.
 WASD move (Shift sprint, Ctrl crouch), Space jump, click to capture the mouse, Q spawn
 menu, V VClip flight along your aim (Space up, Ctrl down, Shift doubles speed),
 F5 camera, Esc pause menu.
-Hotbar: you start with only Hands. E picks up a tool lying in the world (two of each lie in
-front of the spawn box; the Q menu spawns more), G drops the one in your hand. 1–6 or
-scroll switches. 1 Hands (click shoves), 2 Gravity Gun (hold click to drag, scroll for
+Hotbar: you spawn with all tools and blasters. E picks up a tool lying in the world, and
+G drops the equipped item. 1–9 or scroll switches. 1 Hands (click shoves), 2 Gravity Gun (hold click to drag, scroll for
 distance, hold R to rotate, R + Ctrl snaps 45 degrees, right click freezes it in place;
 grabbing again unfreezes), 3 Launcher (right click picks a prop up and holds it in front of
 you, click fires it; click without holding punts what you aim at), 4 Remover (click

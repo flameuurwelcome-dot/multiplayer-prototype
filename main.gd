@@ -238,7 +238,7 @@ func _host(rules := {}) -> void:
 	_spawn_player(1) # the host is always ID 1
 	_enter_game("Hosting", "Getting a room code…")
 	if session_rules.starter_props and not "--test-props" in OS.get_cmdline_user_args():
-		props.spawn_starting_items() # a car and tools to pick up, near the spawn box
+		props.spawn_starting_props()
 
 	var code: String = await online.open_room(peer, PORT, public_address)
 	if multiplayer.multiplayer_peer != peer:
@@ -951,6 +951,7 @@ func _run_sandbox_command(text: String) -> void:
 		"give":
 			if player:
 				for tool: String in ToolItems.DROPPABLE:
+					combat.grant_item(multiplayer.get_unique_id(), tool)
 					player.inventory.add_tool(tool)
 				sandbox_console.write("Tools added to your hotbar.")
 		"spawn":
@@ -1040,7 +1041,7 @@ func _run_props_test() -> void:
 
 
 # Developer test for a guest (host with plain  -- --host , guest with
-# -- --join 127.0.0.1 --test-items): picks up tools, drops one, uses the Launcher,
+# -- --join 127.0.0.1 --test-items): checks the loadout, drops and picks up a tool, uses the Launcher,
 # then gets in the host's starting car, drives it with the real keys and gets out with E.
 func _run_items_test() -> void:
 	while not pause_menu.in_game:
@@ -1054,23 +1055,30 @@ func _run_items_test() -> void:
 		return ""
 	var count_kind := func(kind: String) -> int:
 		return props.get_children().filter(func(p): return p.get_meta("kind") == kind).size()
-	print("ITEMS TEST starting items: ", props.get_children().map(func(p): return str(p.get_meta("kind"))))
-	print("ITEMS TEST inventory at start: ", me.inventory.owned)
-
-	# Pick up a Launcher and a Gravity Gun.
-	for kind in ["pickup_launcher", "pickup_gravity"]:
-		props.request_pickup(find_kind.call(kind))
-		await get_tree().create_timer(0.4).timeout
-	print("ITEMS TEST after picking up 2 tools: inventory %s, holding %s, launchers left %d, gravity guns left %d" % [
-			me.inventory.owned, me.inventory.current_tool(), count_kind.call("pickup_launcher"), count_kind.call("pickup_gravity")])
-	# G drops the one in your hand.
+	var press := func(key: Key, down: bool) -> void:
+		var event := InputEventKey.new()
+		event.physical_keycode = key
+		event.keycode = key
+		event.pressed = down
+		Input.parse_input_event(event)
+	assert(me.inventory.owned == ToolItems.LOADOUT)
+	for kind: String in ToolItems.pickup_kinds():
+		assert(count_kind.call(kind) == 0)
+	me.inventory.select_slot(ToolItems.TOOLS.gravity.slot)
+	press.call(KEY_G, true)
+	press.call(KEY_G, false)
+	await get_tree().create_timer(0.4).timeout
+	assert(not me.inventory.has_tool("gravity") and me.inventory.current_tool() == "hands")
+	assert(count_kind.call("pickup_gravity") == 1)
+	props.request_pickup(find_kind.call("pickup_gravity"))
+	await get_tree().create_timer(0.4).timeout
+	assert(me.inventory.has_tool("gravity") and count_kind.call("pickup_gravity") == 0)
 	me._drop_tool()
 	await get_tree().create_timer(0.4).timeout
-	print("ITEMS TEST after G: inventory %s, holding %s, gravity guns lying around %d" % [
-			me.inventory.owned, me.inventory.current_tool(), count_kind.call("pickup_gravity")])
+	print("ITEMS TEST verified the loadout, G drop and pickup")
 
 	# Launcher: hold a pickup in front, then fire it.
-	var target: String = find_kind.call("pickup_remover")
+	var target: String = find_kind.call("pickup_gravity")
 	var item: Node3D = props.get_node(target).get_meta("bodies")[0]
 	var hold_spot := Vector3(0, 2.0, -8)
 	props.begin_grab(target, 0, Vector3.ZERO, hold_spot)
@@ -1091,12 +1099,6 @@ func _run_items_test() -> void:
 	print("ITEMS TEST in car: driving_car=%s, collision off=%s, distance to seat %.2f" % [
 			me.driving_car, me.capsule_node.disabled, me.global_position.distance_to(chassis.global_transform * me.Car.SEAT)])
 	var start := chassis.global_position
-	var press := func(key: Key, down: bool) -> void:
-		var event := InputEventKey.new()
-		event.physical_keycode = key
-		event.keycode = key
-		event.pressed = down
-		Input.parse_input_event(event)
 	press.call(KEY_W, true)
 	for i in 8:
 		await get_tree().create_timer(0.25).timeout
@@ -1417,7 +1419,7 @@ func _run_world_test() -> void:
 	var hud_path := ProjectSettings.globalize_path("user://world_test_hud.png")
 	get_viewport().get_texture().get_image().save_png(hud_path)
 	print("WORLD TEST screenshot ", hud_path)
-	# The starting car and tool pickups.
+	# The starting car and donut.
 	lobby_camera.position = Vector3(4, 4, -11)
 	lobby_camera.look_at(Vector3(4, 0.5, 2))
 	lobby_camera.make_current()

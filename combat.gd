@@ -3,6 +3,7 @@ extends Node3D
 const FULL_HEALTH := 100
 const HUD_THEME := preload("res://interface_theme.tres")
 const Blasters := preload("res://blasters.gd")
+const Items := preload("res://items.gd")
 const Sfx := preload("res://sfx.gd")
 const Effects := preload("res://prop_effects.gd")
 
@@ -11,7 +12,7 @@ var props: Node3D
 var hud: CanvasLayer
 var health := {}
 var equipment := {}
-var _owned_blasters := {}
+var _owned_items := {}
 var _next_shot := {}
 var _tracer := CylinderMesh.new()
 var _tracer_materials := {}
@@ -81,6 +82,8 @@ func _ready() -> void:
 
 
 func player_added(peer_id: int) -> void:
+	if multiplayer.is_server():
+		_owned_items[peer_id] = Items.LOADOUT.duplicate()
 	var hp := int(health.get_or_add(peer_id, FULL_HEALTH))
 	players.get_node(str(peer_id)).set_player_health(hp, false)
 	players.get_node(str(peer_id)).set_blaster(equipment.get(peer_id, ""))
@@ -91,14 +94,14 @@ func player_added(peer_id: int) -> void:
 func player_removed(peer_id: int) -> void:
 	health.erase(peer_id)
 	equipment.erase(peer_id)
-	_owned_blasters.erase(peer_id)
+	_owned_items.erase(peer_id)
 	_next_shot.erase(peer_id)
 
 
 func reset() -> void:
 	health.clear()
 	equipment.clear()
-	_owned_blasters.clear()
+	_owned_items.clear()
 	_next_shot.clear()
 	if _flash_tween:
 		_flash_tween.kill()
@@ -156,6 +159,9 @@ func _ask_respawn() -> void:
 func _respawn_as_host(peer_id: int) -> void:
 	if players.has_node(str(peer_id)):
 		props.release_player(peer_id)
+		_owned_items[peer_id] = Items.LOADOUT.duplicate()
+		if equipment.has(peer_id):
+			_apply_equipped.rpc(peer_id, "")
 		_apply_health.rpc(peer_id, FULL_HEALTH, true)
 
 
@@ -185,9 +191,11 @@ func _update_hud(hp: int) -> void:
 	_downed.visible = hp == 0
 
 
-func grant_blaster(peer_id: int, id: String) -> bool:
-	var owned: Array = _owned_blasters.get_or_add(peer_id, [])
-	if owned.has(id) or health.get(peer_id, 0) == 0:
+func grant_item(peer_id: int, id: String) -> bool:
+	if not _owned_items.has(peer_id) or health.get(peer_id, 0) == 0 or not Items.TOOLS.has(id):
+		return false
+	var owned: Array = _owned_items[peer_id]
+	if owned.has(id):
 		return false
 	owned.append(id)
 	return true
@@ -207,7 +215,7 @@ func _ask_equip(id: String) -> void:
 
 
 func _equip_as_host(peer_id: int, id: String) -> void:
-	if not id.is_empty() and not _owned_blasters.get(peer_id, []).has(id):
+	if not id.is_empty() and (not Blasters.DATA.has(id) or not _owned_items.get(peer_id, []).has(id)):
 		return
 	_apply_equipped.rpc(peer_id, id)
 
@@ -223,38 +231,48 @@ func _apply_equipped(peer_id: int, id: String) -> void:
 		player.set_blaster(id)
 
 
-func request_drop_blaster(id: String) -> void:
+func request_drop_item(id: String) -> void:
 	if multiplayer.is_server():
 		_drop_as_host(1, id)
 	else:
-		_ask_drop_blaster.rpc_id(1, id)
+		_ask_drop_item.rpc_id(1, id)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _ask_drop_blaster(id: String) -> void:
+func _ask_drop_item(id: String) -> void:
 	if multiplayer.is_server():
 		_drop_as_host(multiplayer.get_remote_sender_id(), id)
 
 
 func _drop_as_host(peer_id: int, id: String) -> void:
 	var player := players.get_node_or_null(str(peer_id)) as CharacterBody3D
-	if not player or player.health == 0 or equipment.get(peer_id, "") != id:
+	if id == "hands" or not _owned_items.get(peer_id, []).has(id):
+		return
+	if not player or player.health == 0 or not props.car_of_driver(peer_id).is_empty():
 		return
 	var yaw: float = player.cam_yaw.rotation.y if player.is_multiplayer_authority() else player.target_look.x
-	var aim := Basis(Vector3.UP, yaw)
-	var location := player.global_position + aim * Vector3(0, 1.16, -1.15)
-	if not props._spawn_as_host("pickup_" + id, Transform3D(aim, location), peer_id):
+	if not is_finite(yaw) or not player.global_position.is_finite():
 		return
-	_owned_blasters[peer_id].erase(id)
-	_apply_equipped.rpc(peer_id, "")
+	var aim := Basis(Vector3.UP, yaw)
+	var origin := player.global_position + Vector3.UP * (0.82 if player.crouched else 1.16)
+	var location := origin - aim.z * 1.15
+	var query := PhysicsRayQueryParameters3D.create(origin, location, player.collision_mask, [player.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		location = hit.position + hit.normal * 0.34
+	if not props._spawn_prop(Items.PICKUP_PREFIX + id, Transform3D(aim, location), peer_id):
+		return
+	_owned_items[peer_id].erase(id)
+	if equipment.get(peer_id, "") == id:
+		_apply_equipped.rpc(peer_id, "")
 	if peer_id == 1:
-		_remove_local_blaster(id)
+		_remove_local_item(id)
 	else:
-		_remove_local_blaster.rpc_id(peer_id, id)
+		_remove_local_item.rpc_id(peer_id, id)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _remove_local_blaster(id: String) -> void:
+func _remove_local_item(id: String) -> void:
 	var player := players.get_node_or_null(str(multiplayer.get_unique_id()))
 	if player:
 		player.inventory.remove_tool(id)
