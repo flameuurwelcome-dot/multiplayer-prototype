@@ -1018,7 +1018,7 @@ func _run_sandbox_command(text: String) -> void:
 				sandbox_console.write("Tools and guns added to your hotbar.")
 		"spawn":
 			if not props._is_known_kind(argument):
-				sandbox_console.write("Props: " + ", ".join(PropsScript.KINDS + ["car"]))
+				sandbox_console.write("Props: " + ", ".join(PropsScript.KINDS + ["car"] + PropsScript.Furniture.ITEMS.keys()))
 			else:
 				_on_spawn_requested(argument)
 		_:

@@ -56,3 +56,9 @@ https://opengameart.org/content/the-free-firearm-sound-library
 Gun reload sounds by SpringySpringo — https://opengameart.org/content/gun-reload-sounds
 Handgun Reload Sound Effect by zer0_sol — https://opengameart.org/content/handgun-reload-sound-effect
 Shotgun Reload Sound effects by zer0_sol — https://opengameart.org/content/shotgun-reload-sound-effects
+
+Chair models and materials, CC0 1.0
+Painted Wooden Chair 01 by Kuutti Siitonen — https://polyhaven.com/a/painted_wooden_chair_01
+Plastic Monobloc Chair 01 by Kuutti Siitonen — https://polyhaven.com/a/plastic_monobloc_chair_01
+Mid Century Lounge Chair by Kuutti Siitonen — https://polyhaven.com/a/mid_century_lounge_chair
+Mesh-back Armless Office Task Chair by Innerscene — https://www.innerscene.com/tools/library/3d-parts/office-task-chair-with-mesh-back-armless-dba987cc
