@@ -1,11 +1,15 @@
 extends RefCounted
 
+const BODY_CENTER := Vector3(0, 0.45, 0)
+
 # Box positions are relative to the base of the model. The optional third value is an Euler rotation in degrees.
 const ITEMS := {
 	"chair_wood": {
 		"label": "Painted Wood Chair",
 		"scene": preload("res://assets/furniture/chair_wood.glb"),
 		"mass": 8.0,
+		"seat": Vector3(0, 0.46, 0.115),
+		"recline": 8.0,
 		"boxes": [
 			[Vector3(0, 0.435, -0.005), Vector3(0.40, 0.055, 0.46)],
 			[Vector3(-0.181, 0.22, -0.22), Vector3(0.05, 0.44, 0.05)],
@@ -19,6 +23,8 @@ const ITEMS := {
 		"label": "Plastic Patio Chair",
 		"scene": preload("res://assets/furniture/chair_patio.glb"),
 		"mass": 4.0,
+		"seat": Vector3(0, 0.47, 0.10),
+		"recline": 14.0,
 		"boxes": [
 			[Vector3(0, 0.447, -0.043), Vector3(0.49, 0.055, 0.48)],
 			[Vector3(-0.232, 0.22, -0.261), Vector3(0.063, 0.44, 0.065), Vector3(6, 0, -6)],
@@ -34,6 +40,8 @@ const ITEMS := {
 		"label": "Leather Lounge Chair",
 		"scene": preload("res://assets/furniture/chair_lounge.glb"),
 		"mass": 22.0,
+		"seat": Vector3(0, 0.50, -0.135),
+		"recline": 39.0,
 		"boxes": [
 			[Vector3(0, 0.44, -0.245), Vector3(0.65, 0.16, 0.65), Vector3(16, 0, 0)],
 			[Vector3(0, 0.806, 0.26), Vector3(0.66, 0.76, 0.14), Vector3(39, 0, 0)],
@@ -49,6 +57,8 @@ const ITEMS := {
 		"label": "Mesh Office Chair",
 		"scene": preload("res://assets/furniture/chair_office.glb"),
 		"mass": 12.0,
+		"seat": Vector3(0, 0.47, 0.085),
+		"recline": 12.0,
 		"boxes": [
 			[Vector3(0, 0.43, -0.067), Vector3(0.50, 0.095, 0.49)],
 			[Vector3(0, 0.813, 0.268), Vector3(0.42, 0.58, 0.08), Vector3(13, 0, 0)],
@@ -64,18 +74,17 @@ const ITEMS := {
 
 static func build(prop: Node3D, kind: String, where: Transform3D, simulate: bool, make_body: Callable) -> RigidBody3D:
 	var item: Dictionary = ITEMS[kind]
-	var center := Vector3.UP * 0.45
-	var body: RigidBody3D = make_body.call(prop, "body", where.translated_local(center),
+	var body: RigidBody3D = make_body.call(prop, "body", where.translated_local(BODY_CENTER),
 			null, null, Color.WHITE, item.mass, simulate)
 	var visual: Node3D = item.scene.instantiate()
-	visual.position = -center
+	visual.position = -BODY_CENTER
 	body.add_child(visual)
 	for box: Array in item.boxes:
 		var collider := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
 		shape.size = box[1]
 		collider.shape = shape
-		collider.position = box[0] - center
+		collider.position = box[0] - BODY_CENTER
 		if box.size() > 2:
 			collider.rotation_degrees = box[2]
 		body.add_child(collider)

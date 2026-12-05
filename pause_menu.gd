@@ -218,7 +218,7 @@ func _build_controls_screen() -> Control:
 				["F1 / F2", "Toggle HUD / choose a pose"],
 			]],
 			["Things", [
-				["E", "Pick up a tool / get in a car"],
+				["E", "Pick up a tool / sit or stand / enter or exit a car"],
 				["E / Space", "Respawn when knocked out"],
 				["G", "Drop equipped item"],
 				["Q", "Spawn menu"],
