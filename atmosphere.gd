@@ -36,6 +36,15 @@ func _ready() -> void:
 		environment.ssao_enabled = true
 		environment.ssao_radius = 0.8
 		environment.ssao_intensity = 1.4
+		environment.ssao_light_affect = 0.25
+		environment.ssil_radius = 1.6
+		environment.fog_light_color = Color.BLACK
+		environment.fog_density = 0.004
+		environment.volumetric_fog_density = 0.006
+		environment.volumetric_fog_length = 40.0
+		environment.volumetric_fog_gi_inject = 0.0
+		# The console can cut every light at once, so avoid lingering beam history.
+		environment.volumetric_fog_temporal_reprojection_enabled = false
 		_add_environment()
 		set_process(false)
 		return

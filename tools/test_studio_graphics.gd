@@ -1,0 +1,42 @@
+extends SceneTree
+
+const Graphics := preload("res://graphics.gd")
+
+func _initialize() -> void:
+	run.call_deferred()
+
+
+func run() -> void:
+	var game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	var defaults := root.positional_shadow_atlas_size
+	var lobby: SubViewport = game.studio_menu._viewport
+	var rules: Dictionary = game.session_rules.duplicate()
+	rules.map = "studio"
+	game._apply_session(rules)
+	game._start_offline_test_game()
+	var feed: SubViewport = game.world.console._stage_view
+	var forward_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
+	for preset in ["Low", "Max"]:
+		game.pause_menu._preset_buttons[preset].pressed.emit()
+		for view: Viewport in [root, lobby, feed]:
+			assert(is_equal_approx(view.scaling_3d_scale, game.settings.render_scale))
+			assert(view.msaa_3d == game.settings.msaa and view.use_taa == (forward_plus and game.settings.taa))
+			assert(view.mesh_lod_threshold == Graphics.LOD_THRESHOLDS[game.settings.model_detail])
+			assert(is_equal_approx(view.get_camera_3d().far, game.settings.view_distance))
+		var atlas: int = Graphics.SHADOW_SIZES[game.settings.shadows]
+		assert(root.positional_shadow_atlas_size == atlas and lobby.positional_shadow_atlas_size == atlas)
+		assert(feed.positional_shadow_atlas_size == atlas >> 2)
+		for photo_set: WorldEnvironment in get_nodes_in_group("world_environment"):
+			var env := photo_set.environment
+			assert(env.volumetric_fog_enabled == forward_plus and env.fog_enabled != forward_plus)
+			assert(env.sdfgi_enabled == (forward_plus and preset == "Max"))
+			assert(env.ssr_enabled == env.sdfgi_enabled and env.ssil_enabled == env.sdfgi_enabled)
+	game.pause_menu._graphics_widgets["shadows"][0].item_selected.emit(0)
+	for light: SpotLight3D in get_nodes_in_group("studio_lights"):
+		assert(not light.shadow_enabled)
+	assert(root.positional_shadow_atlas_size == 0 and lobby.positional_shadow_atlas_size == 0)
+	game._leave_game("")
+	assert(root.positional_shadow_atlas_size == defaults and not root.is_in_group("studio_viewports"))
+	print("STUDIO GRAPHICS: lobby, match and console monitor respond to presets and shadow controls.")
+	quit()
