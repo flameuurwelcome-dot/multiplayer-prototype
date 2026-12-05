@@ -32,6 +32,21 @@ func run() -> void:
 			assert(env.volumetric_fog_enabled == forward_plus and env.fog_enabled != forward_plus)
 			assert(env.sdfgi_enabled == (forward_plus and preset == "Max"))
 			assert(env.ssr_enabled == env.sdfgi_enabled and env.ssil_enabled == env.sdfgi_enabled)
+	var lighting = game.world.lighting
+	var strip_index: int = lighting.fixture_names.find("Right wall strips")
+	var strips: Array = lighting._lights[strip_index]
+	assert(strips.size() == game.world.WALL_PANELS)
+	var strip_state: Dictionary = lighting.values(strip_index)
+	strip_state.intensity = 3.5
+	lighting._replace_fixture(strip_index, strip_state)
+	for strip: SpotLight3D in strips:
+		assert(strip.light_energy == 3.5 and strip.visible and strip.shadow_enabled)
+	lighting._set_blackout(true)
+	assert(game.atmosphere.environment.sdfgi_energy == 0.0)
+	for strip: SpotLight3D in strips:
+		assert(not strip.visible)
+	lighting._set_blackout(false)
+	assert(game.atmosphere.environment.sdfgi_energy > 0.0)
 	game.pause_menu._graphics_widgets["shadows"][0].item_selected.emit(0)
 	for light: SpotLight3D in get_nodes_in_group("studio_lights"):
 		assert(not light.shadow_enabled)

@@ -29,9 +29,11 @@ func _ready() -> void:
 		environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 		environment.sdfgi_read_sky_light = false
 		environment.sdfgi_use_occlusion = true
-		environment.sdfgi_energy = 0.8
-		environment.sdfgi_bounce_feedback = 0.2
-		environment.sdfgi_probe_bias = 0.8
+		environment.sdfgi_cascades = 3
+		environment.sdfgi_min_cell_size = 0.14
+		environment.sdfgi_energy = 2.6
+		environment.sdfgi_bounce_feedback = 0.28
+		environment.sdfgi_probe_bias = 0.65
 		environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 		environment.ssao_enabled = true
 		environment.ssao_radius = 0.8

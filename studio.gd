@@ -5,6 +5,8 @@ const StudioLighting := preload("res://studio_lighting.gd")
 const StudioConsole := preload("res://studio_console.gd")
 const SWEEP_FLOOR := 0.022
 const STAGE_MARK := Vector3(0.0, 0.117, -8.1)
+const WALL_PANELS := 9
+const WALL_PANEL_SPACING := 3.45
 const CONCRETE := preload("res://assets/textures/concrete_floor_worn_001_diff_1k.jpg")
 const CONCRETE_NORMAL := preload("res://assets/textures/concrete_floor_worn_001_nor_gl_512.png")
 
@@ -73,14 +75,14 @@ func _build_room() -> void:
 	_box(Vector3(0, 7.36, 2), Vector3(34, 0.72, 32), _steel)
 	for side in [-1.0, 1.0]:
 		var wing := "Left" if side < 0.0 else "Right"
-		var rail_lens := _spot(wing + " wall strips", Vector3(side * 14.6, 5.2, 3.0),
-				Vector3(side * 16.5, 2.8, 3.0), Color("#ffd3a1"), 1.45, 18, 78)
+		var rail_lens := _spot(wing + " wall strips", Vector3(side * 16.0, 3.55, 3.44),
+				Vector3(side * 16.56, 1.0, 3.44), Color("#ffd3a1"), 0.95, 6.5, 120, false, true)
 		var door_lens := _spot(wing + " bay wash", Vector3(side * 9.7, 5.2, -8.5),
 				Vector3(side * 12.0, 1.6, -13.6), Color("#f4d7b5"), 3.0, 13, 49)
 		_box(Vector3(side * 16.9, 3.5, 2), Vector3(0.28, 7.0, 32), _plaster)
 		_box(Vector3(0, 3.5, 2 + side * 15.9), Vector3(34, 7.0, 0.28), _plaster)
-		for i in 9:
-			var z := -12.0 + i * 3.45
+		for i in WALL_PANELS:
+			var z := -12.0 + i * WALL_PANEL_SPACING
 			_box(Vector3(side * 16.58, 3.5, z), Vector3(0.46, 7.0, 0.30), _steel)
 			_box(Vector3(side * 16.56, 1.95, z + 1.64), Vector3(0.12, 2.55, 2.65), _panel, false)
 			_box(Vector3(side * 16.46, 3.56, z + 1.64), Vector3(0.10, 0.13, 2.25), rail_lens, false)
@@ -203,10 +205,10 @@ func _softbox(point: Vector3, target: Vector3, lens: StandardMaterial3D) -> void
 
 
 func _spot(label: String, at: Vector3, target: Vector3, tint: Color, energy: float,
-		reach: float, angle: float, stage_shadows := false) -> StandardMaterial3D:
+		reach: float, angle: float, stage_shadows := false, wall_strip := false) -> StandardMaterial3D:
 	var light := SpotLight3D.new()
 	light.name = "Fixture%d" % lighting.fixture_names.size()
-	light.position = at - (at - target).normalized() * 0.065
+	light.position = at + (target - at).normalized() * 0.13
 	light.basis = Basis.looking_at(target - at)
 	light.light_color = tint
 	light.light_energy = energy
@@ -214,6 +216,7 @@ func _spot(label: String, at: Vector3, target: Vector3, tint: Color, energy: flo
 	light.spot_angle = angle
 	light.spot_angle_attenuation = 1.2
 	light.light_bake_mode = Light3D.BAKE_DYNAMIC
+	light.light_indirect_energy = 20.0 if wall_strip else 10.0
 	light.shadow_enabled = stage_shadows or not menu_preview
 	light.shadow_blur = 2.0
 	if light.shadow_enabled:
@@ -222,4 +225,14 @@ func _spot(label: String, at: Vector3, target: Vector3, tint: Color, energy: flo
 		light.shadow_normal_bias = 1.4
 		light.light_size = 0.14 if not menu_preview else 0.0
 	lighting.add_child(light)
-	return lighting.register(light, label)
+	var linked: Array[SpotLight3D] = []
+	if wall_strip:
+		for panel in WALL_PANELS:
+			var offset := float(panel) - (WALL_PANELS - 1) * 0.5
+			if is_zero_approx(offset):
+				continue
+			var strip := light.duplicate(Node.DUPLICATE_GROUPS) as SpotLight3D
+			strip.position.z += offset * WALL_PANEL_SPACING
+			lighting.add_child(strip, true)
+			linked.append(strip)
+	return lighting.register(light, label, linked)
