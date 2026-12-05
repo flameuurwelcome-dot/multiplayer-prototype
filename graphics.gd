@@ -109,9 +109,10 @@ static func apply(s, viewport: Viewport) -> void:
 	for world_env: WorldEnvironment in viewport.get_tree().get_nodes_in_group("world_environment"):
 		var env: Environment = world_env.environment
 		var indoor: bool = world_env.get_meta("indoor", false)
+		var baked_lighting: bool = world_env.get_meta("baked_lighting", false)
 		env.ssao_enabled = s.ambient_occlusion and renderer != "mobile"
-		env.ssil_enabled = s.indirect_light and forward_plus
-		env.sdfgi_enabled = s.global_illumination and forward_plus and not world_env.get_meta("baked_lighting", false)
+		env.ssil_enabled = s.indirect_light and forward_plus and not baked_lighting
+		env.sdfgi_enabled = s.global_illumination and forward_plus and not baked_lighting
 		env.ssr_enabled = s.reflections and forward_plus
 		env.glow_enabled = s.glow
 		env.fog_density = float(world_env.get_meta("base_fog_density")) * s.fog_density

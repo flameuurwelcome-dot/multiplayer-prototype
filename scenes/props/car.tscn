@@ -226,6 +226,16 @@ _surfaces = [{
 blend_shape_mode = 0
 shadow_mesh = SubResource("ArrayMesh_v65ih")
 
+[sub_resource type="Gradient" id="Gradient_contact_shadow"]
+offsets = PackedFloat32Array(0, 0.62, 1)
+colors = PackedColorArray(0.025, 0.025, 0.025, 0.83, 0.025, 0.025, 0.025, 0.62, 0.025, 0.025, 0.025, 0)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_contact_shadow"]
+gradient = SubResource("Gradient_contact_shadow")
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
 [node name="chassis" type="RigidBody3D" unique_id=717819293]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, 0)
 mass = 1420.0
@@ -238,6 +248,16 @@ angular_damp = 0.45
 
 [node name="Collision" type="CollisionShape3D" parent="." unique_id=1915835637]
 shape = SubResource("ConvexPolygonShape3D_t8xtg")
+
+[node name="GarageContactShadow" type="Decal" parent="."]
+visible = false
+position = Vector3(0, -0.61, 0)
+size = Vector3(3.05, 0.8, 5.5)
+texture_albedo = SubResource("GradientTexture2D_contact_shadow")
+normal_fade = 0.85
+lower_fade = 0.75
+distance_fade_enabled = true
+cull_mask = 262144
 
 [node name="sedan" type="Node3D" parent="." unique_id=7491938]
 

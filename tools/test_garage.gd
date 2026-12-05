@@ -12,6 +12,7 @@ func _initialize() -> void:
 func run() -> void:
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
+	game.settings.apply_preset("Max")
 	game.session_rules.map = "garage"
 	assert(Rules.validate(game.session_rules).map == "garage")
 	var original_atlas := root.positional_shadow_atlas_size
@@ -23,7 +24,16 @@ func run() -> void:
 	assert(lightmap.light_data and not lightmap.light_data.lightmap_textures.is_empty())
 	if DisplayServer.get_name() != "headless":
 		assert(not lightmap.light_data.get("probe_data").get("points", PackedVector3Array()).is_empty())
-	assert(not game.atmosphere.environment.sdfgi_enabled)
+	assert(not game.atmosphere.environment.sdfgi_enabled and not game.atmosphere.environment.ssil_enabled)
+	var baked_meshes := {}
+	var users: Array = lightmap.light_data.get("user_data")
+	for index in range(0, users.size(), 4):
+		baked_meshes[users[index]] = true
+	for mesh: MeshInstance3D in world.find_children("*", "MeshInstance3D"):
+		if mesh.gi_mode != GeometryInstance3D.GI_MODE_DISABLED:
+			assert(baked_meshes.has(lightmap.get_path_to(mesh)), "Missing garage lightmap for %s." % mesh.name)
+	for fixture: Light3D in world.find_children("*", "Light3D"):
+		assert(fixture.light_bake_mode == Light3D.BAKE_STATIC)
 	var parking := world.get_node("P1 East Parking")
 	var baked_concrete := false
 	for visual in parking.find_children("*", "MeshInstance3D", true, false):
@@ -94,6 +104,8 @@ func run() -> void:
 		var heading := Basis.IDENTITY if side > 0.0 else Basis(Vector3.UP, PI)
 		var prop: Node3D = game.props._spawn_as_host("car", Transform3D(heading, start), 1)
 		var chassis: RigidBody3D = game.props.car_chassis(prop.name)
+		var contact: Decal = chassis.get_node("GarageContactShadow")
+		assert(contact.visible and world.get_node("P1 East Parking/Slab/Mesh").layers & contact.cull_mask)
 		game.props._set_seat_as_host(prop.name, 999)
 		for frame in 600:
 			game.props._set_drive_input(999, prop.name, 0.60, 0.0, false)
@@ -111,7 +123,7 @@ func run() -> void:
 	assert(root.positional_shadow_atlas_size == original_atlas)
 	game.queue_free()
 	await process_frame
-	print("GARAGE: five enclosed decks, baked lighting, walkable stairs, camera clearance and nearest-fixture shadows passed.")
+	print("GARAGE: fully baked structure, walkable stairs, camera clearance and nearest-fixture shadows passed.")
 	quit()
 
 
