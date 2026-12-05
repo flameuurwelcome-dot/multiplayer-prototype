@@ -161,7 +161,7 @@ has in memory, not what's on disk.
   second process with `-- --join 127.0.0.1`. Other launch args: `--test-props` (host
   spawns props and grabs one), `--test-client` (client grabs a prop, then checks tool
   launch, freeze and remove). Run the host with `--test-props` and the guest
-  with `--test-client` together.
+  with `--test-client` together, starting the guest within a second: the host's test quits on its own.
 - `--test-car`: drives a car on the test grid with a pretend driver and prints springs
   settling, acceleration, speed, yaw, steering, braking distance, reverse and whether it
   rights itself after being flipped. `--test-bomb`: a bomb must survive lying still, a
@@ -249,6 +249,10 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 ## Status (keep this short and current)
 
+- Each hand in a gun's `hands` (`guns.gd`) is [palm point, finger direction, back of the hand, thumb direction] in
+  gun space; `HAND_CURLS` (picked by `right_curl` / `left_curl`) bends the fingers, and the thumb is swung along the
+  weapon. First-person arms keep one shooter's stance at every look angle (`VIEW_SHOULDERS`, `VIEW_BLADE` in `player.gd`) and are drawn
+  from the shoulders down.
 - Guns and held tools use the mannequin's or imported model's own arm lengths, including in first person.
   Third-person carry and aim poses blend independently from locomotion. The weapon and support
   shoulder move together as the player aims up or down.
