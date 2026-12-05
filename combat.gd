@@ -4,6 +4,7 @@ const FULL_HEALTH := 100
 const HUD_THEME := preload("res://interface_theme.tres")
 const Guns := preload("res://guns.gd")
 const Items := preload("res://items.gd")
+const RagdollSkin := preload("res://ragdoll_skin.gd")
 const Sfx := preload("res://sfx.gd")
 const Effects := preload("res://prop_effects.gd")
 
@@ -165,7 +166,11 @@ func damage(target: CharacterBody3D, amount: int, kick := Vector3.ZERO) -> bool:
 		return false
 	var next := maxi(old - amount, 0)
 	if next == 0:
+		var seated: bool = not props.car_of_driver(peer_id).is_empty()
 		props.release_player(peer_id)
+		if not seated: # the body drops as a ragdoll where the player stood
+			props.drop_player_body(peer_id, Transform3D(Basis(Vector3.UP, target.body_pivot.rotation.y), target.global_position),
+					kick * 2.5, RagdollSkin.capture(target.footstep_skeleton))
 	_apply_health.rpc(peer_id, next, false, kick)
 	return true
 
@@ -186,6 +191,7 @@ func _ask_respawn() -> void:
 func _respawn_as_host(peer_id: int) -> void:
 	if players.has_node(str(peer_id)):
 		props.release_player(peer_id)
+		props.remove_player_body(peer_id)
 		_owned_items[peer_id] = Items.LOADOUT.duplicate()
 		if equipment.has(peer_id):
 			_apply_equipped.rpc(peer_id, "")
@@ -376,6 +382,7 @@ func _fire_as_host(peer_id: int, direction: Vector3) -> void:
 				var prop := body as RigidBody3D
 				if not prop.freeze:
 					prop.apply_impulse(travel * float(spec.force), finish - prop.global_position)
+				props.shot_as_host(prop)
 			elif body is CharacterBody3D:
 				kind = Guns.Surface.ACTOR
 				var actor := body as CharacterBody3D

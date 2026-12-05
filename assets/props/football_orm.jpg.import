@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bbmykfmg4qgut"
-path.s3tc="res://.godot/imported/asphalt_03_nor_gl_512.png-7d6477746b9cbe738f26beeca86e6a2a.s3tc.ctex"
+uid="uid://3sykl4xqdcpy"
+path.s3tc="res://.godot/imported/football_orm.jpg-61247dd9e53d23dbf552a9f3c549c266.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/asphalt_03_nor_gl_512.png"
-dest_files=["res://.godot/imported/asphalt_03_nor_gl_512.png-7d6477746b9cbe738f26beeca86e6a2a.s3tc.ctex"]
+source_file="res://assets/props/football_orm.jpg"
+dest_files=["res://.godot/imported/football_orm.jpg-61247dd9e53d23dbf552a9f3c549c266.s3tc.ctex"]
 
 [params]
 
@@ -22,7 +22,7 @@ compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=1
+compress/normal_map=2
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
@@ -37,5 +37,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
-detect_3d/compress_to=1
+process/size_limit=512
+detect_3d/compress_to=0
