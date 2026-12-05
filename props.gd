@@ -12,6 +12,7 @@ signal tool_received(tool_id: String) # the host handed us a tool we picked up (
 const Car := preload("res://car.gd")
 const Items := preload("res://items.gd")
 const Donut := preload("res://donut.gd")
+const Furniture := preload("res://furniture_props.gd")
 const Sfx := preload("res://sfx.gd")
 const PropEffects := preload("res://prop_effects.gd")
 const Obj := preload("res://obj_model.gd")
@@ -99,7 +100,8 @@ func _ready() -> void:
 
 
 func _is_known_kind(kind: String) -> bool:
-	return KINDS.has(kind) or kind in ["car", "bot_ragdoll"] or Items.pickup_kinds().has(kind)
+	return (KINDS.has(kind) or kind in ["car", "bot_ragdoll"] or Furniture.ITEMS.has(kind)
+			or Items.pickup_kinds().has(kind))
 
 
 func kind_of(prop_name: String) -> String:
@@ -634,7 +636,8 @@ func _spawn_model_copy(prop_name: String, model_id: String, pose: Array) -> void
 
 func can_weld(prop_name: String) -> bool:
 	var kind := kind_of(prop_name)
-	return kind in ["crate", "resize_cube", "ball", "donut", "obj"] and is_instance_valid(get_prop_body(prop_name, 0))
+	return ((kind in ["crate", "resize_cube", "ball", "donut", "obj"] or Furniture.ITEMS.has(kind))
+			and is_instance_valid(get_prop_body(prop_name, 0)))
 
 
 func request_weld(a: String, b := "") -> void:
@@ -1573,7 +1576,9 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 		"bomb":
 			bodies.append(_build_bomb(prop, where, simulate))
 		_:
-			if Items.pickup_kinds().has(kind):
+			if Furniture.ITEMS.has(kind):
+				bodies.append(Furniture.build(prop, kind, where, simulate, _make_body))
+			elif Items.pickup_kinds().has(kind):
 				bodies = Items.build_pickup(prop, kind, where, simulate, _make_body)
 	for i in bodies.size():
 		bodies[i].set_meta("prop_kind", kind)
@@ -1600,16 +1605,18 @@ func _make_body(prop: Node3D, part_name: String, where: Transform3D, shape: Shap
 		# Guests' copies don't run physics; they just follow the host.
 		body.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 		body.freeze = true
-	var collision := CollisionShape3D.new()
-	collision.shape = shape
-	body.add_child(collision)
-	var visual := MeshInstance3D.new()
-	visual.mesh = mesh
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.albedo_texture = texture
-	visual.material_override = material
-	body.add_child(visual)
+	if shape:
+		var collision := CollisionShape3D.new()
+		collision.shape = shape
+		body.add_child(collision)
+	if mesh:
+		var visual := MeshInstance3D.new()
+		visual.mesh = mesh
+		var material := StandardMaterial3D.new()
+		material.albedo_color = color
+		material.albedo_texture = texture
+		visual.material_override = material
+		body.add_child(visual)
 	prop.add_child(body)
 	body.global_transform = where
 	return body

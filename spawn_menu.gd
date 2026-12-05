@@ -9,6 +9,7 @@ signal clear_requested
 
 const Items := preload("res://items.gd")
 const Guns := preload("res://guns.gd")
+const Furniture := preload("res://furniture_props.gd")
 const InterfaceTheme := preload("res://interface_theme.tres")
 
 const CATALOG := {
@@ -20,7 +21,8 @@ const CATALOG := {
 # Slot order in the baked sheet. Append new icons when rebaking with tools/bake_spawn_thumbnails.gd.
 const THUMBNAILS := ["crate", "resize_cube", "ball", "donut", "bomb", "ragdoll", "sparring_bot", "car",
 	"pickup_gravity", "pickup_launcher", "pickup_remover", "pickup_resizer", "pickup_welder",
-	"pickup_pistol", "pickup_shotgun", "pickup_rifle", "_model"]
+	"pickup_pistol", "pickup_shotgun", "pickup_rifle", "_model",
+	"chair_wood", "chair_patio", "chair_lounge", "chair_office"]
 const THUMBNAIL_SIZE := Vector2i(180, 116)
 const SHEET_COLUMNS := 4
 const SHEET_PATH := "res://assets/spawn_thumbnails.webp"
@@ -49,6 +51,9 @@ var _open_tween: Tween
 func _ready() -> void:
 	layer = 5
 	_groups = CATALOG.duplicate()
+	_groups["Furniture"] = Furniture.ITEMS.keys().map(func(id: String) -> Array:
+		return [Furniture.ITEMS[id].label, id]
+	)
 	_groups["Tools"] = _pickups(Items.DROPPABLE)
 	_groups["Weapons"] = _pickups(Guns.IDS)
 	_load_icons()
