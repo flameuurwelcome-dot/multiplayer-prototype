@@ -14,6 +14,7 @@ func run() -> void:
 	root.add_child(game)
 	game.session_rules.map = "garage"
 	assert(Rules.validate(game.session_rules).map == "garage")
+	var original_atlas := root.positional_shadow_atlas_size
 	game._start_offline_test_game()
 	await physics_frame
 	var world: Node3D = game.world
@@ -22,6 +23,19 @@ func run() -> void:
 	assert(player.spawn_position.is_equal_approx(Garage.SPAWN + Vector3.LEFT * 3.0))
 
 	var space := world.get_world_3d().direct_space_state
+	world.set_shadow_quality(3, 140.0, 4096)
+	world._update_nearby_shadows(Vector3(21.8, 1.6, 0.0))
+	var first_shadows: Array = world._active_shadows.duplicate()
+	assert(first_shadows.size() == 4)
+	assert(first_shadows[0].global_position.is_equal_approx(Vector3(21.8, 3.56, 0.0)))
+	var raised_deck := 2.0 * Garage.RISE
+	world._update_nearby_shadows(Vector3(42.0, raised_deck + 0.50, 0.0))
+	assert(world._active_shadows.size() == 4)
+	assert(world._active_shadows[0].global_position.is_equal_approx(Vector3(42.0, raised_deck + 3.56, 0.0)))
+	for lamp: Light3D in first_shadows:
+		assert(not lamp.shadow_enabled)
+	world.set_shadow_quality(0, 140.0, 0)
+	assert(world._active_shadows.is_empty() and root.positional_shadow_atlas_size == 0)
 	for deck in Garage.DECKS:
 		var y := deck * Garage.RISE
 		for point: Vector2 in [Vector2(-23, 0), Vector2(42, 0), Vector2(0, 32)]:
@@ -77,9 +91,10 @@ func run() -> void:
 		print("GARAGE: sedan climbed to P%d" % (deck + 2))
 	game._leave_game("")
 	await create_timer(0.25).timeout
+	assert(root.positional_shadow_atlas_size == original_atlas)
 	game.queue_free()
 	await process_frame
-	print("GARAGE: five enclosed decks, walkable stairs, player spawn and camera clearance passed.")
+	print("GARAGE: five enclosed decks, walkable stairs, camera clearance and nearest-fixture shadows passed.")
 	quit()
 
 
