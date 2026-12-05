@@ -670,15 +670,22 @@ func _build_ui() -> void:
 	menu.add_child(studio_menu)
 
 	var shade := TextureRect.new()
+	shade.name = "TitleShade"
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	var falloff := GradientTexture2D.new()
+	falloff.width = 512
+	falloff.height = 1
 	falloff.gradient = Gradient.new()
-	falloff.gradient.offsets = PackedFloat32Array([0.0, 0.23, 0.49])
-	falloff.gradient.colors = PackedColorArray([Color(0, 0, 0, 0.86), Color(0, 0, 0, 0.53), Color.TRANSPARENT])
+	falloff.gradient.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CUBIC
+	falloff.gradient.offsets = PackedFloat32Array([0.0, 0.38, 0.62, 1.0])
+	falloff.gradient.colors = PackedColorArray([
+		Color(0, 0, 0, 0.86), Color(0, 0, 0, 0.78), Color(0, 0, 0, 0.56), Color(0, 0, 0, 0),
+	])
 	shade.texture = falloff
 	menu.add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	shade.offset_right = 640.0
 
 	var margin := MarginContainer.new()
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE

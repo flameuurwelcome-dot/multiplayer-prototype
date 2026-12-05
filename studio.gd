@@ -180,7 +180,8 @@ func _light_stage() -> void:
 	var rim := Vector3(5.15, 4.75, -10.85)
 	_softbox(key, subject, _spot("Stage key", key, subject, Color("#ffe0bb"), 4.2, 15, 36, true))
 	_softbox(rim, subject, _spot("Stage rim", rim, subject, Color("#a8dfff"), 5.3, 15, 33, true))
-	_spot("Stage fill", Vector3(3.0, 3.25, -3.0), subject, Color("#d8e5ff"), 1.2, 11, 43)
+	var fill := Vector3(2.65, 2.9, -4.9) if menu_preview else Vector3(3.0, 3.25, -3.0)
+	_spot("Stage fill", fill, subject, Color("#d8e5ff"), 1.4 if menu_preview else 1.2, 11, 43)
 	_spot("Backdrop wash", Vector3(1.4, 5.7, -8.7), Vector3(-0.6, 1.6, -12.0), Color("#aacbdf"), 1.55, 10, 48)
 	for row in 3:
 		var z: float = [-10.45, 3.7, 11.2][row]
