@@ -18,10 +18,14 @@ var menu_preview := false
 var lighting: StudioLighting
 var console: StudioConsole
 var _shadow_layout: PackedInt32Array
+var _shadow_atlas_size := 0
 
 
 func _ready() -> void:
-	_shadow_layout = StudioLighting.reserve_shadow_slots(get_viewport(), menu_preview)
+	var viewport := get_viewport()
+	_shadow_atlas_size = viewport.positional_shadow_atlas_size
+	_shadow_layout = StudioLighting.reserve_shadow_slots(viewport, menu_preview)
+	viewport.add_to_group("studio_viewports")
 	var atmosphere := Atmosphere.new()
 	atmosphere.name = "Atmosphere"
 	atmosphere.indoor = true
@@ -54,9 +58,12 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	if get_viewport():
+	var viewport := get_viewport()
+	if viewport:
+		viewport.remove_from_group("studio_viewports")
+		viewport.positional_shadow_atlas_size = _shadow_atlas_size
 		for quadrant in _shadow_layout.size():
-			get_viewport().set_positional_shadow_atlas_quadrant_subdiv(quadrant, _shadow_layout[quadrant])
+			viewport.set_positional_shadow_atlas_quadrant_subdiv(quadrant, _shadow_layout[quadrant])
 	super._exit_tree()
 
 
@@ -151,6 +158,7 @@ func _build_turntable() -> void:
 	table.position = STAGE_MARK - Vector3.UP * mesh.height * 0.5
 	table.material_override = _surface(CONCRETE, 3.4, CONCRETE_NORMAL)
 	table.material_override.albedo_color = Color("#828b8a")
+	table.material_override.roughness = 0.38
 	add_child(table)
 	table.create_trimesh_collision()
 

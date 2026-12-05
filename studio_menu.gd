@@ -29,13 +29,9 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_viewport = SubViewport.new()
-	_viewport.set_meta("studio_preview", true)
 	_viewport.own_world_3d = true
 	_viewport.gui_disable_input = true
 	_viewport.physics_object_picking = false
-	_viewport.msaa_3d = Viewport.MSAA_2X
-	_viewport.use_debanding = true
-	_viewport.anisotropic_filtering_level = Viewport.ANISOTROPY_16X
 	add_child(_viewport)
 	get_window().size_changed.connect(_resize_view)
 	_resize_view()
@@ -56,6 +52,7 @@ func _ready() -> void:
 	joints.roughness = 0.6
 	_mannequin_meshes = _mannequin.find_children("*", "MeshInstance3D", true, false)
 	for mesh: MeshInstance3D in _mannequin_meshes:
+		mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		if mesh.get_surface_override_material_count() > 0:
 			mesh.set_surface_override_material(0, body)
 		if mesh.get_surface_override_material_count() > 1:
@@ -67,7 +64,6 @@ func _ready() -> void:
 
 	_camera = Camera3D.new()
 	_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	_camera.far = 62.0
 	_viewport.add_child(_camera)
 	_camera.make_current()
 
@@ -98,6 +94,9 @@ func set_avatar(asset: Dictionary) -> void:
 		if not _rig.fit(asset.rig, Model.DEFAULT_HEIGHT, PI + float(asset.turn) * PI / 2.0, driver):
 			_rig.queue_free()
 			_rig = null
+		else:
+			for mesh: MeshInstance3D in _rig.meshes:
+				mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	for mesh: MeshInstance3D in _mannequin_meshes:
 		mesh.visible = _rig == null
 

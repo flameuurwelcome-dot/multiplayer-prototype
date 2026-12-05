@@ -100,6 +100,7 @@ func open(player: CharacterBody3D) -> void:
 	_player.combat.hud.hide()
 	_prompt.hide()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_camera.far = maxf(player.settings.view_distance, _camera.position.distance_to(CENTER) + 0.05)
 	_camera.make_current()
 	_fit_camera()
 	_stage_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -172,7 +173,7 @@ func _build_stage_view() -> void:
 	_stage_view.world_3d = get_world_3d()
 	_stage_view.gui_disable_input = true
 	_stage_view.size = Vector2i(480, 270)
-	_stage_view.positional_shadow_atlas_size = 1024
+	_stage_view.add_to_group("studio_viewports")
 	Lighting.reserve_shadow_slots(_stage_view)
 	_stage_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(_stage_view)
