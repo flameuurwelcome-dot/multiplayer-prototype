@@ -10,7 +10,6 @@ signal clear_requested
 const Items := preload("res://items.gd")
 const Guns := preload("res://guns.gd")
 const Furniture := preload("res://furniture_props.gd")
-const InterfaceTheme := preload("res://interface_theme.tres")
 
 const CATALOG := {
 	"Props": [["Crate", "crate"], ["Wooden Crate", "wooden_crate"], ["Cardboard Box", "cardboard_box"],
@@ -36,14 +35,14 @@ const SHEET_PATH := "res://assets/spawn_thumbnails.webp"
 
 var settings
 var in_game := false
-var _panel_root: PanelContainer
-var _search: LineEdit
-var _section: Label
-var _count: Label
+@onready var _panel_root: PanelContainer = %PanelRoot
+@onready var _search: LineEdit = %Search
+@onready var _section: Label = %Section
+@onready var _count: Label = %Count
 var _categories := {}
-var _catalog: ItemList
-var _empty: Label
-var _bomb_options: VBoxContainer
+@onready var _catalog: ItemList = %Catalog
+@onready var _empty: Label = %Empty
+@onready var _bomb_options: VBoxContainer = %BombOptions
 var _session_models := {}
 var _models_dirty := false
 var _icons := {}
@@ -56,7 +55,6 @@ var _open_tween: Tween
 
 
 func _ready() -> void:
-	layer = 5
 	_groups = CATALOG.duplicate()
 	_groups["Furniture"] = Furniture.ITEMS.keys().map(func(id: String) -> Array:
 		return [Furniture.ITEMS[id].label, id]
@@ -65,45 +63,9 @@ func _ready() -> void:
 	_groups["Weapons"] = _pickups(Guns.IDS)
 	_load_icons()
 
-	_panel_root = PanelContainer.new()
-	_panel_root.theme = InterfaceTheme
-	var outline := InterfaceTheme.get_stylebox("panel", "PanelContainer").duplicate() as StyleBoxFlat
-	outline.content_margin_top = 18
-	outline.content_margin_bottom = 18
-	_panel_root.add_theme_stylebox_override("panel", outline)
-	add_child(_panel_root)
-	var frame := VBoxContainer.new()
-	frame.add_theme_constant_override("separation", 13)
-	_panel_root.add_child(frame)
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 20)
-	frame.add_child(header)
-	var title := Label.new()
-	title.text = "Spawn menu"
-	title.theme_type_variation = &"TechnicalLabel"
-	title.add_theme_font_size_override("font_size", 23)
-	header.add_child(title)
-	_search = LineEdit.new()
-	_search.placeholder_text = "Search all items"
-	_search.tooltip_text = "Search all items (Ctrl+F)"
-	_search.clear_button_enabled = true
-	_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_search.text_changed.connect(func(_value: String) -> void: _refresh_catalog())
 	_search.text_submitted.connect(_submit_search)
-	header.add_child(_search)
-	frame.add_child(HSeparator.new())
-
-	var body := HBoxContainer.new()
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 14)
-	frame.add_child(body)
-	var rail := ScrollContainer.new()
-	rail.custom_minimum_size.x = 146
-	rail.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	body.add_child(rail)
-	var categories := VBoxContainer.new()
-	categories.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rail.add_child(categories)
+	var categories: VBoxContainer = %Categories
 	var group := ButtonGroup.new()
 	var selected := StyleBoxFlat.new()
 	selected.bg_color = Color("#35302a")
@@ -121,80 +83,20 @@ func _ready() -> void:
 		button.pressed.connect(_select_category.bind(category))
 		categories.add_child(button)
 		_categories[category] = button
-	body.add_child(VSeparator.new())
-
-	var content := VBoxContainer.new()
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation", 8)
-	body.add_child(content)
-	var heading := HBoxContainer.new()
-	content.add_child(heading)
-	_section = Label.new()
-	_section.theme_type_variation = &"TechnicalLabel"
-	_section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.add_child(_section)
-	_count = Label.new()
-	_count.add_theme_font_size_override("font_size", 13)
-	_count.modulate = Color(0.72, 0.76, 0.81)
-	heading.add_child(_count)
-
-	var browser := Control.new()
-	browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_child(browser)
-	_catalog = ItemList.new()
-	_catalog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_catalog.icon_mode = ItemList.ICON_MODE_TOP
-	_catalog.fixed_icon_size = Vector2i(118, 76)
-	_catalog.fixed_column_width = 148
-	_catalog.max_columns = 0
-	_catalog.max_text_lines = 2
-	_catalog.same_column_width = true
-	_catalog.add_theme_font_size_override("font_size", 14)
-	_catalog.add_theme_color_override("font_color", Color("#dde1e6"))
-	_catalog.add_theme_constant_override("h_separation", 6)
-	_catalog.add_theme_constant_override("v_separation", 8)
-	_catalog.add_theme_constant_override("icon_margin", 4)
-	_catalog.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var tile := StyleBoxFlat.new()
-	tile.bg_color = Color("#373028")
-	tile.border_color = Color("#a17e56")
-	tile.set_border_width_all(1)
-	_catalog.add_theme_stylebox_override("selected", tile)
-	_catalog.add_theme_stylebox_override("selected_focus", tile)
-	var hover := StyleBoxFlat.new()
-	hover.bg_color = Color("#30343c")
-	_catalog.add_theme_stylebox_override("hovered", hover)
 	_catalog.item_clicked.connect(func(index: int, _position: Vector2, mouse_button: int) -> void:
 		if mouse_button == MOUSE_BUTTON_LEFT:
 			_activate(index)
 	)
-	browser.add_child(_catalog)
-	_empty = Label.new()
-	_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_empty.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	browser.add_child(_empty)
-	_build_bomb_options(browser)
-
-	frame.add_child(HSeparator.new())
-	var footer := HBoxContainer.new()
-	frame.add_child(footer)
-	var import_button := _button("Import OBJ…")
-	import_button.pressed.connect(func() -> void:
+	%ImportObj.pressed.connect(func() -> void:
 		var restore := Input.MOUSE_MODE_CAPTURED if _mouse_was_captured else Input.MOUSE_MODE_VISIBLE
 		close(false)
 		import_requested.emit(restore)
 	)
-	footer.add_child(import_button)
-	var space := Control.new()
-	space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	footer.add_child(space)
-	var clear_button := _button("Clear all")
-	clear_button.tooltip_text = "Remove spawned props"
-	clear_button.theme_type_variation = &"MenuAction"
-	clear_button.pressed.connect(clear_requested.emit)
-	footer.add_child(clear_button)
+	%ClearAll.pressed.connect(clear_requested.emit)
+	%BackToCatalog.pressed.connect(_refresh_catalog)
+	var radius: SpinBox = _bomb_options.get_node("GridContainer/Radius")
+	var speed: SpinBox = _bomb_options.get_node("GridContainer/Speed")
+	%SpawnCustomBomb.pressed.connect(func() -> void: spawn_requested.emit("bomb", Vector2(radius.value, speed.value)))
 
 	get_viewport().size_changed.connect(_layout)
 	_layout()
@@ -300,44 +202,6 @@ func add_cached_model(model_id: String, label: String) -> void:
 func clear_cached_models() -> void:
 	_session_models.clear()
 	_models_dirty = true
-
-
-func _build_bomb_options(browser: Control) -> void:
-	_bomb_options = VBoxContainer.new()
-	_bomb_options.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_bomb_options.add_theme_constant_override("separation", 12)
-	browser.add_child(_bomb_options)
-	var back := _button("Back to catalog")
-	back.theme_type_variation = &"MenuAction"
-	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	back.pressed.connect(_refresh_catalog)
-	_bomb_options.add_child(back)
-	var fields := GridContainer.new()
-	fields.columns = 2
-	_bomb_options.add_child(fields)
-	var radius := _bomb_field(fields, "Blast radius", 24, "m", 0.1)
-	var speed := _bomb_field(fields, "Launch speed", 90, "m/s")
-	var confirm := _button("Spawn Custom Bomb")
-	confirm.theme_type_variation = &"AccentButton"
-	confirm.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	confirm.pressed.connect(func() -> void: spawn_requested.emit("bomb", Vector2(radius.value, speed.value)))
-	_bomb_options.add_child(confirm)
-	_bomb_options.hide()
-
-
-func _bomb_field(fields: GridContainer, caption: String, initial: float, unit: String, minimum := 0.0) -> SpinBox:
-	var label := Label.new()
-	label.text = caption
-	fields.add_child(label)
-	var field := SpinBox.new()
-	field.min_value = minimum
-	field.allow_greater = true
-	field.step = 0.1
-	field.value = initial
-	field.suffix = unit
-	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	fields.add_child(field)
-	return field
 
 
 func _button(caption: String) -> Button:

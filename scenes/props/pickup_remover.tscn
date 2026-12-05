@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/props/tool_pickup.tscn" id="base"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_jlsda"]
+albedo_color = Color(0.66499996, 0.175, 0.175, 1)
+roughness = 0.3
+emission_enabled = true
+emission = Color(0.95, 0.25, 0.25, 1)
+emission_energy_multiplier = 2.2
+
+[node name="body" instance=ExtResource("base")]
+
+[node name="Glow" parent="toolgun" index="2"]
+material_override = SubResource("StandardMaterial3D_jlsda")
+
+[node name="PickupPrompt" parent="." index="3"]
+text = "Remover\n[E] pick up"

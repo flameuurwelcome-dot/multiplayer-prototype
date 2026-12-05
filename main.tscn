@@ -1,6 +1,178 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3]
 
-[ext_resource type="Script" path="res://main.gd" id="1_main"]
+[ext_resource type="Script" path="res://main.gd" id="main"]
+[ext_resource type="Theme" path="res://interface_theme.tres" id="theme"]
+[ext_resource type="PackedScene" path="res://scenes/ui/studio_menu.tscn" id="studio"]
+[ext_resource type="PackedScene" path="res://scenes/ui/host_setup.tscn" id="host_setup"]
+
+[sub_resource type="Gradient" id="shade_gradient"]
+interpolation_mode = 2
+offsets = PackedFloat32Array(0, 0.38, 0.62, 1)
+colors = PackedColorArray(0, 0, 0, 0.86, 0, 0, 0, 0.78, 0, 0, 0, 0.56, 0, 0, 0, 0)
+
+[sub_resource type="GradientTexture2D" id="shade"]
+gradient = SubResource("shade_gradient")
+width = 512
+height = 1
 
 [node name="Main" type="Node3D"]
-script = ExtResource("1_main")
+script = ExtResource("main")
+
+[node name="Players" type="Node3D" parent="."]
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Lobby" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("theme")
+
+[node name="StudioMenu" parent="HUD/Lobby" instance=ExtResource("studio")]
+layout_mode = 1
+
+[node name="TitleShade" type="TextureRect" parent="HUD/Lobby"]
+layout_mode = 1
+anchor_bottom = 1.0
+offset_right = 640.0
+grow_vertical = 2
+mouse_filter = 2
+texture = SubResource("shade")
+expand_mode = 1
+
+[node name="Content" type="MarginContainer" parent="HUD/Lobby"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 42
+
+[node name="Actions" type="VBoxContainer" parent="HUD/Lobby/Content"]
+custom_minimum_size = Vector2(316, 0)
+layout_mode = 2
+size_flags_horizontal = 0
+size_flags_vertical = 4
+theme_override_constants/separation = 14
+
+[node name="Title" type="Label" parent="HUD/Lobby/Content/Actions"]
+layout_mode = 2
+theme_type_variation = &"TechnicalLabel"
+theme_override_constants/line_spacing = -10
+theme_override_font_sizes/font_size = 39
+text = "Multiplayer\nPrototype"
+
+[node name="Map" type="OptionButton" parent="HUD/Lobby/Content/Actions"]
+layout_mode = 2
+accessibility_name = "Map to host"
+
+[node name="Host" type="Button" parent="HUD/Lobby/Content/Actions"]
+custom_minimum_size = Vector2(0, 50)
+layout_mode = 2
+theme_type_variation = &"AccentButton"
+text = "Host a game"
+
+[node name="JoinRow" type="HBoxContainer" parent="HUD/Lobby/Content/Actions"]
+layout_mode = 2
+
+[node name="Address" type="LineEdit" parent="HUD/Lobby/Content/Actions/JoinRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+accessibility_name = "Room code or IP address"
+placeholder_text = "Room code or IP address"
+alignment = 1
+
+[node name="Join" type="Button" parent="HUD/Lobby/Content/Actions/JoinRow"]
+custom_minimum_size = Vector2(80, 44)
+layout_mode = 2
+text = "Join"
+
+[node name="Status" type="Label" parent="HUD/Lobby/Content/Actions"]
+visible = false
+custom_minimum_size = Vector2(316, 0)
+layout_mode = 2
+theme_type_variation = &"AccentLabel"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Divider" type="HSeparator" parent="HUD/Lobby/Content/Actions"]
+layout_mode = 2
+
+[node name="BottomRow" type="HBoxContainer" parent="HUD/Lobby/Content/Actions"]
+layout_mode = 2
+
+[node name="Settings" type="Button" parent="HUD/Lobby/Content/Actions/BottomRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"MenuAction"
+text = "Settings"
+
+[node name="Quit" type="Button" parent="HUD/Lobby/Content/Actions/BottomRow"]
+layout_mode = 2
+text = "Quit"
+
+[node name="HostSetup" parent="HUD/Lobby" instance=ExtResource("host_setup")]
+layout_mode = 1
+
+[node name="Notifications" type="VBoxContainer" parent="HUD"]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -404.0
+offset_top = 60.0
+offset_right = -24.0
+grow_horizontal = 0
+mouse_filter = 2
+theme = ExtResource("theme")
+theme_override_constants/separation = 8
+
+[node name="Crosshair" type="Label" parent="HUD"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 22
+text = "+"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="FPS" type="Label" parent="HUD"]
+visible = false
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -150.0
+offset_top = 24.0
+offset_right = -24.0
+theme = ExtResource("theme")
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 6
+horizontal_alignment = 2
+
+[node name="DownloadOverlay" type="CanvasLayer" parent="."]
+layer = 12
+
+[node name="Stack" type="VBoxContainer" parent="DownloadOverlay"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -296.0
+offset_top = -20.0
+offset_right = -20.0
+offset_bottom = -20.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+theme = ExtResource("theme")
+theme_override_constants/separation = 7

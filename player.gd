@@ -11,7 +11,6 @@ var vclip_start := Vector3.ZERO
 ## Looks: a mannequin model (CC0, by Quaternius) with idle/walk/run/sprint/jump
 ## animations. Grabbing: hold left mouse on a physics object (see props.gd).
 
-const MannequinScene := preload("res://assets/mannequin.glb")
 const MannequinLook := preload("res://mannequin_look.gd")
 const PlayerLook := preload("res://player_look.gd")
 const PlayerStride := preload("res://player_stride.gd")
@@ -20,7 +19,6 @@ const PlayerReach := preload("res://player_reach.gd")
 const PlayerGrip := preload("res://player_grip.gd")
 const AvatarRig := preload("res://avatar_rig.gd")
 const AvatarModel := preload("res://avatar_model.gd")
-const GrabBeam := preload("res://grab_beam.gdshader")
 
 const SPRINT_SPEED := 8.5 # hold Shift
 const CROUCH_SPEED := 1.4
@@ -37,9 +35,6 @@ const REMOTE_SMOOTHING := 15.0 # higher = remote players snap faster to where th
 
 const EYE_HEIGHT := 1.6
 const CROUCH_EYE_HEIGHT := 0.98
-const STAND_HEIGHT := 1.8
-const CROUCH_HEIGHT := 1.16
-const THIRD_PERSON_OFFSET := Vector3(0.0, 0.6, 5.0) # camera sits up and behind you
 const SHOULDER_OFFSET := Vector3(0.55, 0.25, 1.9) # third person while aiming a gun
 const THIRD_PERSON_PITCH := Vector2(-1.2, 0.3) # how far down/up you can look
 const FIRST_PERSON_PITCH := Vector2(-1.5, 1.5)
@@ -79,6 +74,7 @@ var name_tag: Label3D
 var cam_yaw: Node3D
 var cam_pitch: Node3D
 var camera: Camera3D
+var _third_person_offset: Vector3
 var first_person := false
 var clip_follow_camera := false
 var _follow_distance := 1.0
@@ -87,12 +83,13 @@ var land_timer := 0.0
 var takeoff_timer := 0.0
 var capsule_node: CollisionShape3D
 var standing_capsule: CapsuleShape3D
-var crouching_capsule: CapsuleShape3D
+@export var crouching_capsule: CapsuleShape3D
 var crouched := false
 
 # Grabbing and beam rendering
 const GrabOutline := preload("res://grab_outline.gd")
 const Inventory := preload("res://inventory.gd")
+const InventoryScene := preload("res://scenes/ui/inventory.tscn")
 const ResizeTool := preload("res://resize_tool.gd")
 var resizer: ResizeTool
 const GRAB_BEAM_EDGE := Vector3(1.0, 0.48, 0.14) # same as grab_beam.gdshader's defaults
@@ -173,14 +170,19 @@ var _climb := 0.0 # how much recoil lifted the view, eased back after you stop
 
 
 func _ready() -> void:
-	_build_body()
+	_setup_body()
 	spawn_position = position
 	target_position = position
-	_build_grab_line()
+	grab_line = $GrabLine
+	grab_line_material = grab_line.material_override
 	if grab_pose:
 		grab_pose.modification_processed.connect(_on_reach_pose)
 	if is_multiplayer_authority():
-		_build_camera()
+		cam_yaw = $Yaw
+		cam_pitch = $Yaw/Pitch
+		camera = $Yaw/Pitch/Camera
+		_third_person_offset = camera.position
+		camera.make_current()
 		if reach:
 			view_arms = reach.build_view_arms(model_meshes, camera)
 			Viewmodel.apply(view_arms, true)
@@ -189,13 +191,17 @@ func _ready() -> void:
 		props.tool_received.connect(_on_tool_received)
 		grab_outline = GrabOutline.new()
 		add_child(grab_outline)
-		inventory = Inventory.new()
+		inventory = InventoryScene.instantiate()
 		inventory.settings = settings
 		inventory.tool_changed.connect(_on_tool_changed)
 		add_child(inventory)
 		resizer = ResizeTool.new()
 		add_child(resizer)
 		_set_first_person(settings.camera_first_person)
+	else:
+		var unused_camera := $Yaw
+		remove_child(unused_camera)
+		unused_camera.queue_free()
 
 
 func _process(delta: float) -> void:
@@ -209,7 +215,7 @@ func _process(delta: float) -> void:
 		var zoom: float = Guns.held(_gun).get("zoom", 1.0)
 		camera.fov = settings.fov / lerpf(1.0, zoom, smoothstep(0.0, 1.0, _aim))
 		if not first_person:
-			var offset := THIRD_PERSON_OFFSET.lerp(SHOULDER_OFFSET, smoothstep(0.0, 1.0, _aim))
+			var offset := _third_person_offset.lerp(SHOULDER_OFFSET, smoothstep(0.0, 1.0, _aim))
 			if clip_follow_camera:
 				var origin := cam_pitch.global_position
 				var end := cam_pitch.to_global(offset)
@@ -461,7 +467,7 @@ func _respawn_at_spawn() -> void:
 	if not is_multiplayer_authority():
 		return
 	camera.rotation = Vector3.ZERO # back from watching the fallen body
-	camera.position = Vector3.ZERO if first_person else THIRD_PERSON_OFFSET
+	camera.position = Vector3.ZERO if first_person else _third_person_offset
 	if seated_prop != "":
 		props.request_exit_seat()
 		leaving_seat = seated_prop # don't climb back in while the host catches up
@@ -613,13 +619,13 @@ func _set_crouched(value: bool) -> void:
 		return
 	crouched = value
 	capsule_node.shape = crouching_capsule if crouched else standing_capsule
-	capsule_node.position.y = CROUCH_HEIGHT * 0.5 if crouched else STAND_HEIGHT * 0.5
+	capsule_node.position.y = crouching_capsule.height * 0.5 if crouched else standing_capsule.height * 0.5
 
 
 func _has_headroom() -> bool:
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = standing_capsule
-	query.transform.origin = global_position + Vector3.UP * (STAND_HEIGHT * 0.5 + 0.02)
+	query.transform.origin = global_position + Vector3.UP * (standing_capsule.height * 0.5 + 0.02)
 	query.collision_mask = collision_mask
 	query.exclude = [get_rid()]
 	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
@@ -965,7 +971,11 @@ func _seat_changed(seat: String) -> void:
 	var old_body: RigidBody3D = props.get_prop_body(seated_prop, 0) if seated_prop != "" else null
 	var was_in_chair := not chair_seat.is_empty()
 	seated_prop = seat
-	chair_seat = Furniture.ITEMS.get(props.kind_of(seat), {}) if not seat.is_empty() else {}
+	chair_seat = {}
+	if not seat.is_empty() and Furniture.ITEMS.has(props.kind_of(seat)):
+		var chair: RigidBody3D = props.get_prop_body(seat, 0)
+		if chair:
+			chair_seat = Furniture.seat_pose(chair)
 	velocity = Vector3.ZERO
 	if seat != "":
 		if is_multiplayer_authority():
@@ -999,7 +1009,7 @@ func _stand_position(chair: RigidBody3D) -> Vector3:
 	clearance.shape = standing_capsule
 	clearance.collision_mask = collision_mask
 	clearance.exclude = [get_rid()]
-	var above := Vector3.UP * (STAND_HEIGHT * 0.5 + 0.04)
+	var above := Vector3.UP * (standing_capsule.height * 0.5 + 0.04)
 	var base := chair.to_global(-Furniture.BODY_CENTER)
 	for direction in [Vector3.FORWARD, Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.UP]:
 		var feet: Vector3 = base + yaw * direction * (0.95 if direction != Vector3.UP else 1.25)
@@ -1446,7 +1456,7 @@ func _try_grab(mode: String, max_range: float) -> void:
 		grab_local_point = Vector3.ZERO
 		grab_distance = LAUNCHER_HOLD_DISTANCE
 		if not first_person:
-			grab_distance += THIRD_PERSON_OFFSET.z
+			grab_distance += _third_person_offset.z
 	else:
 		grab_local_point = grab_body.to_local(hit.position) # the exact spot you clicked on
 		grab_distance = maxf(camera.global_position.distance_to(hit.position), GRAB_MIN_DISTANCE)
@@ -1573,21 +1583,6 @@ func _draw_grab_beam(origin: Vector3, end: Vector3, eye: Vector3, aim: Basis, vi
 	grab_line.show()
 
 
-func _build_grab_line() -> void:
-	grab_line_material = ShaderMaterial.new()
-	var material := grab_line_material
-	material.shader = GrabBeam
-
-	grab_line = MeshInstance3D.new()
-	grab_line.top_level = true
-	grab_line.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	grab_line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	grab_line.mesh = ImmediateMesh.new()
-	grab_line.material_override = material
-	grab_line.hide()
-	add_child(grab_line)
-
-
 # Where to put something from the spawn menu: where you're aiming, facing you.
 func get_spawn_transform() -> Transform3D:
 	var hit := _aim_ray(15.0)
@@ -1606,7 +1601,7 @@ func get_spawn_transform() -> Transform3D:
 # Switches between first and third person (F5, or the Settings menu).
 func _set_first_person(on: bool) -> void:
 	first_person = on
-	camera.position = Vector3.ZERO if on else THIRD_PERSON_OFFSET
+	camera.position = Vector3.ZERO if on else _third_person_offset
 	_update_body_visibility()
 	_update_name_tag_visibility()
 	var limits := FIRST_PERSON_PITCH if on else THIRD_PERSON_PITCH
@@ -1727,31 +1722,13 @@ func _frame_arms(framing: Vector3) -> void:
 # Building the player
 # ---------------------------------------------------------------------------
 
-func _build_body() -> void:
-	floor_snap_length = STEP_HEIGHT + 0.02
+func _setup_body() -> void:
 	var owner_id := get_multiplayer_authority()
 	var is_me := is_multiplayer_authority()
-
-	# Collision: what actually bumps into the floor and other players
-	standing_capsule = CapsuleShape3D.new()
-	standing_capsule.radius = 0.4
-	standing_capsule.height = STAND_HEIGHT
-	crouching_capsule = CapsuleShape3D.new()
-	crouching_capsule.radius = standing_capsule.radius
-	crouching_capsule.height = CROUCH_HEIGHT
-
-	capsule_node = CollisionShape3D.new()
-	capsule_node.shape = standing_capsule
-	capsule_node.position.y = STAND_HEIGHT * 0.5
-	add_child(capsule_node)
-
-	# Visuals: the mannequin model, tinted with this player's color
-	body_pivot = Node3D.new()
-	add_child(body_pivot)
-
-	model = MannequinScene.instantiate()
-	model.rotation.y = PI # the model faces +Z; Godot's "forward" is -Z
-	body_pivot.add_child(model)
+	capsule_node = $Capsule
+	standing_capsule = capsule_node.shape
+	body_pivot = $Body
+	model = $Body/Mannequin
 
 	body_material = MannequinLook.shell(color_for(owner_id))
 	joint_material = MannequinLook.joints()
@@ -1767,8 +1744,7 @@ func _build_body() -> void:
 	var animator := model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	var skeleton := model.find_child("Skeleton3D", true, false) as Skeleton3D
 	if animator:
-		motion = PlayerMotion.new()
-		add_child(motion)
+		motion = $Motion
 		motion.setup(animator)
 
 	if skeleton:
@@ -1790,34 +1766,9 @@ func _build_body() -> void:
 		skeleton.add_child(_body_weapon_pose)
 		_body_weapon_pose.modification_processed.connect(_on_world_weapon_pose.bind(_body_weapon_pose))
 
-	# Name tag floating above the head, always facing the camera
-	name_tag = Label3D.new()
+	name_tag = $NameTag
 	name_tag.text = ("Host" if owner_id == 1 else "Guest") + (" (you)" if is_me else "")
-	name_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	name_tag.font_size = 48
-	name_tag.outline_size = 12
-	name_tag.position.y = 2.2
-	add_child(name_tag)
 	_update_name_tag_visibility()
-
-
-func _build_camera() -> void:
-	# yaw pivot (left/right) -> pitch pivot (up/down) -> camera
-	cam_yaw = Node3D.new()
-	# Interpolate body motion while applying mouse look at render speed.
-	cam_yaw.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	cam_yaw.position.y = EYE_HEIGHT
-	add_child(cam_yaw)
-
-	cam_pitch = Node3D.new()
-	cam_pitch.rotation.x = -0.35 # look slightly down to start
-	cam_yaw.add_child(cam_pitch)
-
-	camera = Camera3D.new()
-	camera.set_cull_mask_value(GrabOutline.MASK_LAYER, false)
-	camera.position = THIRD_PERSON_OFFSET
-	cam_pitch.add_child(camera)
-	camera.make_current()
 
 
 # The first-person arms copy the body's colours (they keep their own fading copies).

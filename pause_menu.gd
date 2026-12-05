@@ -12,56 +12,67 @@ signal pose_selected(pose: StringName)
 signal lobby_settings_closed
 signal avatar_requested(from_settings: bool)
 
-const InterfaceTheme := preload("res://interface_theme.tres")
 const Graphics := preload("res://graphics.gd")
 const PlayerMotion := preload("res://player_motion.gd")
-const CREDITS_PICTURE := preload("res://assets/credits_picture.webp")
 
 var settings # the shared settings object, handed to us by main.gd
 var in_game := false # main.gd sets this; Esc only opens the menu during a game
 
-var backdrop: ColorRect
-var pause_root: Control
-var settings_root: Control
-var controls_root: Control
-var controls_back: Button
-var graphics_root: Control
-var graphics_done: Button
-var credits_root: Control
-var poses_root: Control
+@onready var backdrop: ColorRect = %Backdrop
+@onready var pause_root: Control = %PauseRoot
+@onready var settings_root: Control = %SettingsRoot
+@onready var controls_root: Control = %ControlsRoot
+@onready var controls_back: Button = %ControlsBack
+@onready var graphics_root: Control = %GraphicsRoot
+@onready var graphics_done: Button = %GraphicsDone
+@onready var credits_root: Control = %CreditsRoot
+@onready var poses_root: Control = %PosesRoot
 var _pose_buttons := {}
 var _pose_mouse: Input.MouseMode
 var _pose_previous_menu := false
 var _preset_buttons := {} # preset name -> Button
-var _preset_note: Label
+@onready var _preset_note: Label = %PresetNote
 var _graphics_widgets := {} # setting -> [control, option row from graphics.gd]
-var match_connection: Label # room code / how to join, shown at the top of the pause menu
-var match_players: Label
+@onready var match_connection: Label = %MatchConnection # room code / how to join, shown at the top of the pause menu
+@onready var match_players: Label = %MatchPlayers
 var settings_opened_from_main_menu := false
-var resume_button: Button
+@onready var resume_button: Button = %ResumeButton
 var screen_tween: Tween
 
 # Settings widgets (kept so we can show the current values when the screen opens)
-var camera_choice: OptionButton
-var sensitivity_field: SpinBox
-var invert_y_box: CheckButton
-var fov_field: SpinBox
+@onready var camera_choice: OptionButton = %CameraChoice
+@onready var sensitivity_field: SpinBox = %SensitivityField
+@onready var invert_y_box: CheckButton = %InvertYBox
+@onready var fov_field: SpinBox = %FovField
 
 
 func _ready() -> void:
-	layer = 10 # draw on top of the HUD and main menu
-
-	backdrop = ColorRect.new()
-	backdrop.color = Color(0.03, 0.035, 0.045, 0.76)
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(backdrop) # also stops clicks from reaching the game
-
-	pause_root = _build_pause_screen()
-	settings_root = _build_settings_screen()
-	controls_root = _build_controls_screen()
-	graphics_root = _build_graphics_screen()
-	credits_root = _build_credits_screen()
-	poses_root = _build_poses_screen()
+	resume_button.pressed.connect(resume)
+	%Respawn.pressed.connect(respawn_requested.emit)
+	%PhotoMode.pressed.connect(photo_requested.emit)
+	%PausePlayerModel.pressed.connect(avatar_requested.emit.bind(false))
+	%Settings.pressed.connect(_on_settings_pressed)
+	%Controls.pressed.connect(_open_controls)
+	%LeaveGame.pressed.connect(_on_leave_pressed)
+	%Quit.pressed.connect(_on_quit_pressed)
+	%Credits.pressed.connect(_open_credits)
+	controls_back.pressed.connect(open_pause)
+	credits_root.get_node("TextureRect").gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed:
+			open_pause()
+	)
+	camera_choice.item_selected.connect(_on_camera_selected)
+	sensitivity_field.value_changed.connect(_on_sensitivity_changed)
+	invert_y_box.toggled.connect(_on_invert_y_toggled)
+	fov_field.value_changed.connect(_on_fov_changed)
+	%GraphicsAndDisplay.pressed.connect(_open_graphics)
+	%SettingsPlayerModel.pressed.connect(avatar_requested.emit.bind(true))
+	%Reset.pressed.connect(_on_reset_pressed)
+	%Done.pressed.connect(_close_settings)
+	graphics_done.pressed.connect(_close_graphics)
+	%PosesDone.pressed.connect(close_poses)
+	_populate_graphics()
+	_populate_poses()
 	close_all()
 
 
@@ -156,126 +167,10 @@ func _close_settings() -> void:
 # Pause screen
 # ---------------------------------------------------------------------------
 
-func _build_pause_screen() -> Control:
-	var root := CenterContainer.new()
-	var box := _make_panel(root, "Paused", 320)
-
-	# How friends can join, right at the top so nobody has to go looking for it.
-	match_connection = Label.new()
-	match_connection.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	match_connection.theme_type_variation = &"AccentLabel"
-	match_connection.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(match_connection)
-	match_players = Label.new()
-	match_players.theme_type_variation = &"MutedLabel"
-	match_players.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(match_players)
-
-	resume_button = _add_button(box, "Resume", resume)
-	resume_button.theme_type_variation = &"AccentButton"
-	_add_button(box, "Respawn", respawn_requested.emit)
-	_add_button(box, "Photo Mode", photo_requested.emit)
-	_add_button(box, "Player Model", avatar_requested.emit.bind(false))
-	_add_button(box, "Settings", _on_settings_pressed)
-	_add_button(box, "Controls", _open_controls)
-	box.add_child(HSeparator.new())
-	var bottom := HBoxContainer.new()
-	box.add_child(bottom)
-	_add_button(bottom, "Leave game", _on_leave_pressed).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_add_button(bottom, "Quit", _on_quit_pressed).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# Out of the way: a small, plain link under everything else.
-	var credits := _add_button(box, "Credits", _open_credits)
-	credits.theme_type_variation = &"MenuAction"
-	credits.custom_minimum_size.y = 24
-	credits.add_theme_font_size_override("font_size", 13)
-	credits.modulate.a = 0.6
-	return root
-
-
 func _open_controls() -> void:
 	pause_root.hide()
 	_reveal(controls_root)
 	controls_back.grab_focus()
-
-
-func _build_controls_screen() -> Control:
-	var root := CenterContainer.new()
-	var box := _make_panel(root, "Controls", 760)
-	var groups := GridContainer.new()
-	groups.columns = 2
-	groups.add_theme_constant_override("h_separation", 40)
-	groups.add_theme_constant_override("v_separation", 18)
-	box.add_child(groups)
-	# Two columns, each a stack of groups.
-	for stack in [
-		[
-			["Moving", [
-				["WASD", "Walk"],
-				["Shift / Ctrl", "Sprint / crouch"],
-				["Space", "Jump"],
-				["V", "Fly along your aim (Space up, Ctrl down)"],
-				["F5", "First / third person"],
-				["F1 / F2", "Toggle HUD / choose a pose"],
-			]],
-			["Things", [
-				["E", "Pick up a tool / sit or stand / enter or exit a car"],
-				["E / Space", "Respawn when knocked out"],
-				["G", "Drop equipped item"],
-				["Q", "Spawn menu"],
-				["Z", "Undo your last spawn"],
-				["`", "Sandbox console"],
-			]],
-		],
-		[
-			["Tools", [
-				["1–9 / Scroll", "Switch tool"],
-				["Left click", "Use tool"],
-				["Right click", "Freeze (Gravity Gun) / hold (Launcher)"],
-				["Hold R", "Turn what you're holding (+Ctrl snaps)"],
-				["Welder", "Click two props to weld. Right click to unweld."],
-				["Scroll", "Move what you're holding closer / farther"],
-			]],
-			["Guns", [
-				["Left click", "Shoot (hold for the rifle)"],
-				["Right click", "Aim down the sights"],
-				["R", "Reload"],
-			]],
-			["In a car", [
-				["W / S", "Drive / reverse"],
-				["A / D", "Steer"],
-				["Space", "Brake"],
-				["E", "Get out"],
-			]],
-		],
-	]:
-		var column := VBoxContainer.new()
-		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		column.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		column.add_theme_constant_override("separation", 18)
-		groups.add_child(column)
-		for group in stack:
-			var section := VBoxContainer.new()
-			column.add_child(section)
-			var heading := Label.new()
-			heading.text = group[0]
-			heading.theme_type_variation = &"AccentLabel"
-			section.add_child(heading)
-			var grid := GridContainer.new()
-			grid.columns = 2
-			grid.add_theme_constant_override("h_separation", 16)
-			section.add_child(grid)
-			for binding in group[1]:
-				var key := Label.new()
-				key.text = binding[0]
-				key.theme_type_variation = &"KeyLabel"
-				grid.add_child(key)
-				var action := Label.new()
-				action.text = binding[1]
-				grid.add_child(action)
-
-	controls_back = _add_button(box, "Back", open_pause)
-	controls_back.theme_type_variation = &"AccentButton"
-	return root
 
 
 func _on_settings_pressed() -> void:
@@ -293,51 +188,6 @@ func _on_quit_pressed() -> void:
 # ---------------------------------------------------------------------------
 # Settings screen
 # ---------------------------------------------------------------------------
-
-func _build_settings_screen() -> Control:
-	var root := CenterContainer.new()
-	var box := _make_panel(root, "Settings", 440)
-
-	var gameplay := GridContainer.new() # one simple list of rows
-	gameplay.columns = 2
-	gameplay.add_theme_constant_override("h_separation", 18)
-	gameplay.add_theme_constant_override("v_separation", 8)
-	box.add_child(gameplay)
-
-	camera_choice = OptionButton.new()
-	camera_choice.add_item("Third person")
-	camera_choice.add_item("First person")
-	camera_choice.item_selected.connect(_on_camera_selected)
-	_add_row(gameplay, "Camera", camera_choice)
-
-	sensitivity_field = _number("Mouse sensitivity", Vector3(0.0, INF, 0.05), _on_sensitivity_changed)
-	_add_row(gameplay, "Mouse sensitivity", sensitivity_field)
-
-	invert_y_box = CheckButton.new()
-	invert_y_box.toggled.connect(_on_invert_y_toggled)
-	_add_row(gameplay, "Invert mouse Y", invert_y_box)
-
-	fov_field = _number("Field of view", Vector3(1.0, 179.0, 1.0), _on_fov_changed)
-	_add_row(gameplay, "Field of view", fov_field)
-	fov_field.suffix = "°"
-
-	_add_button(box, "Graphics and display", _open_graphics)
-	_add_button(box, "Player Model", avatar_requested.emit.bind(true))
-
-	box.add_child(HSeparator.new())
-	var footer := HBoxContainer.new()
-	box.add_child(footer)
-	_add_button(footer, "Reset", _on_reset_pressed).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var back := _add_button(footer, "Done", _close_settings)
-	back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	back.theme_type_variation = &"AccentButton"
-	var save_note := Label.new()
-	save_note.text = "Changes save by themselves."
-	save_note.theme_type_variation = &"MutedLabel"
-	save_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(save_note)
-	return root
-
 
 func _on_camera_selected(index: int) -> void:
 	settings.camera_first_person = index == 1
@@ -387,29 +237,13 @@ func _close_graphics() -> void:
 	_reveal(settings_root)
 
 
-func _build_graphics_screen() -> Control:
-	var root := CenterContainer.new()
-	var box := _make_panel(root, "Graphics", 600)
-
-	var presets := HBoxContainer.new()
-	box.add_child(presets)
+func _populate_graphics() -> void:
+	var presets: HBoxContainer = %PresetButtons
 	for preset in Graphics.PRESETS:
 		var button := _add_button(presets, preset, _on_preset_pressed.bind(preset))
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_preset_buttons[preset] = button
-	_preset_note = Label.new()
-	_preset_note.theme_type_variation = &"MutedLabel"
-	_preset_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_preset_note)
-
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size.y = 380
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	box.add_child(scroll)
-	var list := VBoxContainer.new()
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list.add_theme_constant_override("separation", 10)
-	scroll.add_child(list)
+	var list: VBoxContainer = %GraphicsOptions
 	for section in Graphics.OPTIONS:
 		var heading := Label.new()
 		heading.text = section[0]
@@ -424,9 +258,6 @@ func _build_graphics_screen() -> Control:
 			_add_graphics_row(grid, option)
 	_add_secret_row(list)
 
-	graphics_done = _add_button(box, "Done", _close_graphics)
-	graphics_done.theme_type_variation = &"AccentButton"
-	return root
 
 
 func _add_graphics_row(grid: GridContainer, option: Array) -> void:
@@ -517,24 +348,6 @@ func _open_credits() -> void:
 
 
 # Just the picture. Click it (or press Esc) to go back.
-func _build_credits_screen() -> Control:
-	var root := CenterContainer.new()
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(root)
-	var picture := TextureRect.new()
-	picture.texture = CREDITS_PICTURE
-	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	picture.custom_minimum_size = Vector2(560, 560)
-	picture.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.pressed:
-			open_pause()
-	)
-	root.add_child(picture)
-	return root
-
-
-# Put the saved values into the widgets without triggering their "changed" signals.
 func _show_current_values() -> void:
 	camera_choice.select(1 if settings.camera_first_person else 0)
 	sensitivity_field.set_value_no_signal(settings.mouse_sensitivity)
@@ -542,25 +355,14 @@ func _show_current_values() -> void:
 	fov_field.set_value_no_signal(settings.fov)
 
 
-func _build_poses_screen() -> Control:
-	var root := CenterContainer.new()
-	var box := _make_panel(root, "Poses", 380)
-	root.anchor_right = 0.0
-	root.offset_left = 12.0
-	root.offset_right = 452.0
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 6)
-	box.add_child(grid)
+func _populate_poses() -> void:
+	var grid: GridContainer = %PoseButtons
 	var labels := {&"": "Clear pose"}
 	labels.merge(PlayerMotion.STATIC_POSES)
 	for pose: StringName in labels:
 		var button := _add_button(grid, labels[pose], _select_pose.bind(pose))
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_pose_buttons[pose] = button
-	_add_button(box, "Done", close_poses)
-	return root
 
 
 func open_poses(current_pose: StringName) -> void:
@@ -595,28 +397,6 @@ func _show_pose_selection(pose: StringName) -> void:
 
 # Fills `root` (a full-screen CenterContainer) with a panel and returns the
 # vertical box inside it, already holding a title.
-func _make_panel(root: CenterContainer, title_text: String, min_width: int) -> VBoxContainer:
-	root.theme = InterfaceTheme
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(root)
-
-	var panel := PanelContainer.new()
-	root.add_child(panel)
-
-	var box := VBoxContainer.new()
-	box.custom_minimum_size.x = min_width
-	box.add_theme_constant_override("separation", 14)
-	panel.add_child(box)
-
-	var title := Label.new()
-	title.text = title_text
-	title.theme_type_variation = &"TechnicalLabel"
-	title.add_theme_font_size_override("font_size", 36)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	return box
-
-
 func _add_button(parent: Control, text: String, on_pressed: Callable) -> Button:
 	var button := Button.new()
 	button.text = text

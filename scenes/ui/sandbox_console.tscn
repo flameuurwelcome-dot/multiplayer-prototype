@@ -1,0 +1,71 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://sandbox_console.gd" id="1_ln21r"]
+[ext_resource type="Theme" path="res://interface_theme.tres" id="2_7vvpw"]
+
+[node name="SandboxConsole" type="CanvasLayer" unique_id=990807463]
+layer = 13
+script = ExtResource("1_ln21r")
+
+[node name="ColorRect" type="ColorRect" parent="." unique_id=838526504]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.025, 0.03, 0.035, 0.55)
+
+[node name="CenterContainer" type="CenterContainer" parent="." unique_id=1914950529]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme = ExtResource("2_7vvpw")
+
+[node name="PanelContainer" type="PanelContainer" parent="CenterContainer" unique_id=1150882786]
+layout_mode = 2
+
+[node name="VBoxContainer" type="VBoxContainer" parent="CenterContainer/PanelContainer" unique_id=816929742]
+custom_minimum_size = Vector2(615, 0)
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="SandboxConsole" type="Label" parent="CenterContainer/PanelContainer/VBoxContainer" unique_id=610270182]
+layout_mode = 2
+theme_type_variation = &"TechnicalLabel"
+theme_override_font_sizes/font_size = 26
+text = "Sandbox console"
+
+[node name="Cheats" type="HBoxContainer" parent="CenterContainer/PanelContainer/VBoxContainer" unique_id=1689646241]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="Noon" type="Button" parent="CenterContainer/PanelContainer/VBoxContainer/Cheats" unique_id=152790212]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Noon"
+
+[node name="Midnight" type="Button" parent="CenterContainer/PanelContainer/VBoxContainer/Cheats" unique_id=618368989]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Midnight"
+
+[node name="GiveTools" type="Button" parent="CenterContainer/PanelContainer/VBoxContainer/Cheats" unique_id=166100123]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Give tools"
+
+[node name="ClearProps" type="Button" parent="CenterContainer/PanelContainer/VBoxContainer/Cheats" unique_id=168168829]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Clear props"
+
+[node name="Output" type="RichTextLabel" parent="CenterContainer/PanelContainer/VBoxContainer" unique_id=1592559485]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 195)
+layout_mode = 2
+accessibility_name = "Console output"
+scroll_following = true
+
+[node name="Entry" type="LineEdit" parent="CenterContainer/PanelContainer/VBoxContainer" unique_id=466365154]
+unique_name_in_owner = true
+layout_mode = 2
+accessibility_name = "Console command"
+placeholder_text = "Type help for commands"

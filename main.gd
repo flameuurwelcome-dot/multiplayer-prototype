@@ -14,39 +14,48 @@ extends Node3D
 
 const PORT := 7777
 const ENET_CLIENT_CAPACITY := 4095
-# White box in the middle of the world that players spawn on top of.
-const SPAWN_HEIGHT := 2.5 # just above the box's top (box is 2 tall)
 const FPS_REPORT_PATH := "user://focus-performance.txt"
 
-const PlayerScript := preload("res://player.gd")
+const PlayerScene := preload("res://scenes/player/player.tscn")
 const SettingsScript := preload("res://settings.gd")
-const PauseMenuScript := preload("res://pause_menu.gd")
+const PauseMenuScene := preload("res://scenes/ui/pause_menu.tscn")
 const OnlineScript := preload("res://online.gd")
 const PropsScript := preload("res://props.gd")
-const SpawnMenuScript := preload("res://spawn_menu.gd")
+const SpawnMenuScene := preload("res://scenes/ui/spawn_menu.tscn")
+const ObjMenuScene := preload("res://scenes/ui/obj_import_menu.tscn")
 const ObjMenu := preload("res://obj_import_menu.gd")
+const AvatarMenuScene := preload("res://scenes/ui/avatar_import_menu.tscn")
 const AvatarMenu := preload("res://avatar_import_menu.gd")
-const WorldScript := preload("res://world.gd")
-const MarketWorld := preload("res://market_world.gd")
+const RangeTerrain := preload("res://range_terrain.gd")
+const MAP_SCENES := {
+	"studio": "res://scenes/maps/studio.tscn",
+	"market": "res://scenes/maps/market_world.scn",
+	"garage": "res://scenes/maps/garage.scn",
+	"range": "res://scenes/maps/range.scn",
+}
 const StudioWorld := preload("res://studio.gd")
 const GarageWorld := preload("res://garage.gd")
 const StudioMenu := preload("res://studio_menu.gd")
 const SessionRules := preload("res://session_rules.gd")
 const HostSetup := preload("res://host_setup.gd")
+const SandboxConsoleScene := preload("res://scenes/ui/sandbox_console.tscn")
 const SandboxConsole := preload("res://sandbox_console.gd")
+const PhotoModeScene := preload("res://scenes/ui/photo_mode.tscn")
 const PhotoMode := preload("res://photo_mode.gd")
+const CombatScene := preload("res://scenes/ui/combat.tscn")
 const Combat := preload("res://combat.gd")
 const ToolItems := preload("res://items.gd")
 const AtmosphereScript := preload("res://atmosphere.gd")
 const Car := preload("res://car.gd")
 const InterfaceTheme := preload("res://interface_theme.tres")
 
-var players_root: Node3D
+@onready var players_root: Node3D = $Players
 var world: Node3D
 var atmosphere: AtmosphereScript
 var session_rules := SessionRules.DEFAULTS.duplicate()
 var _host_draft := SessionRules.DEFAULTS.duplicate()
 var _world_map := ""
+var _loaded_maps: Dictionary[String, PackedScene] = {}
 var _clock_sync_left := 12.0
 var game_version: String
 var settings # shared by the players and the pause menu (see settings.gd)
@@ -58,27 +67,27 @@ var obj_menu: ObjMenu
 var avatar_menu: AvatarMenu
 var _avatar_from_settings := false
 var obj_spawn := Transform3D.IDENTITY
-var download_stack: VBoxContainer
+@onready var download_stack: VBoxContainer = $DownloadOverlay/Stack
 var download_rows := {}
 
 # UI
-var menu: Control
-var lobby_content: Control
-var map_select: OptionButton
-var host_setup: HostSetup
+@onready var menu: Control = $HUD/Lobby
+@onready var lobby_content: Control = $HUD/Lobby/Content
+@onready var map_select: OptionButton = $HUD/Lobby/Content/Actions/Map
+@onready var host_setup: HostSetup = $HUD/Lobby/HostSetup
 var sandbox_console: SandboxConsole
-var studio_menu: StudioMenu
+@onready var studio_menu: StudioMenu = $HUD/Lobby/StudioMenu
 var photo_mode: PhotoMode
-var hud_layer: CanvasLayer
+@onready var hud_layer: CanvasLayer = $HUD
 var lobby_tween: Tween
-var settings_button: Button
-var host_button: Button
-var join_button: Button
-var join_input: LineEdit # a room code or an IP address
-var status_label: Label
-var notifications: VBoxContainer
-var fps_label: Label
-var crosshair: Label
+@onready var settings_button: Button = $HUD/Lobby/Content/Actions/BottomRow/Settings
+@onready var host_button: Button = $HUD/Lobby/Content/Actions/Host
+@onready var join_button: Button = $HUD/Lobby/Content/Actions/JoinRow/Join
+@onready var join_input: LineEdit = $HUD/Lobby/Content/Actions/JoinRow/Address # a room code or an IP address
+@onready var status_label: Label = $HUD/Lobby/Content/Actions/Status
+@onready var notifications: VBoxContainer = $HUD/Notifications
+@onready var fps_label: Label = $HUD/FPS
+@onready var crosshair: Label = $HUD/Crosshair
 var pause_menu # the Esc menu (see pause_menu.gd)
 var _fps_test_running := false
 var _fps_mouse_motion_events := 0
@@ -97,15 +106,11 @@ func _ready() -> void:
 	online = OnlineScript.new()
 	add_child(online)
 
-	players_root = Node3D.new()
-	players_root.name = "Players"
-	add_child(players_root)
-
-	_build_ui()
+	_connect_lobby_actions()
 	settings.apply_graphics(get_viewport())
 	_show_lobby_actions()
 
-	pause_menu = PauseMenuScript.new()
+	pause_menu = PauseMenuScene.instantiate()
 	pause_menu.settings = settings
 	pause_menu.leave_requested.connect(_on_leave_requested)
 	pause_menu.respawn_requested.connect(_on_respawn_requested)
@@ -122,20 +127,20 @@ func _ready() -> void:
 	props.name = "Props" # same name on every computer, so network messages find it
 	props.process_physics_priority = -1 # Update replicated chairs before their riders follow them.
 	add_child(props)
-	combat = Combat.new()
+	combat = CombatScene.instantiate()
 	combat.name = "Combat"
 	combat.players = players_root
 	combat.props = props
 	props.combat = combat
 	add_child(combat)
-	photo_mode = PhotoMode.new()
+	photo_mode = PhotoModeScene.instantiate()
 	photo_mode.closed.connect(func() -> void:
 		_sync_hud()
 		pause_menu.open_pause()
 	)
 	add_child(photo_mode)
 
-	spawn_menu = SpawnMenuScript.new()
+	spawn_menu = SpawnMenuScene.instantiate()
 	spawn_menu.settings = settings
 	spawn_menu.spawn_requested.connect(_on_spawn_requested)
 	spawn_menu.clear_requested.connect(_on_clear_requested)
@@ -145,7 +150,7 @@ func _ready() -> void:
 	props.model_cached.connect(spawn_menu.add_cached_model)
 	props.model_cache_cleared.connect(spawn_menu.clear_cached_models)
 
-	obj_menu = ObjMenu.new()
+	obj_menu = ObjMenuScene.instantiate()
 	obj_menu.settings = settings
 	obj_menu.import_requested.connect(func(data: PackedByteArray, options: Dictionary) -> void:
 		props.request_import(data, options, obj_spawn)
@@ -153,7 +158,7 @@ func _ready() -> void:
 	props.model_import_result.connect(obj_menu.finish)
 	props.model_download.connect(_show_model_download)
 	add_child(obj_menu)
-	avatar_menu = AvatarMenu.new()
+	avatar_menu = AvatarMenuScene.instantiate()
 	avatar_menu.props = props
 	avatar_menu.closed.connect(_close_avatar_menu)
 	avatar_menu.saved_model_changed.connect(_sync_studio_avatar)
@@ -162,7 +167,7 @@ func _ready() -> void:
 	add_child(avatar_menu)
 	_sync_studio_avatar.call_deferred()
 
-	sandbox_console = SandboxConsole.new()
+	sandbox_console = SandboxConsoleScene.instantiate()
 	sandbox_console.settings = settings
 	sandbox_console.action_requested.connect(_run_sandbox_command)
 	add_child(sandbox_console)
@@ -271,7 +276,7 @@ func _host(rules := {}) -> void:
 	_spawn_player(1) # the host is always ID 1
 	_enter_game("Hosting", "Getting a room code…")
 	if session_rules.starter_props and not "--test-props" in OS.get_cmdline_user_args():
-		props.spawn_starting_props(GarageWorld.STARTER_OFFSET if world is GarageWorld else Vector3.ZERO)
+		props.spawn_starting_props(world.get_node("StarterProps").position)
 
 	var code: String = await online.open_room(peer, PORT, public_address)
 	if multiplayer.multiplayer_peer != peer:
@@ -570,17 +575,15 @@ func _on_clear_requested() -> void:
 func _spawn_player(id: int) -> void:
 	if players_root.has_node(str(id)):
 		return # already have this one
-	var player = PlayerScript.new()
+	var player = PlayerScene.instantiate()
 	player.name = str(id) # same name on every computer, so network messages find it
 	player.set_multiplayer_authority(id) # only this person controls it
 	player.settings = settings
 	player.props = props
 	player.combat = combat
 	var spawn_x := -3.0 if id == 1 else 3.0
-	player.position = Vector3(spawn_x, SPAWN_HEIGHT, 0.0) if _world_map == "range" else Vector3(spawn_x, 0.45, 7.0)
-	if world is GarageWorld:
-		player.position = GarageWorld.SPAWN + Vector3.RIGHT * spawn_x
-		player.clip_follow_camera = true
+	player.position = world.get_node("PlayerSpawn").position + Vector3.RIGHT * spawn_x
+	player.clip_follow_camera = world is GarageWorld
 	players_root.add_child(player)
 	var appearance: Dictionary = props.avatar_for(id)
 	if not appearance.is_empty():
@@ -602,24 +605,21 @@ func _remove_all_players() -> void:
 # ---------------------------------------------------------------------------
 
 func _set_world(map_id: String) -> void:
+	if not MAP_SCENES.has(map_id):
+		map_id = "range"
 	if map_id == _world_map:
+		return
+	if map_id == "range" and not RangeTerrain.ensure_available():
+		push_error("Terrain3D could not be loaded for the Range.")
 		return
 	_unload_world()
 	_world_map = map_id
-	match map_id:
-		"studio":
-			world = StudioWorld.new()
-		"market":
-			world = MarketWorld.new()
-		"garage":
-			world = GarageWorld.new()
-		_:
-			world = WorldScript.new()
+	if not _loaded_maps.has(map_id):
+		_loaded_maps[map_id] = load(MAP_SCENES[map_id])
+	world = _loaded_maps[map_id].instantiate()
 	world.name = "World"
 	add_child(world)
 	atmosphere = world.get_node("Atmosphere")
-	if map_id == "range":
-		_build_spawn_box()
 	settings.apply_graphics(get_viewport())
 
 
@@ -633,101 +633,15 @@ func _unload_world() -> void:
 	_world_map = ""
 
 
-# The concrete platform in the middle of the world. Players start on top of it.
-func _build_spawn_box() -> void:
-	var pad: Node3D = preload("res://spawn_pad.gd").new()
-	pad.name = "SpawnPad"
-	world.add_child(pad)
-
-
 # ---------------------------------------------------------------------------
-# UI (menu + in-game overlay), built in code so there are no extra scene files
+# Lobby actions and transient HUD messages
 # ---------------------------------------------------------------------------
 
 func _sync_studio_avatar() -> void:
 	studio_menu.set_avatar(avatar_menu.saved_avatar())
 
 
-func _build_ui() -> void:
-	var layer := CanvasLayer.new()
-	hud_layer = layer
-	add_child(layer)
-
-	menu = Control.new()
-	menu.theme = InterfaceTheme
-	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(menu)
-
-	studio_menu = StudioMenu.new()
-	menu.add_child(studio_menu)
-
-	var shade := TextureRect.new()
-	shade.name = "TitleShade"
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	var falloff := GradientTexture2D.new()
-	falloff.width = 512
-	falloff.height = 1
-	falloff.gradient = Gradient.new()
-	falloff.gradient.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CUBIC
-	falloff.gradient.offsets = PackedFloat32Array([0.0, 0.38, 0.62, 1.0])
-	falloff.gradient.colors = PackedColorArray([
-		Color(0, 0, 0, 0.86), Color(0, 0, 0, 0.78), Color(0, 0, 0, 0.56), Color(0, 0, 0, 0),
-	])
-	shade.texture = falloff
-	menu.add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
-	shade.offset_right = 640.0
-
-	var margin := MarginContainer.new()
-	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_theme_constant_override("margin_left", 42)
-	lobby_content = margin
-	menu.add_child(lobby_content)
-	lobby_content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var layout := VBoxContainer.new()
-	layout.custom_minimum_size.x = 316
-	layout.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	layout.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	layout.add_theme_constant_override("separation", 14)
-	lobby_content.add_child(layout)
-	_build_lobby_actions(layout)
-	host_setup = HostSetup.new()
-	menu.add_child(host_setup)
-	host_setup.canceled.connect(_cancel_host_setup)
-	host_setup.confirmed.connect(func(rules: Dictionary) -> void:
-		_host_draft = rules
-		_cancel_host_setup()
-		_host(rules)
-	)
-	_build_notification(layer)
-	_build_download_stack()
-	_build_crosshair(layer)
-
-	fps_label = Label.new()
-	fps_label.theme = InterfaceTheme
-	fps_label.anchor_left = 1.0
-	fps_label.anchor_right = 1.0
-	fps_label.offset_left = -150.0
-	fps_label.offset_right = -24.0
-	fps_label.offset_top = 24.0
-	fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	fps_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	fps_label.add_theme_constant_override("outline_size", 6)
-	fps_label.visible = false
-	layer.add_child(fps_label)
-
-
-func _build_lobby_actions(box: VBoxContainer) -> void:
-	var title := Label.new()
-	title.text = "Multiplayer\nPrototype"
-	title.theme_type_variation = &"TechnicalLabel"
-	title.add_theme_font_size_override("font_size", 39)
-	title.add_theme_constant_override("line_spacing", -10)
-	box.add_child(title)
-
-	map_select = OptionButton.new()
-	map_select.accessibility_name = "Map to host"
+func _connect_lobby_actions() -> void:
 	for map_id: String in SessionRules.MAPS:
 		map_select.add_item(SessionRules.MAPS[map_id])
 		map_select.set_item_metadata(map_select.item_count - 1, map_id)
@@ -735,85 +649,17 @@ func _build_lobby_actions(box: VBoxContainer) -> void:
 		_host_draft.map = map_select.get_item_metadata(index)
 		_host_draft.hour = 21.5 if _host_draft.map == "market" else SessionRules.DEFAULTS.hour
 	)
-	box.add_child(map_select)
-
-	host_button = Button.new()
-	host_button.text = "Host a game"
-	host_button.theme_type_variation = &"AccentButton"
-	host_button.custom_minimum_size.y = 50
 	host_button.pressed.connect(_open_host_setup)
-	box.add_child(host_button)
-
-	var join_row := HBoxContainer.new()
-	box.add_child(join_row)
-	join_input = LineEdit.new()
-	join_input.accessibility_name = "Room code or IP address"
-	join_input.placeholder_text = "Room code or IP address"
-	join_input.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	join_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	join_input.text_submitted.connect(func(_text: String) -> void: _on_join_pressed())
-	join_row.add_child(join_input)
-	join_button = Button.new()
-	join_button.text = "Join"
-	join_button.custom_minimum_size = Vector2(80, 44)
 	join_button.pressed.connect(_on_join_pressed)
-	join_row.add_child(join_button)
-
-	status_label = Label.new()
-	status_label.theme_type_variation = &"AccentLabel"
-	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	status_label.custom_minimum_size.x = 316
-	status_label.hide()
-	box.add_child(status_label)
-
-	box.add_child(HSeparator.new())
-
-	var bottom_row := HBoxContainer.new()
-	box.add_child(bottom_row)
-
-	settings_button = Button.new()
-	settings_button.text = "Settings"
-	settings_button.theme_type_variation = &"MenuAction"
-	settings_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	settings_button.pressed.connect(_on_main_menu_settings_pressed)
-	bottom_row.add_child(settings_button)
-
-	var quit_button := Button.new()
-	quit_button.text = "Quit"
-	quit_button.theme_type_variation = &"MenuAction"
-	quit_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	quit_button.pressed.connect(func() -> void: get_tree().quit())
-	bottom_row.add_child(quit_button)
-
-
-func _build_notification(layer: CanvasLayer) -> void:
-	notifications = VBoxContainer.new()
-	notifications.theme = InterfaceTheme
-	notifications.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	notifications.add_theme_constant_override("separation", 8)
-	layer.add_child(notifications)
-	notifications.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	notifications.offset_left = -404
-	notifications.offset_right = -24
-	notifications.offset_top = 60 # under the FPS counter
-
-
-func _build_download_stack() -> void:
-	var layer := CanvasLayer.new()
-	layer.layer = 12
-	add_child(layer)
-	download_stack = VBoxContainer.new()
-	download_stack.theme = InterfaceTheme
-	download_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	download_stack.add_theme_constant_override("separation", 7)
-	layer.add_child(download_stack)
-	download_stack.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	download_stack.offset_left = -296
-	download_stack.offset_right = -20
-	download_stack.offset_top = -20
-	download_stack.offset_bottom = -20
-	download_stack.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	$HUD/Lobby/Content/Actions/BottomRow/Quit.pressed.connect(func() -> void: get_tree().quit())
+	host_setup.canceled.connect(_cancel_host_setup)
+	host_setup.confirmed.connect(func(rules: Dictionary) -> void:
+		_host_draft = rules
+		_cancel_host_setup()
+		_host(rules)
+	)
 
 
 func _show_model_download(id: String, filename: String, loaded: int, total: int) -> void:
@@ -863,21 +709,6 @@ func _show_model_download(id: String, filename: String, loaded: int, total: int)
 		animation.tween_interval(2.2)
 		animation.tween_property(entry[0], "modulate:a", 0.0, 0.25)
 		animation.tween_callback(entry[0].queue_free)
-
-
-# Small "+" in the middle of the screen, so you can see what you'll grab.
-func _build_crosshair(layer: CanvasLayer) -> void:
-	crosshair = Label.new()
-	crosshair.text = "+"
-	crosshair.add_theme_font_size_override("font_size", 22)
-	crosshair.add_theme_color_override("font_outline_color", Color.BLACK)
-	crosshair.add_theme_constant_override("outline_size", 5)
-	crosshair.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	crosshair.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	crosshair.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	crosshair.visible = false
-	layer.add_child(crosshair)
 
 
 func _notify(title: String, detail := "") -> void:

@@ -1,0 +1,226 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://spawn_menu.gd" id="1_tjbwu"]
+[ext_resource type="Theme" path="res://interface_theme.tres" id="2_y3vpa"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_h3vg3"]
+content_margin_left = 28.0
+content_margin_top = 18.0
+content_margin_right = 28.0
+content_margin_bottom = 18.0
+bg_color = Color(0.115, 0.125, 0.143, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.25, 0.27, 0.3, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_pgt38"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ifd77"]
+bg_color = Color(0.1882353, 0.20392157, 0.23529412, 1)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_u25hx"]
+bg_color = Color(0.21568628, 0.1882353, 0.15686275, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.6313726, 0.49411765, 0.3372549, 1)
+
+[node name="SpawnMenu" type="CanvasLayer" unique_id=1768748507]
+layer = 5
+script = ExtResource("1_tjbwu")
+
+[node name="PanelRoot" type="PanelContainer" parent="." unique_id=1545738419]
+unique_name_in_owner = true
+offset_left = 20.0
+offset_top = 357.0
+offset_right = 880.0
+offset_bottom = 923.0
+theme = ExtResource("2_y3vpa")
+theme_override_styles/panel = SubResource("StyleBoxFlat_h3vg3")
+
+[node name="VBoxContainer" type="VBoxContainer" parent="PanelRoot" unique_id=953173791]
+layout_mode = 2
+theme_override_constants/separation = 13
+
+[node name="HBoxContainer" type="HBoxContainer" parent="PanelRoot/VBoxContainer" unique_id=1895175444]
+layout_mode = 2
+theme_override_constants/separation = 20
+
+[node name="SpawnMenu" type="Label" parent="PanelRoot/VBoxContainer/HBoxContainer" unique_id=22639105]
+layout_mode = 2
+theme_type_variation = &"TechnicalLabel"
+theme_override_font_sizes/font_size = 23
+text = "Spawn menu"
+
+[node name="Search" type="LineEdit" parent="PanelRoot/VBoxContainer/HBoxContainer" unique_id=388954023]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Search all items (Ctrl+F)"
+placeholder_text = "Search all items"
+clear_button_enabled = true
+
+[node name="HSeparator" type="HSeparator" parent="PanelRoot/VBoxContainer" unique_id=999959327]
+layout_mode = 2
+
+[node name="HBoxContainer2" type="HBoxContainer" parent="PanelRoot/VBoxContainer" unique_id=893750788]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 14
+
+[node name="ScrollContainer" type="ScrollContainer" parent="PanelRoot/VBoxContainer/HBoxContainer2" unique_id=394174865]
+custom_minimum_size = Vector2(146, 0)
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="Categories" type="VBoxContainer" parent="PanelRoot/VBoxContainer/HBoxContainer2/ScrollContainer" unique_id=503451495]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="VSeparator" type="VSeparator" parent="PanelRoot/VBoxContainer/HBoxContainer2" unique_id=1341120772]
+layout_mode = 2
+
+[node name="VBoxContainer" type="VBoxContainer" parent="PanelRoot/VBoxContainer/HBoxContainer2" unique_id=1230441760]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="HBoxContainer" type="HBoxContainer" parent="PanelRoot/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=28696652]
+layout_mode = 2
+
+[node name="Section" type="Label" parent="PanelRoot/VBoxContainer/HBoxContainer2/VBoxContainer/HBoxContainer" unique_id=1837712499]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"TechnicalLabel"
+text = "All items"
+
+[node name="Count" type="Label" parent="PanelRoot/VBoxContainer/HBoxContainer2/VBoxContainer/HBoxContainer" unique_id=975274463]
+unique_name_in_owner = true
+modulate = Color(0.72, 0.76, 0.81, 1)
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "32 items"
+
+[node name="Control" type="Control" parent="PanelRoot/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=1479111471]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="Catalog" type="ItemList" parent="PanelRoot/VBoxContainer/HBoxContainer2/VBoxContainer/Control" unique_id=910476935]
+unique_name_in_owner = true
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_colors/font_color = Color(0.8666667, 0.88235295, 0.9019608, 1)
+theme_override_constants/h_separation = 6
+theme_override_constants/v_separation = 8
+theme_override_constants/icon_margin = 4
+theme_override_font_sizes/font_size = 14
+theme_override_styles/panel = SubResource("StyleBoxEmpty_pgt38")
+theme_override_styles/hovered = SubResource("StyleBoxFlat_ifd77")
+theme_override_styles/selected = SubResource("StyleBoxFlat_u25hx")
+theme_override_styles/selected_focus = SubResource("StyleBoxFlat_u25hx")
+max_text_lines = 2
+max_columns = 0
+same_column_width = true
+fixed_column_width = 148
+icon_mode = 0
+fixed_icon_size = Vector2i(118, 76)
+
+[node name="Empty" type="Label" parent="PanelRoot/VBoxContainer/HBoxContainer2/VBoxContainer/Control" unique_id=914107636]
+unique_name_in_owner = true
+visible = false
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+text = "Models imported in this match appear here."
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="BombOptions" type="VBoxContainer" parent="PanelRoot/VBoxContainer/HBoxContainer2/VBoxContainer/Control" unique_id=59708001]
+unique_name_in_owner = true
+visible = false
+layout_mode = 0
+anchor_right = 1.0
+theme_override_constants/separation = 12
+
+[node name="BackToCatalog" type="Button" parent="PanelRoot/VBoxContainer/HBoxContainer2/VBoxContainer/Control/BombOptions" unique_id=1790477242]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+size_flags_horizontal = 0
+theme_type_variation = &"MenuAction"
+theme_override_font_sizes/font_size = 14
+text = "Back to catalog"
+
+[node name="GridContainer" type="GridContainer" parent="PanelRoot/VBoxContainer/HBoxContainer2/VBoxContainer/Control/BombOptions" unique_id=470852100]
+layout_mode = 2
+columns = 2
+
+[node name="BlastRadius" type="Label" parent="PanelRoot/VBoxContainer/HBoxContainer2/VBoxContainer/Control/BombOptions/GridContainer" unique_id=1844832279]
+layout_mode = 2
+text = "Blast radius"
+
+[node name="Radius" type="SpinBox" parent="PanelRoot/VBoxContainer/HBoxContainer2/VBoxContainer/Control/BombOptions/GridContainer" unique_id=756324863]
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = 0.1
+step = 0.1
+value = 24.0
+allow_greater = true
+suffix = "m"
+
+[node name="LaunchSpeed" type="Label" parent="PanelRoot/VBoxContainer/HBoxContainer2/VBoxContainer/Control/BombOptions/GridContainer" unique_id=708954784]
+layout_mode = 2
+text = "Launch speed"
+
+[node name="Speed" type="SpinBox" parent="PanelRoot/VBoxContainer/HBoxContainer2/VBoxContainer/Control/BombOptions/GridContainer" unique_id=1994469752]
+layout_mode = 2
+size_flags_horizontal = 3
+step = 0.1
+value = 90.0
+allow_greater = true
+suffix = "m/s"
+
+[node name="SpawnCustomBomb" type="Button" parent="PanelRoot/VBoxContainer/HBoxContainer2/VBoxContainer/Control/BombOptions" unique_id=83250054]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+size_flags_horizontal = 0
+theme_type_variation = &"AccentButton"
+theme_override_font_sizes/font_size = 14
+text = "Spawn Custom Bomb"
+
+[node name="HSeparator2" type="HSeparator" parent="PanelRoot/VBoxContainer" unique_id=119320831]
+layout_mode = 2
+
+[node name="HBoxContainer3" type="HBoxContainer" parent="PanelRoot/VBoxContainer" unique_id=1335802926]
+layout_mode = 2
+
+[node name="ImportObj" type="Button" parent="PanelRoot/VBoxContainer/HBoxContainer3" unique_id=190930412]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "Import OBJ…"
+
+[node name="Control" type="Control" parent="PanelRoot/VBoxContainer/HBoxContainer3" unique_id=1288034012]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ClearAll" type="Button" parent="PanelRoot/VBoxContainer/HBoxContainer3" unique_id=87979754]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+tooltip_text = "Remove spawned props"
+theme_type_variation = &"MenuAction"
+theme_override_font_sizes/font_size = 14
+text = "Clear all"

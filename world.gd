@@ -1,7 +1,6 @@
 extends Node3D
 
-## The outdoor map, built in code: rolling green grass with trees, a big grid-floored
-## testing area to the east, and a ring of mountains around the edge.
+## Runtime terrain and vegetation for the authored Range scene.
 ##
 ## The shared Range terrain is stored in editable Terrain3D regions. Tree placement
 ## is seeded so the same trees and collisions appear on every peer.
@@ -13,16 +12,12 @@ extends Node3D
 ##   - Industrial yard: warehouses, workshop and site office northwest of spawn.
 ##   - Mountains rise from about 250 m out and fill the edge of the map.
 
-const Atmosphere := preload("res://atmosphere.gd")
-const Forest := preload("res://forest.gd")
 const Meadow := preload("res://meadow.gd")
-const RangeTerrain := preload("res://range_terrain.gd")
 const IndustrialYard := preload("res://industrial_yard.gd")
 const INDUSTRIAL_LOTS := [IndustrialYard.YARD, IndustrialYard.ACCESS]
 
 const SEED := 20261203
-
-const PLAY_HALF_SIZE := 330.0 # invisible walls stop walking players here (deep in the foothills)
+const PLAY_HALF_SIZE := 330.0
 
 const SPAWN_CLEAR_RADIUS := 28.0 # flat clearing around the spawn box
 const GRID_CENTER := Vector2(150.0, 0.0) # x, z
@@ -36,13 +31,7 @@ const BOWL_DEPTH := 16.5
 const MOUNTAIN_START := 245.0
 const MOUNTAIN_FULL := 390.0
 
-const TREE_COUNT := 420
-const GROVES := [Vector2(-208, -73), Vector2(-177, 106), Vector2(-104, -177),
-	Vector2(28, -151), Vector2(63, 132), Vector2(184, 138), Vector2(253, -132)]
-
 const TRACKS := [Vector4(-5.0, -2.0, -21.0, -14.0), Vector4(7.0, 8.0, 76.0, 17.0)]
-
-const GRID_MATERIAL := preload("res://assets/range/grid/test_pad.tres")
 
 var _noise := FastNoiseLite.new()
 var _peaks := FastNoiseLite.new()
@@ -67,20 +56,8 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	_terrain = RangeTerrain.instantiate()
-	if _terrain == null:
-		set_process(false)
-		return
-	add_child(_terrain)
+	_terrain = $Ground
 	_ground_data = _terrain.get("data")
-	_build_sky_and_sun()
-	_build_boundary()
-	_build_test_grid()
-	_build_test_bowl()
-	var yard := IndustrialYard.new()
-	yard.name = "IndustrialYard"
-	add_child(yard)
-	_build_trees()
 	if DisplayServer.get_name() == "headless":
 		set_process(false)
 	else:
@@ -149,241 +126,6 @@ func is_in_test_area(x: float, z: float) -> bool:
 	return _distance_outside_grid(x, z) < 8.0 or Vector2(x, z).distance_to(BOWL_CENTER) < BOWL_APRON + 7.0
 
 
-# ---------------------------------------------------------------------------
-# Sky and light
-# ---------------------------------------------------------------------------
-
-func _build_sky_and_sun() -> void:
-	var air := Atmosphere.new()
-	air.name = "Atmosphere"
-	add_child(air)
-
-	# A barely-there face high above the spawn. You only notice it if you look up.
-	var face_material := StandardMaterial3D.new()
-	face_material.albedo_texture = preload("res://assets/sky_face.png")
-	face_material.albedo_color = Color(1.0, 1.0, 1.0, 0.045)
-	face_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	face_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	face_material.disable_fog = true
-	var face_quad := QuadMesh.new()
-	face_quad.size = Vector2(700.0, 700.0)
-	var face := MeshInstance3D.new()
-	face.mesh = face_quad
-	face.material_override = face_material
-	face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	face.position = Vector3(0.0, 500.0, 0.0)
-	face.rotation.x = PI / 2.0 # facing down, upright when you face north and look up
-	add_child(face)
-
-
-# ---------------------------------------------------------------------------
-# Terrain
-# ---------------------------------------------------------------------------
-
-func _ground_at(point: Vector2) -> Vector3:
-	var position := Vector3(point.x, 0.0, point.y)
-	var normal: Vector3 = _ground_data.get_normal(position)
-	return Vector3(height_at(point.x, point.y), -normal.x / normal.y, -normal.z / normal.y)
-
-
-func _terrain_mesh(vertices: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array) -> ArrayMesh:
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_INDEX] = indices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
-
-
-# Invisible walls in the foothills, so walking players can't wander off the map.
-# (VClip flight ignores them.)
-func _build_boundary() -> void:
-	var walls := StaticBody3D.new()
-	walls.name = "MapEdge"
-	add_child(walls)
-	for side in 4:
-		var shape := BoxShape3D.new()
-		shape.size = Vector3(PLAY_HALF_SIZE * 2.0 + 40.0, 400.0, 10.0)
-		var collision := CollisionShape3D.new()
-		collision.shape = shape
-		collision.rotation.y = side * PI / 2.0
-		var edge := PLAY_HALF_SIZE + 21.0 if side == 3 else PLAY_HALF_SIZE
-		collision.position = Vector3(0.0, 150.0, -(edge + 5.0)).rotated(Vector3.UP, side * PI / 2.0)
-		walls.add_child(collision)
-
-
-# ---------------------------------------------------------------------------
-# Test grid
-# ---------------------------------------------------------------------------
-
-func _build_test_grid() -> void:
-	var center := Vector3(GRID_CENTER.x, 0.0, GRID_CENTER.y)
-	var size := GRID_HALF_SIZE * 2.0
-	_add_block("TestGrid", Vector3(size, 2.0, size), Transform3D(Basis(), center + Vector3(0.0, GRID_SLAB_TOP - 1.0, 0.0)))
-
-	var top := GRID_SLAB_TOP
-	# Ramps at 15, 30 and 45 degrees (45 is about as steep as you can walk up).
-	var ramp_x := [-50.0, -40.0, -30.0]
-	var ramp_angles := [15.0, 30.0, 45.0]
-	for i in 3:
-		var angle := deg_to_rad(ramp_angles[i])
-		var length := 14.0
-		var ramp_basis := Basis(Vector3.RIGHT, -angle) # low end at the north, rising to the south
-		var rise := sin(angle) * length * 0.5
-		var run := cos(angle) * length * 0.5
-		var where := center + Vector3(ramp_x[i], top + rise - 0.25 * cos(angle), -40.0 + run)
-		_add_block("Ramp%d" % int(ramp_angles[i]), Vector3(6.0, 0.5, length), Transform3D(ramp_basis, where))
-		_add_sign("%d°" % int(ramp_angles[i]), center + Vector3(ramp_x[i], top + 0.6, -40.0 + run * 2.0 + 2.5))
-
-	# Stairs: 20 low steps of 0.12 m (low enough for the player's capsule to walk up).
-	for step in 20:
-		var step_size := Vector3(5.0, 0.12 * (step + 1), 0.5)
-		_add_block("Stair%d" % step, step_size, Transform3D(Basis(), center + Vector3(-15.0, top + step_size.y * 0.5, -46.0 + step * 0.5)))
-
-	# Blocks of known heights: 0.5, 1, 2 and 4 m cubes.
-	var x := 0.0
-	for cube_size in [0.5, 1.0, 2.0, 4.0]:
-		_add_block("Cube%s" % String.num(cube_size), Vector3.ONE * cube_size, Transform3D(Basis(), center + Vector3(x, top + cube_size * 0.5, -45.0)))
-		_add_sign("%s m" % String.num(cube_size), center + Vector3(x, top + cube_size + 0.5, -45.0))
-		x += cube_size + 3.0
-
-	# A long wall to throw things at, and a tall tower to drop things from.
-	_add_block("Wall", Vector3(40.0, 6.0, 1.0), Transform3D(Basis(), center + Vector3(25.0, top + 3.0, 55.0)))
-	_add_block("Tower", Vector3(6.0, 20.0, 6.0), Transform3D(Basis(), center + Vector3(55.0, top + 10.0, -55.0)))
-	_add_sign("20 m", center + Vector3(55.0, top + 20.8, -55.0))
-
-	_add_sign("TEST AREA", center + Vector3(-GRID_HALF_SIZE + 6.0, top + 3.0, 0.0), 220)
-
 
 func _bowl_height(radius: float) -> float:
 	return GRID_SLAB_TOP - 0.01 - BOWL_DEPTH * (1.0 - smoothstep(10.0, BOWL_RADIUS, radius))
-
-
-func _build_test_bowl() -> void:
-	const SLICES := 96
-	const RINGS := 36
-	var vertices := PackedVector3Array([Vector3(0.0, _bowl_height(0.0), 0.0)])
-	var normals := PackedVector3Array([Vector3.UP])
-	var indices := PackedInt32Array()
-	for ring in range(1, RINGS + 1):
-		var radius := BOWL_APRON * ring / RINGS
-		var height := _bowl_height(radius)
-		var slope := (_bowl_height(radius + 0.05) - _bowl_height(radius - 0.05)) / 0.1
-		for slice in SLICES:
-			var angle := TAU * slice / SLICES
-			var outward := Vector3(cos(angle), 0.0, sin(angle))
-			vertices.append(outward * radius + Vector3.UP * height)
-			normals.append((Vector3.UP - outward * slope).normalized())
-			var current := 1 + (ring - 1) * SLICES
-			var next := (slice + 1) % SLICES
-			if ring == 1:
-				indices.append_array([0, current + slice, current + next])
-			else:
-				var inner := current - SLICES
-				indices.append_array([inner + slice, current + slice, current + next,
-						inner + slice, current + next, inner + next])
-
-	var bowl_mesh := _terrain_mesh(vertices, normals, indices)
-	var body := StaticBody3D.new()
-	body.name = "TestBowl"
-	body.position = Vector3(BOWL_CENTER.x, 0.0, BOWL_CENTER.y)
-	add_child(body)
-	var collision := CollisionShape3D.new()
-	collision.shape = bowl_mesh.create_trimesh_shape()
-	body.add_child(collision)
-	var visual := MeshInstance3D.new()
-	visual.mesh = bowl_mesh
-	visual.material_override = GRID_MATERIAL
-	body.add_child(visual)
-	_add_sign("TEST BOWL", Vector3(223.0, 2.85, -19.0), 170)
-
-
-func _add_block(block_name: String, size: Vector3, where: Transform3D) -> void:
-	var body := StaticBody3D.new()
-	body.name = block_name
-	add_child(body)
-	body.global_transform = where
-	var shape := BoxShape3D.new()
-	shape.size = size
-	var collision := CollisionShape3D.new()
-	collision.shape = shape
-	body.add_child(collision)
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	var visual := MeshInstance3D.new()
-	visual.mesh = mesh
-	visual.material_override = GRID_MATERIAL
-	body.add_child(visual)
-
-
-func _add_sign(text: String, where: Vector3, font_size := 64) -> Label3D:
-	var label := Label3D.new()
-	label.text = text
-	label.font_size = font_size
-	label.pixel_size = 0.015
-	label.outline_size = 14
-	label.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	label.position = where
-	add_child(label)
-	return label
-
-
-# ---------------------------------------------------------------------------
-# Trees
-# ---------------------------------------------------------------------------
-
-func _build_trees() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = SEED + 2
-	var spots: Array[Transform3D] = []
-	var attempts := 0
-	while spots.size() < TREE_COUNT and attempts < TREE_COUNT * 20:
-		attempts += 1
-		var x := rng.randf_range(-PLAY_HALF_SIZE + 10.0, PLAY_HALF_SIZE - 10.0)
-		var z := rng.randf_range(-PLAY_HALF_SIZE + 10.0, PLAY_HALF_SIZE - 10.0)
-		var tree_scale := rng.randf_range(0.75, 1.35)
-		var yaw := rng.randf_range(0.0, TAU)
-		# Not on the spawn clearing, the test area or high mountainsides.
-		if Vector2(x, z).length() < SPAWN_CLEAR_RADIUS + 6.0 or is_in_test_area(x, z):
-			continue
-		var ground := _ground_at(Vector2(x, z))
-		if ground.x > 54.0 or Vector2(ground.y, ground.z).length() > 0.64:
-			continue
-		var grove := _noise.get_noise_2d(x * 1.25 + 500.0, z * 1.25)
-		if grove < 0.02 and rng.randf() > 0.20:
-			continue
-		spots.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * tree_scale),
-			Vector3(x, ground.x - 0.11, z)))
-
-	spots = spots.filter(func(spot: Transform3D) -> bool:
-		return _is_plantable(Vector2(spot.origin.x, spot.origin.z)))
-	_fill_groves(spots, rng)
-	Forest.populate(self, spots, [])
-
-
-func _fill_groves(spots: Array[Transform3D], rng: RandomNumberGenerator) -> void:
-	for center: Vector2 in GROVES:
-		var planted := 0
-		for attempt in 54:
-			if planted >= 21:
-				break
-			var point := center + Vector2.RIGHT.rotated(rng.randf() * TAU) * sqrt(rng.randf()) * 25.0
-			if not _is_plantable(point):
-				continue
-			var ground := _ground_at(point)
-			if ground.x > 48.0 or Vector2(ground.y, ground.z).length() > 0.54:
-				continue
-			var origin := Vector3(point.x, ground.x - 0.09, point.y)
-			if spots.any(func(tree: Transform3D) -> bool: return origin.distance_squared_to(tree.origin) < 20.25):
-				continue
-			var scale := rng.randf_range(0.62, 1.22)
-			spots.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale), origin))
-			planted += 1
-
-
-func _is_plantable(point: Vector2) -> bool:
-	return point.length() >= SPAWN_CLEAR_RADIUS + 3.0 and not is_in_test_area(point.x, point.y) \
-			and not IndustrialYard.YARD.grow(4.0).has_point(point) \
-			and not IndustrialYard.ACCESS.grow(3.0).has_point(point)

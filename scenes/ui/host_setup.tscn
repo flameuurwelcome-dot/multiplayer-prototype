@@ -1,0 +1,76 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://host_setup.gd" id="1_s5u2c"]
+
+[node name="HostSetup" type="CenterContainer" unique_id=1514589792]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_s5u2c")
+
+[node name="PanelContainer" type="PanelContainer" parent="." unique_id=823712236]
+layout_mode = 2
+
+[node name="VBoxContainer" type="VBoxContainer" parent="PanelContainer" unique_id=818901512]
+custom_minimum_size = Vector2(410, 0)
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="GameSetup" type="Label" parent="PanelContainer/VBoxContainer" unique_id=475500375]
+layout_mode = 2
+theme_type_variation = &"TechnicalLabel"
+theme_override_font_sizes/font_size = 30
+text = "Game setup"
+
+[node name="Map" type="Label" parent="PanelContainer/VBoxContainer" unique_id=1534227696]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"AccentLabel"
+
+[node name="HSeparator" type="HSeparator" parent="PanelContainer/VBoxContainer" unique_id=232656643]
+layout_mode = 2
+
+[node name="SettingsGrid" type="GridContainer" parent="PanelContainer/VBoxContainer" unique_id=2000516836]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/h_separation = 24
+theme_override_constants/v_separation = 10
+columns = 2
+
+[node name="HourLabel" type="Label" parent="PanelContainer/VBoxContainer/SettingsGrid" unique_id=1719078799]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Starting time (24-hour)"
+
+[node name="Hour" type="SpinBox" parent="PanelContainer/VBoxContainer/SettingsGrid" unique_id=745352683]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(115, 0)
+layout_mode = 2
+accessibility_name = "Starting time (24-hour)"
+max_value = 23.75
+step = 0.25
+suffix = "h"
+
+[node name="HSeparator2" type="HSeparator" parent="PanelContainer/VBoxContainer" unique_id=1210160501]
+layout_mode = 2
+
+[node name="HBoxContainer" type="HBoxContainer" parent="PanelContainer/VBoxContainer" unique_id=480083093]
+layout_mode = 2
+alignment = 2
+
+[node name="Back" type="Button" parent="PanelContainer/VBoxContainer/HBoxContainer" unique_id=748705513]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(94, 40)
+layout_mode = 2
+text = "Back"
+
+[node name="Submit" type="Button" parent="PanelContainer/VBoxContainer/HBoxContainer" unique_id=1876382623]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(154, 40)
+layout_mode = 2
+theme_type_variation = &"AccentButton"
+text = "Start server"

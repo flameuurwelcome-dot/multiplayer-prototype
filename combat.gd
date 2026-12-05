@@ -1,7 +1,6 @@
 extends Node3D
 
 const FULL_HEALTH := 100
-const HUD_THEME := preload("res://interface_theme.tres")
 const Guns := preload("res://guns.gd")
 const Items := preload("res://items.gd")
 const RagdollSkin := preload("res://ragdoll_skin.gd")
@@ -10,101 +9,23 @@ const Effects := preload("res://prop_effects.gd")
 
 var players: Node3D
 var props: Node3D
-var hud: CanvasLayer
+@onready var hud: CanvasLayer = %Hud
 var health := {}
 var equipment := {}
 var _owned_items := {}
 var _next_shot := {}
-var _status: Label
-var _meter: ProgressBar
-var _downed: Label
-var _flash: ColorRect
+@onready var _status: Label = %Status
+@onready var _meter: ProgressBar = %Meter
+@onready var _downed: Label = %Downed
+@onready var _flash: ColorRect = %Flash
 var _flash_tween: Tween
-var _ammo: Label
-var _hitmarker: Label
+@onready var _ammo: Label = %Ammo
+@onready var _hitmarker: Label = %Hitmarker
 var _hitmarker_tween: Tween
 
 
 func _ready() -> void:
-	hud = CanvasLayer.new()
-	hud.layer = 4
-	add_child(hud)
 	hud.hide()
-
-	_flash = ColorRect.new()
-	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_flash.color = Color("#cb3b211c")
-	_flash.modulate.a = 0.0
-	hud.add_child(_flash)
-	_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
-	var box := VBoxContainer.new()
-	box.theme = HUD_THEME
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(box)
-	box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	box.offset_left = 24
-	box.offset_right = 114
-	box.offset_top = -69
-	box.offset_bottom = -24
-	_status = Label.new()
-	_status.theme_type_variation = &"TechnicalLabel"
-	_status.add_theme_font_size_override("font_size", 22)
-	_status.add_theme_color_override("font_outline_color", Color("#161d20"))
-	_status.add_theme_constant_override("outline_size", 4)
-	box.add_child(_status)
-	_meter = ProgressBar.new()
-	_meter.custom_minimum_size.y = 4
-	_meter.show_percentage = false
-	_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var track := StyleBoxFlat.new()
-	track.bg_color = Color("#172024bc")
-	_meter.add_theme_stylebox_override("background", track)
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color.WHITE
-	_meter.add_theme_stylebox_override("fill", fill)
-	box.add_child(_meter)
-
-	_ammo = Label.new()
-	_ammo.theme = HUD_THEME
-	_ammo.theme_type_variation = &"TechnicalLabel"
-	_ammo.add_theme_font_size_override("font_size", 22)
-	_ammo.add_theme_color_override("font_outline_color", Color("#161d20"))
-	_ammo.add_theme_constant_override("outline_size", 4)
-	_ammo.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_ammo.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	_ammo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(_ammo)
-	_ammo.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_ammo.offset_left = -260
-	_ammo.offset_top = -90
-	_ammo.offset_right = -24
-	_ammo.offset_bottom = -24
-	_ammo.hide()
-
-	_hitmarker = Label.new()
-	_hitmarker.text = "×"
-	_hitmarker.add_theme_font_size_override("font_size", 30)
-	_hitmarker.add_theme_color_override("font_color", Color(1.0, 0.9, 0.85))
-	_hitmarker.add_theme_color_override("font_outline_color", Color(0.4, 0.05, 0.03))
-	_hitmarker.add_theme_constant_override("outline_size", 6)
-	_hitmarker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hitmarker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_hitmarker.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hitmarker.modulate.a = 0.0
-	hud.add_child(_hitmarker)
-	_hitmarker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
-	_downed = Label.new()
-	_downed.theme = HUD_THEME
-	_downed.theme_type_variation = &"TechnicalLabel"
-	_downed.text = "Knocked out\nPress E or Space to respawn"
-	_downed.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_downed.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_downed.add_theme_constant_override("outline_size", 7)
-	_downed.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(_downed)
-	_downed.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_update_hud(FULL_HEALTH)
 
 

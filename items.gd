@@ -30,36 +30,3 @@ static func pickup_kinds() -> Array:
 
 static func tool_of_pickup(kind: String) -> String:
 	return kind.trim_prefix(PICKUP_PREFIX) if kind.begins_with(PICKUP_PREFIX) else ""
-
-
-# The tool or gun itself, lying on its side, with a box around it to knock about.
-static func build_pickup(prop: Node3D, kind: String, where: Transform3D, simulate: bool, make_body: Callable) -> Array:
-	var tool_id := tool_of_pickup(kind)
-	var info: Dictionary = TOOLS[tool_id]
-	var spec := Guns.held(tool_id)
-	var box := Guns.bounds_of(tool_id)
-	var shape := BoxShape3D.new()
-	shape.size = box.size
-	var mesh := BoxMesh.new()
-	mesh.size = box.size
-	var lying := Basis(Vector3.FORWARD, PI / 2.0)
-	var body: RigidBody3D = make_body.call(prop, "body", where * Transform3D(lying, Vector3(0, 0.15, 0)),
-			shape, mesh, Color(0.2, 0.21, 0.23), 2.2 if Guns.DATA.has(tool_id) else 1.6, simulate)
-	body.get_child(1).hide()
-	var model: Node3D = spec.scene.instantiate()
-	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		part.material_override = Guns.glow_material(info.color) if part.name == "Glow" else Guns.material_for(spec.get("model", tool_id))
-	model.position = -box.get_center()
-	body.add_child(model)
-
-	var label := Label3D.new()
-	label.text = "%s\n[E] pick up" % info["name"]
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 40
-	label.pixel_size = 0.004
-	label.outline_size = 10
-	label.no_depth_test = false
-	label.visibility_range_end = 8.0 # only shows when you're close
-	label.position = lying.inverse() * Vector3(0, 0.5, 0)
-	body.add_child(label)
-	return [body]

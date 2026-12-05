@@ -48,9 +48,13 @@ func run() -> void:
 	saved.load_from_disk()
 	assert(is_equal_approx(saved.fog_density, 0.65))
 	var lighting = game.world.lighting
+	var key_lens: Material = lighting._lenses[0]
+	var stage_lenses: Array[Node] = game.world.find_children("Lens*", "MeshInstance3D", true, false)
+	assert(stage_lenses.any(func(lens: MeshInstance3D) -> bool: return lens.mesh.material == key_lens))
+	assert(key_lens != game.studio_menu._viewport.get_node("Studio").lighting._lenses[0])
 	var strip_index: int = lighting.fixture_names.find("Right wall strips")
 	var strips: Array = lighting._lights[strip_index]
-	assert(strips.size() == game.world.WALL_PANELS)
+	assert(strips.size() == 9)
 	var strip_state: Dictionary = lighting.values(strip_index)
 	strip_state.intensity = 3.5
 	lighting._replace_fixture(strip_index, strip_state)

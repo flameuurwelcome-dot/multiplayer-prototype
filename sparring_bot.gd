@@ -4,7 +4,6 @@ signal defeated(where: Transform3D, kick: Vector3)
 
 const MAX_HEALTH := 70
 const SHELL := Color("#dc9e51")
-const MANNEQUIN := preload("res://assets/mannequin.glb")
 const MannequinLook := preload("res://mannequin_look.gd")
 const Motion := preload("res://player_motion.gd")
 const FootPlacement := preload("res://player_stride.gd")
@@ -24,26 +23,13 @@ var _travel := Vector2.ZERO
 var _goal := Transform3D.IDENTITY
 var _has_pose := false
 var _side := 1.0
-var _model: Node3D
+@onready var _model: Node3D = $Mannequin
 var _shell: StandardMaterial3D
-var _motion: Motion
-var _tag: Label3D
+@onready var _motion: Motion = $Motion
+@onready var _tag: Label3D = $NameTag
 
 
 func _ready() -> void:
-	add_to_group(&"sparring_bots")
-	floor_snap_length = 0.24
-	var capsule := CapsuleShape3D.new()
-	capsule.height = 1.8
-	capsule.radius = 0.31
-	var collider := CollisionShape3D.new()
-	collider.shape = capsule
-	collider.position.y = 0.9
-	add_child(collider)
-
-	_model = MANNEQUIN.instantiate()
-	_model.rotation.y = PI
-	add_child(_model)
 	_shell = MannequinLook.shell(SHELL)
 	var joints := MannequinLook.joints()
 	for mesh: MeshInstance3D in _model.find_children("*", "MeshInstance3D", true, false):
@@ -51,8 +37,6 @@ func _ready() -> void:
 		if mesh.get_surface_override_material_count() > 1:
 			mesh.set_surface_override_material(1, joints)
 	var animator := _model.find_child("AnimationPlayer", true, false) as AnimationPlayer
-	_motion = Motion.new()
-	add_child(_motion)
 	_motion.setup(animator)
 	var skeleton := _model.find_child("Skeleton3D", true, false) as Skeleton3D
 	var placement := FootPlacement.new()
@@ -60,14 +44,6 @@ func _ready() -> void:
 	placement.body = self
 	skeleton.add_child(placement)
 
-	_tag = Label3D.new()
-	_tag.position.y = 2.04
-	_tag.font_size = 46
-	_tag.pixel_size = 0.0028
-	_tag.outline_size = 12
-	_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_tag.visibility_range_end = 16.0
-	add_child(_tag)
 	_set_health(MAX_HEALTH)
 
 

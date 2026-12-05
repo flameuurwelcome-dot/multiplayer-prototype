@@ -1,15 +1,10 @@
 extends RefCounted
 
 const ADDON := "res://addons/terrain_3d/"
-const SCENE := "res://assets/range/terrain.tscn"
 
 
-static func instantiate() -> Node3D:
-	if not ClassDB.class_exists("Terrain3D") and not _load_from_update():
-		push_error("Terrain3D could not be loaded. The Range requires the Linux or Windows x86-64 game.")
-		return null
-	var scene := load(SCENE) as PackedScene
-	return scene.instantiate() if scene else null
+static func ensure_available() -> bool:
+	return ClassDB.class_exists("Terrain3D") or _load_from_update()
 
 
 # Older full builds receive this library inside the verified update pack.

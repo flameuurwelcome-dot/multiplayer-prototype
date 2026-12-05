@@ -2,26 +2,25 @@ extends CanvasLayer
 
 signal import_requested(data: PackedByteArray, options: Dictionary)
 
-const ThemeResource := preload("res://interface_theme.tres")
 const Obj := preload("res://obj_model.gd")
 
 var settings
-var _dialog: FileDialog
-var _root: CenterContainer
-var _preview: SubViewport
-var _preview_camera: Camera3D
-var _preview_model: MeshInstance3D
-var _preview_hint: Label
-var _file_name: Label
-var _message: Label
-var _import_button: Button
-var _choose_button: Button
+@onready var _dialog: FileDialog = %Dialog
+@onready var _root: CenterContainer = %Root
+@onready var _preview: SubViewport = %Preview
+@onready var _preview_camera: Camera3D = %PreviewCamera
+@onready var _preview_model: MeshInstance3D = %PreviewModel
+@onready var _preview_hint: Label = %PreviewHint
+@onready var _file_name: Label = %FileName
+@onready var _message: Label = %Message
+@onready var _import_button: Button = %ImportButton
+@onready var _choose_button: Button = %ChooseButton
 var _dimension_fields: Array[SpinBox] = []
-var _mass: SpinBox
-var _friction: SpinBox
-var _bounce: SpinBox
-var _collision: OptionButton
-var _frozen: CheckButton
+@onready var _mass: SpinBox = %Mass
+@onready var _friction: SpinBox = %Friction
+@onready var _bounce: SpinBox = %Bounce
+@onready var _collision: OptionButton = %Collision
+@onready var _frozen: CheckButton = %Frozen
 var _data: PackedByteArray
 var _model := {}
 var _dragging := false
@@ -34,125 +33,15 @@ var _restore_mouse := Input.MOUSE_MODE_CAPTURED
 
 
 func _ready() -> void:
-	layer = 11
-	var backdrop := ColorRect.new()
-	backdrop.color = Color(0.035, 0.04, 0.05, 0.83)
-	add_child(backdrop)
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
-	_root = CenterContainer.new()
-	_root.theme = ThemeResource
-	add_child(_root)
-	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := PanelContainer.new()
-	_root.add_child(panel)
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 10)
-	panel.add_child(body)
-
-	var title := Label.new()
-	title.text = "Import OBJ"
-	title.theme_type_variation = &"TechnicalLabel"
-	title.add_theme_font_size_override("font_size", 24)
-	body.add_child(title)
-
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 16)
-	body.add_child(columns)
-	_build_preview(columns)
-
-	var form := VBoxContainer.new()
-	form.custom_minimum_size.x = 295
-	form.add_theme_constant_override("separation", 7)
-	columns.add_child(form)
-	_choose_button = _add_button(form, "Choose OBJ…", func() -> void: _dialog.popup_centered(Vector2i(760, 480)))
-	_file_name = Label.new()
-	_file_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	form.add_child(_file_name)
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 16)
-	grid.add_theme_constant_override("v_separation", 6)
-	form.add_child(grid)
-	for axis in ["Width (X)", "Height (Y)", "Depth (Z)"]:
-		var field := _field(grid, axis, Obj.MIN_DIMENSION, INF, 0.01, 1.0, "m")
+	_dimension_fields.assign([%Width, %Height, %Depth])
+	for field in _dimension_fields:
 		field.value_changed.connect(func(_value: float) -> void: _update_dimensions())
-		_dimension_fields.append(field)
-	_mass = _field(grid, "Mass", 0.001, INF, 0.001, 10.0, "kg")
-	_friction = _field(grid, "Friction", 0.0, 1.0, 0.05, 0.65)
-	_bounce = _field(grid, "Bounce", 0.0, 1.0, 0.05, 0.0)
-	_label(grid, "Collision")
-	_collision = OptionButton.new()
-	_collision.add_item("Convex hull")
-	_collision.add_item("Bounding box")
-	grid.add_child(_collision)
-	_frozen = CheckButton.new()
-	_frozen.text = "Spawn frozen"
-	form.add_child(_frozen)
-
-	_message = Label.new()
-	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_message.custom_minimum_size.y = 40
-	body.add_child(_message)
-
-	var actions := HBoxContainer.new()
-	actions.alignment = BoxContainer.ALIGNMENT_END
-	actions.add_theme_constant_override("separation", 8)
-	body.add_child(actions)
-	_add_button(actions, "Cancel", close)
-	_import_button = _add_button(actions, "Import & spawn", _submit)
-
-	_dialog = FileDialog.new()
-	_dialog.theme = ThemeResource
-	_dialog.title = "Choose an OBJ model"
-	_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-	_dialog.access = FileDialog.ACCESS_FILESYSTEM
-	_dialog.filters = PackedStringArray(["*.obj ; Wavefront OBJ"])
+	_preview.get_parent().gui_input.connect(_preview_input)
+	_choose_button.pressed.connect(func() -> void: _dialog.popup_centered(Vector2i(760, 480)))
 	_dialog.file_selected.connect(_load_file)
-	add_child(_dialog)
+	_import_button.pressed.connect(_submit)
+	%Cancel.pressed.connect(close)
 	hide()
-
-
-func _build_preview(parent: Control) -> void:
-	var column := VBoxContainer.new()
-	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	parent.add_child(column)
-	var frame := SubViewportContainer.new()
-	frame.custom_minimum_size = Vector2(350, 322)
-	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	frame.stretch = true
-	frame.gui_input.connect(_preview_input)
-	column.add_child(frame)
-	_preview = SubViewport.new()
-	_preview.own_world_3d = true
-	_preview.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-	_preview.msaa_3d = Viewport.MSAA_2X
-	frame.add_child(_preview)
-	var world := WorldEnvironment.new()
-	world.environment = Environment.new()
-	world.environment.background_mode = Environment.BG_COLOR
-	world.environment.background_color = Color("#20262d")
-	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	world.environment.ambient_light_color = Color("#cbd5e5")
-	world.environment.ambient_light_energy = 0.52
-	_preview.add_child(world)
-	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-42.0, -32.0, 0.0)
-	light.light_energy = 1.25
-	_preview.add_child(light)
-	_preview_model = MeshInstance3D.new()
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color("#9babbe")
-	material.roughness = 0.58
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_preview_model.material_override = material
-	_preview.add_child(_preview_model)
-	_preview_camera = Camera3D.new()
-	_preview_camera.fov = 36.0
-	_preview.add_child(_preview_camera)
-	_preview_camera.make_current()
-	_preview_hint = _label(column, "")
-	_preview_hint.modulate.a = 0.72
 
 
 func open(restore_mouse: int) -> void:
@@ -283,34 +172,3 @@ func _submit() -> void:
 	import_requested.emit(_data, {"label": _file_name.text, "size": _dimensions(),
 			"physics": Vector3(_mass.value, _friction.value, _bounce.value),
 			"convex": _collision.selected == 0, "frozen": _frozen.button_pressed})
-
-
-func _field(parent: Control, text: String, minimum: float, maximum: float, step: float, initial: float, unit := "") -> SpinBox:
-	_label(parent, text)
-	var field := SpinBox.new()
-	field.min_value = minimum
-	if is_finite(maximum):
-		field.max_value = maximum
-	else:
-		field.allow_greater = true
-	field.step = step
-	field.value = initial
-	field.suffix = unit
-	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	parent.add_child(field)
-	return field
-
-
-func _label(parent: Control, text: String) -> Label:
-	var label := Label.new()
-	label.text = text
-	parent.add_child(label)
-	return label
-
-
-func _add_button(parent: Control, text: String, pressed: Callable) -> Button:
-	var button := Button.new()
-	button.text = text
-	button.pressed.connect(pressed)
-	parent.add_child(button)
-	return button

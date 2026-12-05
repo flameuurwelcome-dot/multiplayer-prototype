@@ -21,29 +21,12 @@ var settings # shared settings object, set by player.gd
 var owned: Array[String] = [] # in slot order
 var selected := "hands"
 
-var _slot_row: HBoxContainer
+@onready var _slot_row: HBoxContainer = %SlotRow
 var _hide_timer := 0.0
 var _fade: Tween
 
 
 func _ready() -> void:
-	layer = 2 # above the 3D view, below the spawn and pause menus
-	var root := Control.new()
-	root.theme = InterfaceTheme
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(root)
-
-	_slot_row = HBoxContainer.new()
-	_slot_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_slot_row.add_theme_constant_override("separation", 6)
-	_slot_row.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_slot_row.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_slot_row.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_slot_row.offset_bottom = -22
-	root.add_child(_slot_row)
-	_slot_row.modulate.a = 0.0
-
 	owned.assign(Items.LOADOUT)
 	_rebuild()
 

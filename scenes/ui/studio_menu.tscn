@@ -1,0 +1,41 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://studio_menu.gd" id="controller"]
+[ext_resource type="PackedScene" path="res://assets/mannequin.glb" id="mannequin"]
+
+[ext_resource type="PackedScene" path="res://scenes/maps/studio.tscn" id="studio"]
+
+[node name="StudioMenu" type="TextureRect"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+expand_mode = 1
+script = ExtResource("controller")
+
+[node name="StageViewport" type="SubViewport" parent="."]
+own_world_3d = true
+gui_disable_input = true
+size = Vector2i(1280, 720)
+
+[node name="Studio" parent="StageViewport" instance=ExtResource("studio")]
+menu_preview = true
+
+[node name="Mannequin" parent="StageViewport" instance=ExtResource("mannequin")]
+position = Vector3(0, 0.117, -8.1)
+rotation = Vector3(0, -0.16, 0)
+
+[node name="Camera" type="Camera3D" parent="StageViewport"]
+physics_interpolation_mode = 2
+current = true
+
+[node name="Fade" type="ColorRect" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 1)
