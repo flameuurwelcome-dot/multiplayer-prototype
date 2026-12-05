@@ -61,6 +61,7 @@ func _ready() -> void:
 	monitor.mesh = glass
 	monitor.position = CENTER
 	monitor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	monitor.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	var panel := StandardMaterial3D.new()
 	panel.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	panel.albedo_texture = _display.get_texture()

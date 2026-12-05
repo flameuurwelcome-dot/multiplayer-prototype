@@ -893,6 +893,8 @@ func set_blaster(id: String) -> void:
 		return
 	_blaster_model = Blasters.model_for(id)
 	_blaster_model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	for mesh: MeshInstance3D in _blaster_model.find_children("*", "MeshInstance3D", true, false):
+		mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	body_pivot.add_child(_blaster_model)
 	_update_blaster_pose()
 
@@ -1174,9 +1176,11 @@ func _update_body_visibility() -> void:
 	for mesh in model_meshes:
 		mesh.visible = avatar == null
 		mesh.cast_shadow = shadow_mode
+		mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	if avatar:
 		for mesh: MeshInstance3D in avatar.meshes:
 			mesh.cast_shadow = shadow_mode
+			mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 
 
 func _update_name_tag_visibility() -> void:
@@ -1281,6 +1285,7 @@ func _build_body() -> void:
 	joint_material.albedo_color = Color(0.12, 0.12, 0.14)
 	for node in model.find_children("*", "MeshInstance3D", true, false):
 		var mesh := node as MeshInstance3D
+		mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		model_meshes.append(mesh)
 		if mesh.get_surface_override_material_count() > 0:
 			mesh.set_surface_override_material(0, body_material) # body

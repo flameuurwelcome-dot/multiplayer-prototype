@@ -57,8 +57,9 @@ func _box(at: Vector3, size: Vector3, material: Material, solid := true, orienta
 			_occluders.append(occluder)
 
 
-func _finish() -> void:
+func _finish(separate_emitters := false) -> void:
 	var mesh := ArrayMesh.new()
+	var emitters: ArrayMesh = ArrayMesh.new() if separate_emitters else null
 	for material: Material in _walls:
 		var tool: SurfaceTool = _walls[material]
 		tool.index()
@@ -72,13 +73,23 @@ func _finish() -> void:
 				planar.uv1_offset = Vector3.ZERO
 				_planar_materials[material] = planar
 			material = _planar_materials[material]
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		mesh.surface_set_material(mesh.get_surface_count() - 1, material)
+		var target := mesh
+		if emitters and material is StandardMaterial3D and material.emission_enabled:
+			target = emitters
+		target.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		target.surface_set_material(target.get_surface_count() - 1, material)
 	if _gable_surface:
 		_gable_surface.commit(mesh)
 	var visual := MeshInstance3D.new()
 	visual.mesh = mesh
 	_body.add_child(visual)
+	if emitters and emitters.get_surface_count() > 0:
+		var bulbs := MeshInstance3D.new()
+		bulbs.mesh = emitters
+		# The matching lights provide bounce. SDFGI would cache the initial emission.
+		bulbs.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		bulbs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_body.add_child(bulbs)
 	if _occluders.size() > _first_occluder and mesh.get_aabb().size.y >= 2.0:
 		_occlusion_areas.append((_body.global_transform * mesh.get_aabb()).grow(1.0))
 

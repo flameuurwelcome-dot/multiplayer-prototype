@@ -21,15 +21,15 @@ var _base: Array[Basis] = []
 var _defaults: Array[Dictionary] = []
 var _states: Array[Dictionary] = []
 var _environment: Environment
-var _ambient_energy := 0.0
-var _default_power := 0.0
+var _bounce_energy := 0.0
 
 
-static func reserve_shadow_slots(viewport: Viewport) -> PackedInt32Array:
+static func reserve_shadow_slots(viewport: Viewport, menu_preview := false) -> PackedInt32Array:
 	var saved := PackedInt32Array()
 	for quadrant in 4:
 		saved.append(viewport.get_positional_shadow_atlas_quadrant_subdiv(quadrant))
-		viewport.set_positional_shadow_atlas_quadrant_subdiv(quadrant, Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_1)
+		var layout := Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_4 if quadrant < 2 else Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_16
+		viewport.set_positional_shadow_atlas_quadrant_subdiv(quadrant, Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_1 if menu_preview else layout)
 	return saved
 
 
@@ -49,15 +49,14 @@ func register(light: SpotLight3D, caption: String) -> StandardMaterial3D:
 	}
 	_defaults.append(initial)
 	_states.append(initial.duplicate())
-	_default_power += light.light_energy
 	_apply(index)
 	return lens
 
 
 func set_environment(environment: Environment) -> void:
 	_environment = environment
-	_ambient_energy = environment.ambient_light_energy
-	_update_ambient()
+	_bounce_energy = environment.sdfgi_energy
+	_update_indirect_light()
 
 
 func values(index: int) -> Dictionary:
@@ -118,7 +117,7 @@ func _set_blackout(active: bool) -> void:
 	blackout = active
 	for index in _lights.size():
 		_apply(index)
-	_update_ambient()
+	_update_indirect_light()
 	blackout_changed.emit(active)
 
 
@@ -134,7 +133,7 @@ func _replace_all(states: Array) -> void:
 func _replace_fixture(index: int, state: Dictionary) -> void:
 	_states[index] = state.duplicate()
 	_apply(index)
-	_update_ambient()
+	_update_indirect_light()
 	fixture_changed.emit(index)
 
 
@@ -152,13 +151,10 @@ func _apply(index: int) -> void:
 	_lenses[index].emission_energy_multiplier = (sqrt(state.intensity) * 0.72) if light.visible else 0.0
 
 
-func _update_ambient() -> void:
+func _update_indirect_light() -> void:
 	if not _environment:
 		return
-	var power := 0.0
-	if not blackout:
-		for state in _states:
-			if state.enabled:
-				power += state.intensity
-	_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR if power > 0.0 else Environment.AMBIENT_SOURCE_DISABLED
-	_environment.ambient_light_energy = _ambient_energy * sqrt(power / _default_power)
+	var lit := not blackout and _states.any(func(state: Dictionary) -> bool:
+		return state.enabled and state.intensity > 0.0 and state.color != Color.BLACK)
+	# Silence the probe history immediately when the room is dark.
+	_environment.sdfgi_energy = _bounce_energy if lit else 0.0

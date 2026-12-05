@@ -1558,6 +1558,8 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 		bodies[i].set_meta("prop_kind", kind)
 		bodies[i].set_meta("prop_name", prop_name)
 		bodies[i].set_meta("part", i)
+	for visual: GeometryInstance3D in prop.find_children("*", "GeometryInstance3D", true, false):
+		visual.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	prop.set_meta("bodies", bodies)
 
 

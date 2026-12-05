@@ -24,10 +24,14 @@ func _ready() -> void:
 		environment = Environment.new()
 		environment.background_mode = Environment.BG_COLOR
 		environment.background_color = Color("#111618")
-		environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		environment.ambient_light_color = Color("#bac7d1")
-		environment.ambient_light_energy = 0.39
+		environment.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
+		environment.ambient_light_energy = 0.0
 		environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+		environment.sdfgi_read_sky_light = false
+		environment.sdfgi_use_occlusion = true
+		environment.sdfgi_energy = 0.8
+		environment.sdfgi_bounce_feedback = 0.2
+		environment.sdfgi_probe_bias = 0.8
 		environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 		environment.ssao_enabled = true
 		environment.ssao_radius = 0.8
