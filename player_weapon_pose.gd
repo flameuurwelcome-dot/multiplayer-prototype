@@ -9,6 +9,7 @@ var bone_map: Dictionary
 var weapon: GunModel
 var placement := Transform3D.IDENTITY
 var move_weapon := false
+var shoulder_anchored := false
 var _arms: Array[Dictionary] = []
 
 
@@ -94,7 +95,20 @@ func _process_modification() -> void:
 
 func hold() -> void:
 	var rig := get_skeleton()
-	var frame := rig.global_transform.affine_inverse() * placement
+	var to_rig := rig.global_transform.affine_inverse()
+	var frame := to_rig * placement
+	var elbow_frame := frame.basis.orthonormalized()
+	if shoulder_anchored:
+		var right := rig.get_bone_global_pose(_arms[0].upper).origin
+		var left := rig.get_bone_global_pose(_arms[1].upper).origin
+		var stock: Vector3 = weapon.spec.get("stock_contact", Vector3.ZERO)
+		var anchor := right if weapon.spec.has("stock_contact") else (right + left) * 0.5
+		frame.origin = anchor + to_rig.basis * placement.origin - frame.basis * stock
+		# Body-relative elbows stay beside the ribs even when aiming up or down.
+		var up := (to_rig.basis * Vector3.UP).normalized()
+		var across := (right - left).slide(up).normalized()
+		if not across.is_zero_approx():
+			elbow_frame = Basis(across, up, across.cross(up))
 	var wrists: Array[Transform3D] = []
 	var shoulders := PackedVector3Array()
 	var reach := PackedVector2Array()
@@ -123,7 +137,7 @@ func hold() -> void:
 	for side in 2:
 		var wrist := wrists[side]
 		wrist.origin += offset
-		_solve(rig, side, wrist, frame.basis.orthonormalized(), reach[side])
+		_solve(rig, side, wrist, elbow_frame, reach[side])
 
 
 func _solve(rig: Skeleton3D, side: int, wrist: Transform3D, facing: Basis, reach: Vector2) -> void:
@@ -139,7 +153,7 @@ func _solve(rig: Skeleton3D, side: int, wrist: Transform3D, facing: Basis, reach
 	if a.is_zero_approx() or b.is_zero_approx() or length <= 0.00001:
 		return
 	var spread := 0.6 if side == 0 else -0.55
-	var pole := facing * Vector3(spread, -0.85, 0.28)
+	var pole := facing * (Vector3(spread * 0.55, -0.92, 0.12) if shoulder_anchored else Vector3(spread, -0.85, 0.28))
 	var bend := pole.slide(axis).normalized()
 	if bend.is_zero_approx():
 		bend = (facing.x * signf(spread)).slide(axis).normalized()

@@ -28,6 +28,12 @@ func _process_modification_with_delta(_delta: float) -> void:
 		var lean: Vector2 = motion.lean
 		var weight_shift := Basis(Vector3.RIGHT, -lean.y) * Basis(Vector3.FORWARD, lean.x)
 		_rotate_bone(skeleton, _spine, body_to_skeleton * weight_shift * body_to_skeleton.inverse())
+		if _chest >= 0 and motion.armed_sprint > 0.0:
+			# The sprint clip tilts the pelvis too. Keep the chest balanced over it while carrying.
+			var torso := skeleton.get_bone_global_pose(_chest).origin - skeleton.get_bone_global_pose(_spine).origin
+			var upright := body_to_skeleton * Vector3(0.0, 1.0, -0.15).normalized()
+			var correction := Quaternion(torso.normalized(), upright)
+			_rotate_bone(skeleton, _spine, Basis(Quaternion.IDENTITY.slerp(correction, motion.armed_sprint * 0.82)))
 	var chest_yaw := clampf(yaw - clampf(yaw, -0.65, 0.65), -0.75, 0.75) - twist
 	if _chest >= 0:
 		_rotate_bone(skeleton, _chest, body_to_skeleton * Basis(Vector3.UP, chest_yaw) * body_to_skeleton.inverse())

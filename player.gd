@@ -73,6 +73,7 @@ var avatar_arms: Skeleton3D
 var remote_holding := false
 var remote_look := Vector2.ZERO
 var target_look := Vector2.ZERO
+var target_aim := 0.0
 var name_tag: Label3D
 var cam_yaw: Node3D
 var cam_pitch: Node3D
@@ -153,7 +154,7 @@ var _pump_needed := false # loaded an empty shotgun: pump once the shells are in
 var _pump_at := 0
 var _last_shot := 0
 var _aim := 0.0 # 0 at the hip, 1 looking down the sights
-var _lowered := 0.0 # sprinting or up against a wall
+var _lowered := 0.0 # clearance against a wall
 var _equip := 1.0 # 0 when the gun comes out, 1 once it's up
 var _reload_pose := 0.0
 var _kick := Vector2.ZERO # recoil spring: x back, y up
@@ -216,15 +217,16 @@ func _process(delta: float) -> void:
 		var weight := 1.0 - exp(-REMOTE_SMOOTHING * delta)
 		remote_look.x = lerp_angle(remote_look.x, target_look.x, weight)
 		remote_look.y = lerpf(remote_look.y, target_look.y, weight)
+		_aim = lerpf(_aim, target_aim, weight)
 		look = remote_look
 
 	var body_basis := body_pivot.get_global_transform_interpolated().basis.orthonormalized()
 	var posing := motion and motion.static_pose != &""
+	var armed := not _gun.is_empty() and is_instance_valid(_gun_model)
 	if reach:
 		reach.facing = body_basis
 		var aim := Basis.from_euler(Vector3(look.y, look.x, 0.0))
 		var holding := grabbing if is_multiplayer_authority() else remote_holding
-		var armed := not _gun.is_empty() and is_instance_valid(_gun_model)
 		if armed: # put away while knocked out, driving or posing
 			_gun_model.visible = health > 0 and driving_car.is_empty() and not posing
 			armed = _gun_model.visible
@@ -253,7 +255,7 @@ func _process(delta: float) -> void:
 
 	name_tag.position.y = move_toward(name_tag.position.y, 1.5 if crouched else 2.2, 5.0 * delta)
 	if look_modifier:
-		var twist: float = Guns.held(_gun).get("twist", 0.0) if health > 0 else 0.0
+		var twist: float = float(Guns.held(_gun).get("twist", 0.0)) * lerpf(0.55, 1.0, _aim) if armed else 0.0
 		look_modifier.twist = move_toward(look_modifier.twist, twist, delta * 2.5)
 		look_modifier.influence = 0.0 if posing else 1.0
 		look_modifier.facing = body_basis
@@ -263,6 +265,7 @@ func _process(delta: float) -> void:
 		var feet := avatar.stride if avatar and avatar.stride else stride
 		if feet:
 			feet.influence = 0.0 if posing else 1.0
+		motion.holding_weapon = armed
 		motion.update(current_anim, motion_velocity, crouched, delta)
 		_update_footsteps()
 
@@ -329,7 +332,7 @@ func _physics_process(delta: float) -> void:
 			resizer.clear()
 		var look := Vector2(cam_yaw.rotation.y, cam_pitch.rotation.x)
 		var held_prop := grab_prop if grabbing else ""
-		_receive_state.rpc(position, body_pivot.rotation.y, current_anim, motion_velocity, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, motion.phase if motion else 0.0, protogen, vclip, motion.static_pose if motion else &"")
+		_receive_state.rpc(position, body_pivot.rotation.y, current_anim, motion_velocity, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, motion.phase if motion else 0.0, protogen, vclip, motion.static_pose if motion else &"", _aim)
 	else:
 		var t := clampf(delta * REMOTE_SMOOTHING, 0.0, 1.0)
 		position = position.lerp(target_position, t)
@@ -339,7 +342,7 @@ func _physics_process(delta: float) -> void:
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _receive_state(new_position: Vector3, new_yaw: float, anim: int, travel: Vector2, look: Vector2,
 		new_crouched: bool, held_prop: String, held_part: int, held_point: Vector3, revision: int, gait_phase: float,
-		new_protogen: bool, flying: bool, pose: StringName) -> void:
+		new_protogen: bool, flying: bool, pose: StringName, aim_fraction: float) -> void:
 	if health == 0:
 		return
 	vclip = flying and props.session_rules.vclip
@@ -347,6 +350,7 @@ func _receive_state(new_position: Vector3, new_yaw: float, anim: int, travel: Ve
 	target_position = new_position
 	target_yaw = new_yaw
 	target_look = look
+	target_aim = clampf(aim_fraction, 0.0, 1.0) if is_finite(aim_fraction) else 0.0
 	if spawn_revision != revision:
 		spawn_revision = revision
 		_reset_motion()
@@ -1048,7 +1052,6 @@ func _place_gun(look: Vector2, delta: float) -> void:
 	world_pose.placement = _third_person_gun(spec, look)
 	world_pose.move_weapon = not _gun_in_view()
 	if world_pose.move_weapon:
-		_gun_model.global_transform = world_pose.placement
 		return
 
 	var view := _gun_view_transform(spec)
@@ -1069,27 +1072,28 @@ func _update_tool_beam() -> void:
 		_update_grab_visuals(_gun_model.effect_point("Muzzle"))
 
 
-# The gun in someone's hands as others see it (and you, in third person).
+# Orientation and world-space offset from the rig's shoulder anchor.
 func _third_person_gun(spec: Dictionary, look: Vector2) -> Transform3D:
-	var aim := Basis.from_euler(Vector3(look.y, look.x, 0.0))
-	var aiming := smoothstep(0.0, 1.0, _aim)
-	var place: Vector3 = spec.third
-	place = place.lerp(Vector3(0.1, -0.13, place.z + 0.04), aiming)
-	var low := smoothstep(0.0, 1.0, _lowered) * (1.0 - aiming)
-	var turn := Basis.from_euler(Vector3(-0.55 * low, 0.5 * low, 0.0))
-	var reload := smoothstep(0.0, 1.0, _reload_pose)
-	turn = turn * Basis.from_euler(Vector3(0.25 * reload, 0.3 * reload, 0.35 * reload))
-	place += Vector3(-0.05, 0.02, 0.06) * reload
-	var away := 1.0 - smoothstep(0.0, 1.0, _equip)
-	turn = turn * Basis(Vector3.RIGHT, -0.75 * away)
 	var kick: float = _gun_model.kick
-	turn = turn * Basis(Vector3.RIGHT, kick * 0.14)
-	place.z += kick * 0.04
-	return Transform3D(aim * turn, gun_eye() + aim * place)
+	var ready := maxf(smoothstep(0.0, 1.0, _aim), smoothstep(0.05, 0.6, kick))
+	if grabbing or remote_holding:
+		ready = 1.0
+	var carry := 1.0 - ready
+	var heading := Basis(Vector3.UP, look.x)
+	var place: Vector3 = spec.third
+	place += Vector3(0.0, -0.065, 0.012) * carry
+	var pitch := clampf(look.y - 0.20 * carry, -1.16, 1.12)
+	var turn := Basis.from_euler(Vector3(pitch, 0.13 * carry, -0.055 * carry))
+	var reload := smoothstep(0.0, 1.0, _reload_pose)
+	turn *= Basis.from_euler(Vector3(0.23, 0.18, 0.25) * reload)
+	place += Vector3(-0.024, -0.07, -0.04) * reload
+	var away := 1.0 - smoothstep(0.0, 1.0, _equip)
+	place.y -= 0.075 * away
+	turn *= Basis(Vector3.RIGHT, kick * 0.10 - 0.38 * away)
+	return Transform3D(heading * turn, heading * place)
 
 
-# Where the gun sits in camera space this frame: hip or sights, plus sprinting,
-# reloading, pulling it out, walking bob, mouse sway and recoil.
+# Where the gun sits in camera space: grip, sights, reloads, walking bob and recoil.
 func _gun_view_transform(spec: Dictionary) -> Transform3D:
 	var aim := smoothstep(0.0, 1.0, _aim)
 	var hip: Vector3 = spec.hip
@@ -1119,18 +1123,15 @@ func _update_gun_motion(delta: float) -> void:
 		_aim = 0.0
 		settings.aiming = false
 		return
-	var spec: Dictionary = Guns.held(_gun)
 	var now := Time.get_ticks_msec()
 	var busy := _reload_until > 0 or _shells_to_load > 0
 	var speed := Vector2(velocity.x, velocity.z).length()
-	var sprinting := is_on_floor() and speed > 6.5 and Input.is_key_pressed(KEY_SHIFT) and now - _last_shot > 450
 	var blocked := 0.0
 	if first_person:
 		var wall := _aim_ray(0.75)
 		if not wall.is_empty():
 			blocked = clampf((0.75 - camera.global_position.distance_to(wall.position)) / 0.35, 0.0, 1.0)
-	var lower_goal := maxf(1.0 if sprinting else 0.0, blocked)
-	_lowered = move_toward(_lowered, lower_goal, delta * 5.0)
+	_lowered = move_toward(_lowered, blocked, delta * 5.0)
 	var wants_aim: bool = Guns.DATA.has(_gun) and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
 			and not settings.menu_open and not settings.spawn_menu_open and not busy and _lowered < 0.5 and driving_car.is_empty() and not vclip
 	_aim = move_toward(_aim, 1.0 if wants_aim else 0.0, delta / 0.2)
@@ -1157,8 +1158,9 @@ func _update_gun_motion(delta: float) -> void:
 	_sway = _sway.lerp((Vector2(-_sway_input.x, _sway_input.y) * 0.00032).limit_length(0.03), 1.0 - exp(-14.0 * delta))
 	_sway_input = _sway_input.lerp(Vector2.ZERO, 1.0 - exp(-16.0 * delta))
 	if is_on_floor() and speed > 0.4:
-		_bob_phase += delta * (5.0 + speed * 1.05)
-		var amount := clampf(speed / 4.5, 0.0, 1.6)
+		var walking_speed := minf(speed, PlayerMotion.WALK_FORWARD_SPEED)
+		_bob_phase += delta * (5.0 + walking_speed * 1.05)
+		var amount := walking_speed / 4.5
 		_bob = _bob.lerp(Vector2(sin(_bob_phase) * 0.006, -absf(cos(_bob_phase)) * 0.008) * amount, 1.0 - exp(-12.0 * delta))
 	else:
 		_bob = _bob.lerp(Vector2(0.0, sin(Time.get_ticks_msec() * 0.0012) * 0.0015), 1.0 - exp(-6.0 * delta))
@@ -1576,6 +1578,7 @@ func set_avatar(asset: Dictionary) -> void:
 				feet.queue_free()
 			_avatar_weapon_pose = WeaponPose.new()
 			_avatar_weapon_pose.bone_map = asset.rig.bones
+			_avatar_weapon_pose.shoulder_anchored = true
 			avatar.skeleton.add_child(_avatar_weapon_pose)
 			_avatar_weapon_pose.modification_processed.connect(_on_world_weapon_pose.bind(_avatar_weapon_pose))
 			if view_arms:
@@ -1683,6 +1686,7 @@ func _build_body() -> void:
 		grab_pose = PlayerGrip.new()
 		skeleton.add_child(grab_pose)
 		_body_weapon_pose = WeaponPose.new()
+		_body_weapon_pose.shoulder_anchored = true
 		skeleton.add_child(_body_weapon_pose)
 		_body_weapon_pose.modification_processed.connect(_on_world_weapon_pose.bind(_body_weapon_pose))
 
