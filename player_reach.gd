@@ -7,7 +7,6 @@ const MAX_ELBOW_FLEXION := deg_to_rad(145.0)
 var hand: BoneAttachment3D
 var active_aim := Basis.IDENTITY
 var facing := Basis.IDENTITY
-var hand_targets: Array[Vector3] = [] # wrists (world space), right then left, while holding a gun
 var _aim_targets: Array[Node3D] = []
 var _reach_ranges: Array[Vector2] = []
 
@@ -47,7 +46,7 @@ func _connect_targets(index: int, target: Node3D, pole: Node3D) -> void:
 	set_pole_node(index, get_path_to(pole))
 
 
-func update_pose(aim: Basis, holding: bool, delta: float, brace_tool := false) -> void:
+func update_pose(aim: Basis, holding: bool, delta: float) -> void:
 	var forward_in_body := facing.transposed() * -aim.z
 	var yaw := clampf(atan2(-forward_in_body.x, -forward_in_body.z), -1.66, 1.66)
 	var pitch := clampf(asin(clampf(forward_in_body.y, -1.0, 1.0)), -1.20, 1.27)
@@ -65,14 +64,9 @@ func update_pose(aim: Basis, holding: bool, delta: float, brace_tool := false) -
 		var side := 1.0 if i == 0 else -1.0
 		var shoulder := skeleton.to_global(skeleton.get_bone_global_pose(get_root_bone(i)).origin)
 		var hand_offset := Vector3(side * (0.03 + 0.07 * level_aim), -0.10 if i == 0 else -0.16 - 0.05 * level_aim, -0.49 if i == 0 else -0.40)
-		if brace_tool and i == 1:
-			hand_offset = Vector3(0.22, -0.20, -0.44)
 		var reach_range := _reach_ranges[i]
-		if hand_targets.size() == 2:
-			_aim_targets[i * 2].global_position = hand_targets[i]
-		else:
-			var length := clampf(hand_offset.length(), reach_range.x, reach_range.y)
-			_aim_targets[i * 2].global_position = shoulder + active_aim * (hand_offset.normalized() * length)
+		var length := clampf(hand_offset.length(), reach_range.x, reach_range.y)
+		_aim_targets[i * 2].global_position = shoulder + active_aim * (hand_offset.normalized() * length)
 		# Keep the elbow bend below and outside the shoulder even at steep look angles.
 		_aim_targets[i * 2 + 1].global_position = shoulder + right * side * 0.38 + forward * 0.12 - Vector3.UP * 0.46
 

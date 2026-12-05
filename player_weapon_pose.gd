@@ -1,0 +1,168 @@
+extends SkeletonModifier3D
+
+const Limits := preload("res://player_joint_limits.gd")
+const GunModel := preload("res://gun_model.gd")
+const MIN_BEND := deg_to_rad(15.0)
+const MAX_BEND := deg_to_rad(155.0)
+
+var bone_map: Dictionary
+var weapon: GunModel
+var placement := Transform3D.IDENTITY
+var move_weapon := false
+var _arms: Array[Dictionary] = []
+
+
+func _ready() -> void:
+	var rig := get_skeleton()
+	for side in [".R", ".L"]:
+		var upper := _bone(rig, "DEF-upper_arm" + side)
+		var lower := _bone(rig, "DEF-forearm" + side)
+		var hand := _bone(rig, "DEF-hand" + side)
+		if mini(upper, mini(lower, hand)) < 0 or not _descends_from(rig, hand, lower) or not _descends_from(rig, lower, upper):
+			_arms.clear()
+			return
+
+		var rest := rig.get_bone_global_rest(hand)
+		var index := _bone(rig, "DEF-f_index.01" + side)
+		var pinky := _bone(rig, "DEF-f_pinky.01" + side)
+		var wrist := rest.origin
+		var length := wrist.distance_to(rig.get_bone_global_rest(lower).origin)
+		var fingers := (wrist - rig.get_bone_global_rest(lower).origin).normalized()
+		var back := (rig.global_basis.inverse() * Vector3.UP).slide(fingers).normalized()
+		var palm := fingers * length * 0.3
+		if index >= 0 and pinky >= 0:
+			var index_point := rig.get_bone_global_rest(index).origin
+			var pinky_point := rig.get_bone_global_rest(pinky).origin
+			var knuckles := (index_point + pinky_point) * 0.5 - wrist
+			var across := index_point - pinky_point
+			if knuckles.length_squared() > 0.000001 and knuckles.cross(across).length_squared() > 0.000000001:
+				fingers = knuckles.normalized()
+				back = fingers.cross(across).normalized() * (1.0 if side == ".R" else -1.0)
+				palm = knuckles * 0.67 - back * knuckles.length() * 0.20
+		if back.is_zero_approx():
+			back = Vector3.RIGHT.slide(fingers).normalized()
+
+		var digit_bones: Array[Array] = []
+		for digit in ["f_index", "f_middle", "f_ring", "f_pinky", "thumb"]:
+			var joints := []
+			var direction := fingers
+			for joint in 3:
+				var bone := _bone(rig, "DEF-%s.0%d%s" % [digit, joint + 1, side])
+				if bone < 0:
+					break
+				var next := _bone(rig, "DEF-%s.0%d%s" % [digit, joint + 2, side])
+				var joint_rest := rig.get_bone_global_rest(bone)
+				if next >= 0:
+					direction = (rig.get_bone_global_rest(next).origin - joint_rest.origin).normalized()
+				var inward := -back
+				if digit == "thumb" and index >= 0:
+					inward += (wrist + palm - joint_rest.origin).normalized()
+				var axis := joint_rest.basis.orthonormalized().transposed() * direction.cross(inward).normalized()
+				if not axis.is_zero_approx():
+					joints.append([bone, joint, axis, rig.get_bone_rest(bone).basis.get_rotation_quaternion()])
+			digit_bones.append(joints)
+		var hand_basis := rest.basis.orthonormalized().transposed()
+		_arms.append({"upper": upper, "lower": lower, "hand": hand, "digits": digit_bones,
+			"palm": Transform3D(hand_basis * Basis(back, fingers, back.cross(fingers)), hand_basis * palm)})
+
+
+func _bone(rig: Skeleton3D, bone_name: String) -> int:
+	return int(bone_map.get(bone_name, -1)) if not bone_map.is_empty() else rig.find_bone(bone_name)
+
+
+func _descends_from(rig: Skeleton3D, bone: int, ancestor: int) -> bool:
+	bone = rig.get_bone_parent(bone)
+	while bone >= 0 and bone != ancestor:
+		bone = rig.get_bone_parent(bone)
+	return bone == ancestor
+
+
+func usable() -> bool:
+	return _arms.size() == 2
+
+
+func shoulder_center() -> Vector3:
+	var rig := get_skeleton()
+	return (rig.get_bone_global_pose(_arms[0].upper).origin + rig.get_bone_global_pose(_arms[1].upper).origin) * 0.5
+
+
+func _process_modification() -> void:
+	if not usable() or not is_instance_valid(weapon) or not weapon.visible:
+		return
+	hold()
+
+
+func hold() -> void:
+	var rig := get_skeleton()
+	var frame := rig.global_transform.affine_inverse() * placement
+	var wrists: Array[Transform3D] = []
+	var shoulders := PackedVector3Array()
+	var reach := PackedVector2Array()
+	for side in 2:
+		var arm := _arms[side]
+		var palm: Transform3D = frame * weapon.palm_frame(side)
+		var wrist_basis := palm.basis.orthonormalized() * (arm.palm as Transform3D).basis.transposed()
+		wrists.append(Transform3D(wrist_basis, palm.origin - wrist_basis * arm.palm.origin))
+		var shoulder := rig.get_bone_global_pose(arm.upper).origin
+		var elbow := rig.get_bone_global_pose(arm.lower).origin
+		var wrist := rig.get_bone_global_pose(arm.hand).origin
+		var upper := shoulder.distance_to(elbow)
+		var lower := elbow.distance_to(wrist)
+		shoulders.append(shoulder)
+		reach.append(Vector2(Limits.hinge_reach(upper, lower, MAX_BEND), Limits.hinge_reach(upper, lower, MIN_BEND)))
+
+	# Slide the weapon as a unit whenever the animated shoulders can't reach both grips.
+	var offset := Vector3.ZERO
+	for _pass in 4:
+		for side in [1, 0]:
+			var line := wrists[side].origin + offset - shoulders[side]
+			offset += line.limit_length(reach[side].y) - line
+	if move_weapon:
+		frame.origin += offset
+		weapon.global_transform = rig.global_transform * frame
+	for side in 2:
+		var wrist := wrists[side]
+		wrist.origin += offset
+		_solve(rig, side, wrist, frame.basis.orthonormalized(), reach[side])
+
+
+func _solve(rig: Skeleton3D, side: int, wrist: Transform3D, facing: Basis, reach: Vector2) -> void:
+	var arm := _arms[side]
+	var upper := rig.get_bone_global_pose(arm.upper)
+	var lower := rig.get_bone_global_pose(arm.lower)
+	var hand := rig.get_bone_global_pose(arm.hand)
+	var line := wrist.origin - upper.origin
+	var axis := line.normalized() if not line.is_zero_approx() else -facing.z
+	var length := clampf(line.length(), reach.x, reach.y)
+	var a := lower.origin - upper.origin
+	var b := hand.origin - lower.origin
+	if a.is_zero_approx() or b.is_zero_approx() or length <= 0.00001:
+		return
+	var spread := 0.6 if side == 0 else -0.55
+	var pole := facing * Vector3(spread, -0.85, 0.28)
+	var bend := pole.slide(axis).normalized()
+	if bend.is_zero_approx():
+		bend = (facing.x * signf(spread)).slide(axis).normalized()
+	var along := (a.length_squared() - b.length_squared() + length * length) / (2.0 * length)
+	var elbow := axis * along + bend * sqrt(maxf(a.length_squared() - along * along, 0.0))
+	var lift := Quaternion(a.normalized(), elbow.normalized())
+	upper.basis = Basis(lift) * upper.basis
+	rig.set_bone_global_pose(arm.upper, upper)
+	lower = rig.get_bone_global_pose(arm.lower)
+	var lower_aim := (axis * length - elbow).normalized()
+	lower.basis = Basis(Quaternion((lift * b).normalized(), lower_aim)) * lower.basis
+	rig.set_bone_global_pose(arm.lower, lower)
+	hand = rig.get_bone_global_pose(arm.hand)
+	# Let the forearm turn with the grip so the sleeve doesn't twist at the wrist alone.
+	var turn := (wrist.basis * hand.basis.orthonormalized().transposed()).get_rotation_quaternion()
+	var twist := wrapf(2.0 * atan2(Vector3(turn.x, turn.y, turn.z).dot(lower_aim), turn.w), -PI, PI)
+	lower.basis = Basis(lower_aim, clampf(twist * 0.65, -1.05, 1.05)) * lower.basis
+	rig.set_bone_global_pose(arm.lower, lower)
+	hand = rig.get_bone_global_pose(arm.hand)
+	hand.basis = wrist.basis * Basis.from_scale(hand.basis.get_scale())
+	rig.set_bone_global_pose(arm.hand, hand)
+	var bends := weapon.curls(side)
+	for digit in arm.digits.size():
+		var curl: Vector3 = bends[digit]
+		for joint: Array in arm.digits[digit]:
+			rig.set_bone_pose_rotation(joint[0], joint[3] * Quaternion(joint[2], curl[joint[1]]))
