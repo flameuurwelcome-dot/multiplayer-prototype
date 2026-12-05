@@ -90,6 +90,8 @@ func _add_environment() -> void:
 	var world_env := WorldEnvironment.new()
 	world_env.environment = environment
 	world_env.set_meta("indoor", indoor)
+	world_env.set_meta("base_fog_density", environment.fog_density)
+	world_env.set_meta("base_volumetric_fog_density", environment.volumetric_fog_density)
 	world_env.add_to_group("world_environment")
 	add_child(world_env)
 

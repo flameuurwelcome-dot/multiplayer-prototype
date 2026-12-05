@@ -8,11 +8,13 @@ extends CanvasLayer
 signal leave_requested
 signal respawn_requested
 signal photo_requested
+signal pose_selected(pose: StringName)
 signal lobby_settings_closed
 signal avatar_requested(from_settings: bool)
 
 const InterfaceTheme := preload("res://interface_theme.tres")
 const Graphics := preload("res://graphics.gd")
+const PlayerMotion := preload("res://player_motion.gd")
 const CREDITS_PICTURE := preload("res://assets/credits_picture.webp")
 
 var settings # the shared settings object, handed to us by main.gd
@@ -26,6 +28,10 @@ var controls_back: Button
 var graphics_root: Control
 var graphics_done: Button
 var credits_root: Control
+var poses_root: Control
+var _pose_buttons := {}
+var _pose_mouse: Input.MouseMode
+var _pose_previous_menu := false
 var _preset_buttons := {} # preset name -> Button
 var _preset_note: Label
 var _graphics_widgets := {} # setting -> [control, option row from graphics.gd]
@@ -55,6 +61,7 @@ func _ready() -> void:
 	controls_root = _build_controls_screen()
 	graphics_root = _build_graphics_screen()
 	credits_root = _build_credits_screen()
+	poses_root = _build_poses_screen()
 	close_all()
 
 
@@ -62,7 +69,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo or key.keycode != KEY_ESCAPE:
 		return
-	if graphics_root.visible:
+	if poses_root.visible:
+		close_poses()
+	elif graphics_root.visible:
 		_close_graphics()
 	elif settings_root.visible:
 		_close_settings()
@@ -108,6 +117,7 @@ func close_all() -> void:
 	controls_root.hide()
 	graphics_root.hide()
 	credits_root.hide()
+	poses_root.hide()
 
 
 func open_settings(from_main_menu: bool) -> void:
@@ -123,7 +133,7 @@ func open_settings(from_main_menu: bool) -> void:
 
 # Shows one screen and hides all the others.
 func _reveal(screen: Control) -> void:
-	for other in [pause_root, settings_root, controls_root, graphics_root, credits_root]:
+	for other in [pause_root, settings_root, controls_root, graphics_root, credits_root, poses_root]:
 		if other != screen:
 			other.hide()
 	if screen_tween:
@@ -203,6 +213,7 @@ func _build_controls_screen() -> Control:
 			["Space", "Jump"],
 			["V", "Fly along your aim (Space up, Ctrl down)"],
 			["F5", "First / third person"],
+			["F1 / F2", "Toggle HUD / choose a pose"],
 		]],
 		["Tools", [
 			["1–9 / Scroll", "Switch tool"],
@@ -515,6 +526,53 @@ func _show_current_values() -> void:
 	sensitivity_field.set_value_no_signal(settings.mouse_sensitivity)
 	invert_y_box.set_pressed_no_signal(settings.invert_y)
 	fov_field.set_value_no_signal(settings.fov)
+
+
+func _build_poses_screen() -> Control:
+	var root := CenterContainer.new()
+	var box := _make_panel(root, "Poses", 380)
+	root.anchor_right = 0.0
+	root.offset_left = 12.0
+	root.offset_right = 452.0
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 6)
+	box.add_child(grid)
+	var labels := {&"": "Clear pose"}
+	labels.merge(PlayerMotion.STATIC_POSES)
+	for pose: StringName in labels:
+		var button := _add_button(grid, labels[pose], _select_pose.bind(pose))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_pose_buttons[pose] = button
+	_add_button(box, "Done", close_poses)
+	return root
+
+
+func open_poses(current_pose: StringName) -> void:
+	_pose_previous_menu = settings.menu_open
+	_pose_mouse = Input.mouse_mode
+	settings.menu_open = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_reveal(poses_root)
+	_show_pose_selection(current_pose)
+	_pose_buttons[current_pose].grab_focus()
+
+
+func close_poses() -> void:
+	poses_root.hide()
+	settings.menu_open = _pose_previous_menu
+	Input.mouse_mode = _pose_mouse
+
+
+func _select_pose(pose: StringName) -> void:
+	pose_selected.emit(pose)
+	_show_pose_selection(pose)
+
+
+func _show_pose_selection(pose: StringName) -> void:
+	for name in _pose_buttons:
+		_pose_buttons[name].theme_type_variation = &"AccentButton" if name == pose else &""
 
 
 # ---------------------------------------------------------------------------

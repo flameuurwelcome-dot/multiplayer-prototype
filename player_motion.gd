@@ -1,6 +1,21 @@
 extends Node
 
 const CLIPS := preload("res://assets/player_motion.res")
+const STATIC_POSES := {
+	&"pose_relaxed": "Relaxed",
+	&"pose_folded": "Arms crossed",
+	&"pose_hips": "Hands on hips",
+	&"pose_pockets": "Hands in pockets",
+	&"pose_at_ease": "At ease",
+	&"pose_sitting": "Chair sit",
+	&"pose_raised_hand": "Arm extended",
+	&"pose_celebrate": "Celebration",
+	&"pose_reach": "Reach",
+	&"pose_guard": "Guard",
+	&"pose_punch": "Punch",
+	&"pose_crouch": "Crouch",
+	&"pose_dance": "Dance step",
+}
 enum State { GROUND, TAKEOFF, AIR, LAND, FLY, SEATED, STRIKE }
 const STATES := [&"ground", &"takeoff", &"air", &"land", &"fly", &"seated", &"strike"]
 const DIRECTIONS := ["forward", "right", "back", "left"]
@@ -23,9 +38,11 @@ var steps := 0
 var lean := Vector2.ZERO
 var landing_drop := 0.0
 var settling := false
+var static_pose: StringName = &""
 
 var _tree: AnimationTree
 var _graph: AnimationNodeBlendTree
+var _inputs := STATES + STATIC_POSES.keys()
 var _profiles := {}
 var _state := -1
 var _velocity := Vector2.ZERO
@@ -66,20 +83,20 @@ func setup(player: AnimationPlayer) -> void:
 	_blend("ground", "standing", "crouched")
 
 	var transition := AnimationNodeTransition.new()
-	transition.input_count = STATES.size()
+	transition.input_count = _inputs.size()
 	transition.xfade_time = 0.15
 	var blend_curve := Curve.new()
 	blend_curve.add_point(Vector2.ZERO)
 	blend_curve.add_point(Vector2.ONE)
 	transition.xfade_curve = blend_curve
-	for i in STATES.size():
-		transition.set("input_%d/name" % i, STATES[i])
+	for i in _inputs.size():
+		transition.set("input_%d/name" % i, _inputs[i])
 		transition.set_input_reset(i, i != State.GROUND)
 		if i != State.GROUND:
-			_clip(STATES[i])
+			_clip(_inputs[i])
 	_graph.add_node(&"state", transition)
-	for i in STATES.size():
-		_graph.connect_node(&"state", i, STATES[i])
+	for i in _inputs.size():
+		_graph.connect_node(&"state", i, _inputs[i])
 	_graph.connect_node(&"output", 0, &"state")
 
 	_tree = AnimationTree.new()
@@ -142,6 +159,7 @@ func reset() -> void:
 	_landing_in_stride = false
 	_previous_state = -1
 	_state = -1
+	static_pose = &""
 	steps = 0
 
 
@@ -210,10 +228,11 @@ func update(state: int, travel: Vector2, low: bool, delta: float) -> void:
 	_tree.set("parameters/standing/blend_amount", moving)
 	_tree.set("parameters/crouched/blend_amount", moving)
 	_tree.set("parameters/ground/blend_amount", _crouch)
-	var pose := State.GROUND if state == State.LAND and _landing_in_stride else state
+	var locomotion := State.GROUND if state == State.LAND and _landing_in_stride else state
+	var pose := _inputs.find(static_pose) if static_pose != &"" else locomotion
 	if pose != _state:
 		_state = pose
-		_tree.set("parameters/state/transition_request", STATES[pose])
+		_tree.set("parameters/state/transition_request", _inputs[pose])
 	_tree.advance(delta)
 
 

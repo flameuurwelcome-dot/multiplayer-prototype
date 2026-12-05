@@ -2,7 +2,8 @@
 
 The source directory contains Neutral_{FW,BW,SW,FR,BR,SR,ID}.bvh and
 Crouched_{FW,BW,SW,ID}.bvh from 100STYLE, and the KinemIQ archive unpacked as
-kinemiq/GLB. Source credits are in assets/player_motion_credits.txt.
+kinemiq/GLB. The pose list below also names the other 100STYLE idles to download.
+Source credits are in assets/player_motion_credits.txt.
 Use NumPy and SciPy for the bake. Run the following from the project folder.
 
     tools/open-godot.sh --headless --script tools/pack_player_motion.gd -- rest /tmp/mannequin-rest.json
@@ -844,6 +845,31 @@ def bake(root, out, rest):
         ual, "Punch_cross_right_2", target, 0, 1, 0.46, True, 0.25
     )
     relax_standing_pose(target, *motions["idle"][:2])
+    poses = {
+        "relaxed": motions["idle"],
+        "crouch": motions["crouch_idle"],
+    }
+    for name, style in (
+        ("hips", "Akimbo"), ("pockets", "HandsInPockets"),
+        ("at_ease", "ArmsBehindBack"), ("raised_hand", "RaisedRightArm"),
+        ("celebrate", "ArmsAboveHead"),
+    ):
+        poses[name] = still_at(bvh(root / (style + "_ID.bvh")), target)
+    for name, source, frame in (
+        ("folded", "Idle_arms_folded_waiting", 0.43),
+        ("reach", "Action_interact", 0.46),
+        ("dance", "Action_dance", 0.38),
+        ("guard", "Block_with_the_sword", 0.48),
+        ("sitting", "Idle_sitting", 0.41),
+        ("punch", "Punch_cross_right_2", 0.25),
+    ):
+        poses[name] = ual_at(ual, source, target, frame, frame, 1.0)
+    for name, (rotations, positions, *_profile) in poses.items():
+        middle = len(positions) // 2
+        pose_rot = rotations[middle : middle + 1].copy()
+        pose_pos = positions[middle : middle + 1].copy()
+        ground_height(target, pose_rot, pose_pos)
+        motions["pose_" + name] = (pose_rot, pose_pos, 1.0, 0.0, [0.0, 0.0])
     write_animation(target, motions, out)
 
 

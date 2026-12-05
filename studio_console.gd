@@ -31,6 +31,7 @@ var _index := 0
 var _last_pointer := Vector2.ZERO
 var _setting_color := false
 var _queued_color: Dictionary
+var _hud_hidden := false
 
 
 func _ready() -> void:
@@ -118,17 +119,22 @@ func close() -> void:
 	if is_instance_valid(_player):
 		_player.settings.menu_open = false
 		_player.body_pivot.visible = _player.health > 0
-		_player.name_tag.visible = not _player.first_person and _player.health > 0
-		_player.combat.hud.show()
+		_player._update_name_tag_visibility()
+		_player.combat.hud.visible = not _player.settings.hud_hidden
 		_player.camera.make_current()
 		Input.mouse_mode = _previous_mouse
 	_player = null
-	_prompt.show()
+	_prompt.visible = not _hud_hidden
 	_display.gui_release_focus()
 	_display.notify_mouse_exited()
 	_stage_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	set_process(false)
 	set_process_input(false)
+
+
+func set_hud_hidden(hidden: bool) -> void:
+	_hud_hidden = hidden
+	_prompt.visible = not hidden and not is_instance_valid(_player)
 
 
 func _process(_delta: float) -> void:
@@ -146,6 +152,8 @@ func _fit_camera() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.keycode == KEY_F1:
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		close()
 		get_viewport().set_input_as_handled()
