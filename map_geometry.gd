@@ -64,6 +64,7 @@ func _finish(separate_emitters := false) -> void:
 		var tool: SurfaceTool = _walls[material]
 		tool.index()
 		var arrays := tool.commit_to_arrays()
+		var is_emitter: bool = emitters != null and material is StandardMaterial3D and material.emission_enabled and not material.has_meta(&"ambient_fill")
 		if material is StandardMaterial3D and material.uv1_triplanar and material.uv1_world_triplanar and _project_uvs(arrays, material):
 			if not _planar_materials.has(material):
 				var planar := material.duplicate() as StandardMaterial3D
@@ -73,9 +74,7 @@ func _finish(separate_emitters := false) -> void:
 				planar.uv1_offset = Vector3.ZERO
 				_planar_materials[material] = planar
 			material = _planar_materials[material]
-		var target := mesh
-		if emitters and material is StandardMaterial3D and material.emission_enabled:
-			target = emitters
+		var target := emitters if is_emitter else mesh
 		target.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		target.surface_set_material(target.get_surface_count() - 1, material)
 	if _gable_surface:

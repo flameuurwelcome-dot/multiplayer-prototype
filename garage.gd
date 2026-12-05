@@ -114,6 +114,7 @@ func _ambient_fill(material: StandardMaterial3D, energy: float) -> void:
 		material.emission_texture = material.albedo_texture
 		material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 	material.emission_energy_multiplier = energy
+	material.set_meta(&"ambient_fill", true)
 
 
 func set_shadow_quality(level: int, distance: float, atlas_size: int) -> void:
@@ -487,7 +488,6 @@ func _pier_light(at: Vector3, side: float) -> void:
 	light.distance_fade_begin = 33.0
 	light.distance_fade_length = 14.0
 	light.distance_fade_shadow = light.distance_fade_begin
-	light.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
 	light.shadow_enabled = false
 	_body.add_child(light)
 	_shadow_fixtures.append(light)
