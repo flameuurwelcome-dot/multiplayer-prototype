@@ -235,6 +235,15 @@ func run() -> void:
 	player.position = Vector3(0.0, 40.6, 0.0)
 	player.reset_physics_interpolation()
 	await _sample(player, 55)
+	await player.stride.modification_processed
+	var standing: Skeleton3D = player.footstep_skeleton
+	for foot in 2:
+		var leg: Vector4i = player.stride._legs[foot]
+		var thigh := standing.get_bone_global_pose(leg.y).origin - standing.get_bone_global_pose(leg.x).origin
+		var shin := standing.get_bone_global_pose(leg.z).origin - standing.get_bone_global_pose(leg.y).origin
+		assert(thigh.angle_to(shin) < deg_to_rad(11.0), "Waiting on level ground bent the standing knees.")
+		var sole: Vector3 = player.stride.foot_contact(foot, standing.global_transform)
+		assert(absf(sole.y - 40.218) < 0.01, "The standing foot drifted from level ground.")
 
 	_key(KEY_W, true)
 	await _sample(player, 60)

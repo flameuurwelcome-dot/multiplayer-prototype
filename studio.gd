@@ -21,11 +21,15 @@ var _shadow_layout: PackedInt32Array
 
 
 func _ready() -> void:
-	_shadow_layout = StudioLighting.reserve_shadow_slots(get_viewport())
+	_shadow_layout = StudioLighting.reserve_shadow_slots(get_viewport(), menu_preview)
 	var atmosphere := Atmosphere.new()
 	atmosphere.name = "Atmosphere"
 	atmosphere.indoor = true
 	add_child(atmosphere)
+	if menu_preview:
+		atmosphere.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		atmosphere.environment.ambient_light_color = Color("#bac7d1")
+		atmosphere.environment.ambient_light_energy = 0.39
 	lighting = StudioLighting.new()
 	lighting.name = "Lighting"
 	add_child(lighting)
@@ -96,7 +100,7 @@ func _build_room() -> void:
 		var stand_lens := _spot(wing + " stage stand", lens_position, lens_position - angle.z,
 				Color("#c5dfed"), 0.55, 7, 44)
 		_box(lens_position, Vector3(0.43, 0.39, 0.027), stand_lens, false, angle)
-	_finish()
+	_finish(true)
 
 
 func _build_cyclorama() -> void:
@@ -180,7 +184,7 @@ func _light_stage() -> void:
 			var fixture := Vector3(x * 0.955, 6.06, z)
 			_box(fixture, Vector3(2.08, 0.14, 0.42), _steel, false)
 			_box(fixture - Vector3.UP * 0.075, Vector3(1.97, 0.021, 0.32), lens, false)
-	_finish()
+	_finish(true)
 
 
 func _softbox(point: Vector3, target: Vector3, lens: StandardMaterial3D) -> void:
@@ -201,11 +205,12 @@ func _spot(label: String, at: Vector3, target: Vector3, tint: Color, energy: flo
 	light.spot_range = reach
 	light.spot_angle = angle
 	light.spot_angle_attenuation = 1.2
-	light.shadow_enabled = stage_shadows
+	light.light_bake_mode = Light3D.BAKE_DYNAMIC
+	light.shadow_enabled = stage_shadows or not menu_preview
 	light.shadow_blur = 2.0
+	if light.shadow_enabled:
+		light.add_to_group("studio_lights")
 	if stage_shadows:
-		# Reserve the studio's shadow maps for the front-stage key and rim.
-		light.add_to_group("studio_stage_lights")
 		light.shadow_normal_bias = 1.4
 		light.light_size = 0.14 if not menu_preview else 0.0
 	lighting.add_child(light)

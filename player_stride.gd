@@ -163,24 +163,30 @@ func _process_modification_with_delta(delta: float) -> void:
 		if _correction[foot].length_squared() > 0.000001:
 			var hip := skeleton.get_bone_global_pose(leg.x).origin
 			var knee := skeleton.get_bone_global_pose(leg.y).origin
-			var reach := hip.distance_to(knee) + knee.distance_to(ankle.origin) - 0.008
+			var reach := Limits.hinge_reach(hip.distance_to(knee), knee.distance_to(ankle.origin), MIN_KNEE_FLEXION)
 			var down := hip - ankle.origin - _correction[foot]
 			var height := down.dot(up_direction)
 			var vertical := sqrt(maxf(reach * reach - (down.length_squared() - height * height), 0.0))
 			drop = maxf(drop, (height - vertical) / up.length() * weight)
 
-	_pelvis_drop = lerpf(_pelvis_drop, minf(maxf(drop, motion.landing_drop), MAX_PELVIS_DROP), smooth)
-	if _pelvis_drop > 0.001:
+	var settle := minf(maxf(drop, motion.landing_drop), MAX_PELVIS_DROP)
+	if motion.grounded and motion.landing_drop == 0.0:
+		# A shared rise at both feet should lift the standing pose instead of bending both knees.
+		var rise := minf(_correction[0].dot(up_direction), _correction[1].dot(up_direction)) / up.length()
+		settle -= clampf(rise, 0.0, 0.035) * (1.0 - smoothstep(0.0, 0.25, motion.moving))
+	_pelvis_drop = lerpf(_pelvis_drop, settle, smooth)
+	var pelvis_offset := up * _pelvis_drop if absf(_pelvis_drop) > 0.001 else Vector3.ZERO
+	if not pelvis_offset.is_zero_approx():
 		var pelvis := skeleton.get_bone_global_pose(_pelvis)
-		pelvis.origin -= up * _pelvis_drop
+		pelvis.origin -= pelvis_offset
 		skeleton.set_bone_global_pose(_pelvis, pelvis)
 
 	for foot in 2:
-		if _correction[foot].length_squared() < 0.000001 and _pelvis_drop < 0.001:
+		if _correction[foot].length_squared() < 0.000001 and pelvis_offset.is_zero_approx():
 			continue
 		var world_rotation := Basis(Quaternion(Vector3.UP, _normal[foot]))
 		var basis := world.basis.orthonormalized()
-		_solve_leg(skeleton, foot, _correction[foot] + up * _pelvis_drop,
+		_solve_leg(skeleton, foot, _correction[foot] + pelvis_offset,
 			basis.inverse() * world_rotation * basis, forward)
 
 
