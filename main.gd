@@ -119,6 +119,7 @@ func _ready() -> void:
 
 	props = PropsScript.new()
 	props.name = "Props" # same name on every computer, so network messages find it
+	props.process_physics_priority = -1 # Update replicated chairs before their riders follow them.
 	add_child(props)
 	combat = Combat.new()
 	combat.name = "Combat"
@@ -209,7 +210,7 @@ func _input(event: InputEvent) -> void:
 				pause_menu.close_poses()
 			elif not settings.spawn_menu_open and (not settings.menu_open or photo_mode.active):
 				var player = players_root.get_node_or_null(str(multiplayer.get_unique_id()))
-				if player and player.motion and player.health > 0 and player.driving_car.is_empty():
+				if player and player.motion and player.health > 0 and player.seated_prop.is_empty():
 					pause_menu.open_poses(player.motion.static_pose)
 		_:
 			return
@@ -1018,7 +1019,7 @@ func _run_sandbox_command(text: String) -> void:
 				sandbox_console.write("Tools and guns added to your hotbar.")
 		"spawn":
 			if not props._is_known_kind(argument):
-				sandbox_console.write("Props: " + ", ".join(PropsScript.KINDS + ["car"]))
+				sandbox_console.write("Props: " + ", ".join(PropsScript.KINDS + ["car"] + PropsScript.Furniture.ITEMS.keys()))
 			else:
 				_on_spawn_requested(argument)
 		_:
@@ -1156,10 +1157,13 @@ func _run_items_test() -> void:
 	# Car: get in, drive with W, brake with Space, get out with E.
 	var car: String = find_kind.call("car")
 	var chassis: RigidBody3D = props.car_chassis(car)
-	props.request_enter_car(car)
+	me.global_position = chassis.to_global(Car.EXIT_SPOT)
+	me.reset_physics_interpolation()
+	await get_tree().create_timer(0.25).timeout
+	props.request_enter_seat(car)
 	await get_tree().create_timer(0.5).timeout
-	print("ITEMS TEST in car: driving_car=%s, collision off=%s, distance to seat %.2f, holding %s (shown: %s)" % [
-			me.driving_car, me.capsule_node.disabled, me.global_position.distance_to(chassis.global_transform * me.Car.SEAT),
+	print("ITEMS TEST in car: seat=%s, collision off=%s, distance to seat %.2f, holding %s (shown: %s)" % [
+			me.seated_prop, me.capsule_node.disabled, me.global_position.distance_to(chassis.global_transform * me.Car.SEAT),
 			me._gun, is_instance_valid(me._gun_model) and me._gun_model.visible])
 	var start := chassis.global_position
 	press.call(KEY_W, true)
@@ -1175,12 +1179,12 @@ func _run_items_test() -> void:
 	await get_tree().create_timer(1.5).timeout
 	press.call(KEY_SPACE, false)
 	print("ITEMS TEST drove the car %.1f m (car copy here), now %.2f m/s, me still seated: %s" % [
-			chassis.global_position.distance_to(start), chassis.linear_velocity.length(), me.driving_car == car])
+			chassis.global_position.distance_to(start), chassis.linear_velocity.length(), me.seated_prop == car])
 	press.call(KEY_E, true)
 	press.call(KEY_E, false)
 	await get_tree().create_timer(0.5).timeout
-	print("ITEMS TEST after E: driving_car='%s', collision off=%s, %.2f m from the car" % [
-			me.driving_car, me.capsule_node.disabled, me.global_position.distance_to(chassis.global_position)])
+	print("ITEMS TEST after E: seat='%s', collision off=%s, %.2f m from the car" % [
+			me.seated_prop, me.capsule_node.disabled, me.global_position.distance_to(chassis.global_position)])
 	get_tree().quit()
 
 
@@ -1213,7 +1217,7 @@ func _run_car_test() -> void:
 		await get_tree().physics_frame
 		heights.append(chassis.global_position.y)
 	print("CAR TEST parked: height %.3f..%.3f over half a second" % [heights.min(), heights.max()])
-	props._set_driver_as_host(car, 999)
+	props._set_seat_as_host(car, 999)
 	await drive.call(0.5, 0.0, 0.0, false)
 	report.call("after 0.5 s doing nothing")
 	for second in 6:
@@ -1239,7 +1243,7 @@ func _run_car_test() -> void:
 	chassis.global_transform = Transform3D(Basis(Vector3.FORWARD, PI), chassis.global_position + Vector3.UP * 1.5)
 	await drive.call(5.0, 0.0, 0.0, false)
 	report.call("5 s after being flipped onto its roof")
-	print("CAR TEST driver recorded as ", props._drivers.get(car, 0))
+	print("CAR TEST driver recorded as ", props._occupants.get(car, 0))
 	get_tree().quit()
 
 
