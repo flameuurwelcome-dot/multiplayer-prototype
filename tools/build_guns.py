@@ -845,8 +845,21 @@ def build_rifle(M):
     g.shape("Lower", M["steel_dark"], lambda bm: add_cylinder(bm, "y", (0.0, -0.002), -0.016, -0.005, 0.0172, segs=12), 0.0008)
     stock = [(-0.100, 0.0165), (-0.245, 0.0195), (-0.256, 0.016), (-0.258, -0.085), (-0.246, -0.092),
              (-0.205, -0.068), (-0.150, -0.034), (-0.120, -0.024), (-0.100, -0.022)]
-    g.shape("Lower", M["polymer"], lambda bm: add_prism(bm, stock, "x", -0.0185, 0.0185), 0.0075, 4,
-            cut=lambda bm: add_box(bm, (-0.03, -0.238, -0.074), (0.03, -0.214, -0.066)))
+    def stock_shape(bm):
+        add_prism(bm, stock, "x", -0.0185, 0.0185)
+        for v in bm.verts:  # full width around the buffer tube, a slim leg below it
+            v.co.x *= 1.0 - 0.38 * min(max((-0.012 - v.co.z) / 0.05, 0.0), 1.0)
+
+    def stock_cuts(bm):
+        add_box(bm, (-0.03, -0.238, -0.074), (0.03, -0.214, -0.066))  # sling slot
+        for side in (-1, 1):  # lightening pockets on both sides of the leg
+            add_prism(bm, [(-0.236, -0.026), (-0.19, -0.026), (-0.236, -0.06)], "x", *sorted((side * 0.0088, side * 0.03)))
+        add_cylinder(bm, "y", (0.0, -0.002), -0.15, -0.098, 0.0152, segs=24)  # open front around the tube
+
+    g.shape("Lower", M["polymer"], stock_shape, 0.0045, 3, cut=stock_cuts)
+    g.shape("Lower", M["steel_dark"], lambda bm: add_box(bm, (-0.0045, -0.152, -0.03), (0.0045, -0.112, -0.024)), 0.0012)  # adjustment latch
+    g.shape("Lower", M["polymer"], lambda bm: add_prism(bm, [(-0.215, 0.0195), (-0.13, 0.0175), (-0.125, 0.025), (-0.205, 0.028)],
+            "x", -0.0125, 0.0125), 0.003, 3)  # cheek rest
     g.shape("Lower", M["rubber"], lambda bm: add_prism(bm, [(-0.255, 0.0185), (-0.267, 0.0185), (-0.269, -0.090), (-0.255, -0.088)], "x", -0.0188, 0.0188), 0.004, 3)
 
     # Handguard (free-float tube with slots and a top rail), barrel, gas block hidden inside, flash hider.

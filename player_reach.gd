@@ -89,12 +89,18 @@ func build_view_arms(sources: Array, camera: Camera3D, rig: Skeleton3D = null,
 	var hands := [get_end_bone(0), get_end_bone(1)] if joints.is_empty() else [joints[1], joints[3]]
 	if -1 in elbows or -1 in hands:
 		return view_skeleton
-	var elbow_positions := PackedVector3Array()
-	var forearm_directions := PackedVector3Array()
+	# Start at the shoulders, so the whole arm shows when the gun puts an elbow on screen.
+	var starts := []
 	for i in elbows.size():
-		var elbow := skeleton.get_bone_global_rest(elbows[i]).origin
-		elbow_positions.append(elbow)
-		forearm_directions.append((skeleton.get_bone_global_rest(hands[i]).origin - elbow).normalized())
+		var upper := skeleton.get_bone_parent(elbows[i])
+		starts.append(upper if upper >= 0 else elbows[i])
+	var start_positions := PackedVector3Array()
+	var arm_directions := PackedVector3Array()
+	for i in elbows.size():
+		var start := skeleton.get_bone_global_rest(starts[i]).origin
+		var toward: int = elbows[i] if starts[i] != elbows[i] else hands[i]
+		start_positions.append(start)
+		arm_directions.append((skeleton.get_bone_global_rest(toward).origin - start).normalized())
 	for source: MeshInstance3D in sources:
 		if not source.mesh or not source.skin:
 			continue
@@ -106,7 +112,7 @@ func build_view_arms(sources: Array, camera: Camera3D, rig: Skeleton3D = null,
 			if bone < 0:
 				bone = skeleton.find_bone(source.skin.get_bind_name(bind_index))
 			while bone >= 0:
-				var side := elbows.find(bone)
+				var side := starts.find(bone)
 				if side != -1:
 					arm_binds[bind_index] = side + 1
 					break
@@ -136,8 +142,8 @@ func build_view_arms(sources: Array, camera: Camera3D, rig: Skeleton3D = null,
 						weight[side - 1] += weights[offset]
 				arm_vertices[vertex] = int(weight.x + weight.y > 0.5)
 				var side := 0 if weight.x > weight.y else 1
-				var arm_position := source_to_skeleton * vertices[vertex] - elbow_positions[side]
-				var fade := smoothstep(0.015, 0.12, arm_position.dot(forearm_directions[side]))
+				var arm_position := source_to_skeleton * vertices[vertex] - start_positions[side]
+				var fade := smoothstep(0.015, 0.12, arm_position.dot(arm_directions[side]))
 				colors[vertex] = Color(1.0, 1.0, 1.0, fade)
 			var triangles := PackedInt32Array()
 			for i in range(0, indices.size(), 3):

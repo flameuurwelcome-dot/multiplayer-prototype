@@ -1116,7 +1116,8 @@ func _show_pump() -> void:
 		_gun_model.pump(false)
 
 
-const VIEW_SHOULDERS := Vector3(0.0, -0.30, -0.025)
+const VIEW_SHOULDERS := Vector3(0.0, -0.30, -0.20)
+const VIEW_BLADE := 0.6 # the first-person shoulders turn, left one forward like a shooter's stance, so the support arm reaches
 
 
 # In first person the gun is a child of the camera; otherwise the body carries it.
@@ -1147,7 +1148,12 @@ func _place_gun(look: Vector2, delta: float) -> void:
 	if _view_weapon_pose and _view_weapon_pose.usable():
 		_frame_arms(Vector3.ZERO)
 		var arms := _view_weapon_pose.get_skeleton()
+		# Whatever the body's animation does to the torso (also when looking up or down), the view
+		# shoulders keep one level stance, so both grips stay within reach.
 		arms.basis = Basis(Vector3.RIGHT, look.y) * arms.basis
+		var line := (arms.basis * _view_weapon_pose.shoulder_line()).normalized()
+		var stance := Vector3(cos(VIEW_BLADE), 0.0, sin(VIEW_BLADE))
+		arms.basis = Basis(Quaternion(line, stance)) * arms.basis
 		arms.position += VIEW_SHOULDERS - arms.transform * _view_weapon_pose.shoulder_center()
 		_view_weapon_pose.weapon = _gun_model
 		_view_weapon_pose.placement = camera.global_transform * view
@@ -1196,7 +1202,7 @@ func _gun_view_transform(spec: Dictionary) -> Transform3D:
 	var hip: Vector3 = spec.hip
 	var sights: Vector3 = Vector3(0.0, -float(spec.get("eye_lift", 0.0)), -float(spec.ads_depth)) - _gun_model.marker("Sight")
 	var place := hip.lerp(sights, aim)
-	var turn := Basis(Vector3.UP, 0.035 * (1.0 - aim))
+	var turn := Basis(Vector3.UP, 0.06 * (1.0 - aim))
 	var low := smoothstep(0.0, 1.0, _lowered) * (1.0 - aim)
 	place += Vector3(-0.06, -0.07, 0.05) * low
 	turn = turn * Basis.from_euler(Vector3(-0.5 * low, 0.6 * low, 0.35 * low))
