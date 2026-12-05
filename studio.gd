@@ -1,6 +1,8 @@
 extends "res://map_geometry.gd"
 
 const Atmosphere := preload("res://atmosphere.gd")
+const StudioLighting := preload("res://studio_lighting.gd")
+const StudioConsole := preload("res://studio_console.gd")
 const SWEEP_FLOOR := 0.022
 const STAGE_MARK := Vector3(0.0, 0.117, -8.1)
 const CONCRETE := preload("res://assets/textures/concrete_floor_worn_001_diff_1k.jpg")
@@ -12,25 +14,46 @@ var _steel := _color_material(Color("#303437"))
 var _trim := _color_material(Color("#666964"))
 var _panel := _color_material(Color("#374548"))
 var _paint := _color_material(Color("#b49765"))
-var _practical := _color_material(Color("#ffd3a1"), true)
-var _diffuser := _color_material(Color("#c5dfed"), true)
+var menu_preview := false
+var lighting: StudioLighting
+var console: StudioConsole
+var _shadow_layout: PackedInt32Array
 
 
 func _ready() -> void:
+	_shadow_layout = StudioLighting.reserve_shadow_slots(get_viewport())
 	var atmosphere := Atmosphere.new()
 	atmosphere.name = "Atmosphere"
 	atmosphere.indoor = true
 	add_child(atmosphere)
+	lighting = StudioLighting.new()
+	lighting.name = "Lighting"
+	add_child(lighting)
 	_floor.albedo_color = Color("#aba8a2")
 	_floor.roughness = 0.67
 	_floor.normal_scale = 0.40
 	_plaster.albedo_color = Color("#707879")
 	_plaster.normal_scale = 0.20
+	_light_stage()
 	_build_room()
 	_build_cyclorama()
 	_build_turntable()
 	_build_rig()
-	_light_stage()
+	lighting.set_environment(atmosphere.environment)
+	if not menu_preview:
+		console = StudioConsole.new()
+		console.lighting = lighting
+		console.position = Vector3(0, 0, 15.8)
+		console.rotation.y = PI
+		add_child(console)
+		lighting.control_position = console.to_global(StudioConsole.CENTER)
+
+
+func _exit_tree() -> void:
+	if get_viewport():
+		for quadrant in _shadow_layout.size():
+			get_viewport().set_positional_shadow_atlas_quadrant_subdiv(quadrant, _shadow_layout[quadrant])
+	super._exit_tree()
 
 
 func _build_room() -> void:
@@ -38,19 +61,24 @@ func _build_room() -> void:
 	_box(Vector3(0, -0.22, 2), Vector3(34, 0.44, 32), _floor)
 	_box(Vector3(0, 7.36, 2), Vector3(34, 0.72, 32), _steel)
 	for side in [-1.0, 1.0]:
+		var wing := "Left" if side < 0.0 else "Right"
+		var rail_lens := _spot(wing + " wall strips", Vector3(side * 14.6, 5.2, 3.0),
+				Vector3(side * 16.5, 2.8, 3.0), Color("#ffd3a1"), 1.45, 18, 78)
+		var door_lens := _spot(wing + " bay wash", Vector3(side * 9.7, 5.2, -8.5),
+				Vector3(side * 12.0, 1.6, -13.6), Color("#f4d7b5"), 3.0, 13, 49)
 		_box(Vector3(side * 16.9, 3.5, 2), Vector3(0.28, 7.0, 32), _plaster)
 		_box(Vector3(0, 3.5, 2 + side * 15.9), Vector3(34, 7.0, 0.28), _plaster)
 		for i in 9:
 			var z := -12.0 + i * 3.45
 			_box(Vector3(side * 16.58, 3.5, z), Vector3(0.46, 7.0, 0.30), _steel)
 			_box(Vector3(side * 16.56, 1.95, z + 1.64), Vector3(0.12, 2.55, 2.65), _panel, false)
-			_box(Vector3(side * 16.46, 3.56, z + 1.64), Vector3(0.10, 0.13, 2.25), _practical, false)
+			_box(Vector3(side * 16.46, 3.56, z + 1.64), Vector3(0.10, 0.13, 2.25), rail_lens, false)
 		_box(Vector3(side * 7.12, 0.006, -8.6), Vector3(0.045, 0.012, 8), _paint, false)
 		_box(Vector3(side * 8.42, 2.70, -12.28), Vector3(2.5, 5.4, 0.28), _steel)
 		for slat in 9:
 			var x: float = side * (7.28 + slat * 0.285)
 			_box(Vector3(x, 2.70, -12.10), Vector3(0.18, 5.38, 0.11), _panel, false)
-		_box(Vector3(side * 7.06, 2.70, -12.02), Vector3(0.055, 4.55, 0.08), _practical, false)
+		_box(Vector3(side * 7.06, 2.70, -12.02), Vector3(0.055, 4.55, 0.08), door_lens, false)
 		_box(Vector3(side * 11.9, 0.61, -11.5), Vector3(3.5, 1.22, 1.42), _steel)
 		_box(Vector3(side * 11.9, 1.24, -11.5), Vector3(3.55, 0.10, 1.47), _trim, false)
 		for edge in [-1.0, 1.0]:
@@ -64,7 +92,10 @@ func _build_room() -> void:
 		_box(stand + Vector3.UP * 1.05, Vector3(0.085, 2.1, 0.085), _trim, false)
 		var angle := Basis.looking_at(Vector3(-side * 1.0, 0.20, 0.58))
 		_box(stand + Vector3.UP * 2.12, Vector3(0.56, 0.52, 0.40), _steel, false, angle)
-		_box(stand + Vector3.UP * 2.12 - angle.z * 0.21, Vector3(0.43, 0.39, 0.027), _diffuser, false, angle)
+		var lens_position := stand + Vector3.UP * 2.12 - angle.z * 0.21
+		var stand_lens := _spot(wing + " stage stand", lens_position, lens_position - angle.z,
+				Color("#c5dfed"), 0.55, 7, 44)
+		_box(lens_position, Vector3(0.43, 0.39, 0.027), stand_lens, false, angle)
 	_finish()
 
 
@@ -125,41 +156,44 @@ func _build_rig() -> void:
 	for z in [-10.45, -4.3, 3.7, 11.2]:
 		_box(Vector3(0, 6.36, z), Vector3(33.8, 0.29, 0.24), _steel)
 		_box(Vector3(0, 6.54, z), Vector3(33.8, 0.07, 0.54), _trim, false)
-		for x in [-10.5, 0.0, 10.5]:
-			_box(Vector3(x, 6.06, z), Vector3(2.08, 0.14, 0.42), _steel, false)
-			_box(Vector3(x, 5.985, z), Vector3(1.97, 0.021, 0.32), _diffuser, false)
-	for side in [-1.0, 1.0]:
-		# The angled softboxes are built around their light axes.
-		var point := Vector3(side * 5.15, 4.75, -3.65 if side < 0.0 else -10.85)
-		var aim := Basis.looking_at(STAGE_MARK + Vector3.UP - point)
-		_box(Vector3(point.x, 5.70, point.z), Vector3(0.14, 1.35, 0.14), _steel, false)
-		_box(point + aim.z * 0.20, Vector3(2.22, 1.30, 0.38), _steel, false, aim)
-		_box(point, Vector3(2.06, 1.14, 0.045), _diffuser, false, aim)
 	_finish()
 
 
 func _light_stage() -> void:
+	_begin("LightHousings", Vector3.ZERO)
 	var subject := STAGE_MARK + Vector3.UP
-	_spot("Key", Vector3(-5.15, 4.75, -3.65), subject, Color("#ffe0bb"), 4.2, 15, 36, true)
-	_spot("Rim", Vector3(5.15, 4.75, -10.85), subject, Color("#a8dfff"), 5.3, 15, 33)
-	_spot("Fill", Vector3(3.0, 3.25, -3.0), subject, Color("#d8e5ff"), 1.2, 11, 43)
-	_spot("BackdropWash", Vector3(1.4, 5.7, -8.7), Vector3(-0.6, 1.6, -12.0), Color("#aacbdf"), 1.55, 10, 48)
-	for side in [-1.0, 1.0]:
-		var at := Vector3(side * 9.7, 5.2, -8.5)
-		_spot("EquipmentWash", at, Vector3(side * 12.0, 1.6, -13.6), Color("#f4d7b5"), 3.0, 13, 49)
-	for z in [-10.45, 3.7, 11.2]:
+	var key := Vector3(-5.15, 4.75, -3.65)
+	var rim := Vector3(5.15, 4.75, -10.85)
+	_softbox(key, subject, _spot("Stage key", key, subject, Color("#ffe0bb"), 4.2, 15, 36, true))
+	_softbox(rim, subject, _spot("Stage rim", rim, subject, Color("#a8dfff"), 5.3, 15, 33, true))
+	_spot("Stage fill", Vector3(3.0, 3.25, -3.0), subject, Color("#d8e5ff"), 1.2, 11, 43)
+	_spot("Backdrop wash", Vector3(1.4, 5.7, -8.7), Vector3(-0.6, 1.6, -12.0), Color("#aacbdf"), 1.55, 10, 48)
+	for row in 3:
+		var z: float = [-10.45, 3.7, 11.2][row]
 		for x in [-11.0, 0.0, 11.0]:
 			if x == 0.0 and z < 0.0:
 				continue
 			var at := Vector3(x, 5.91, z)
-			_spot("HouseLight", at, at + Vector3(0.0, -5.0, 0.05), Color("#e5dccd"), 3.1, 14, 58,
-					x == 0.0 and z == 3.7)
+			var wing := "Left" if x < 0.0 else ("Right" if x > 0.0 else "Center")
+			var lens := _spot("Ceiling %d · %s" % [row + 1, wing], at,
+					at + Vector3(0.0, -5.0, 0.05), Color("#e5dccd"), 3.1, 14, 58)
+			var fixture := Vector3(x * 0.955, 6.06, z)
+			_box(fixture, Vector3(2.08, 0.14, 0.42), _steel, false)
+			_box(fixture - Vector3.UP * 0.075, Vector3(1.97, 0.021, 0.32), lens, false)
+	_finish()
+
+
+func _softbox(point: Vector3, target: Vector3, lens: StandardMaterial3D) -> void:
+	var aim := Basis.looking_at(target - point)
+	_box(Vector3(point.x, 5.70, point.z), Vector3(0.14, 1.35, 0.14), _steel, false)
+	_box(point + aim.z * 0.20, Vector3(2.22, 1.30, 0.38), _steel, false, aim)
+	_box(point, Vector3(2.06, 1.14, 0.045), lens, false, aim)
 
 
 func _spot(label: String, at: Vector3, target: Vector3, tint: Color, energy: float,
-		reach: float, angle: float, shadows := false) -> void:
+		reach: float, angle: float, stage_shadows := false) -> StandardMaterial3D:
 	var light := SpotLight3D.new()
-	light.name = label
+	light.name = "Fixture%d" % lighting.fixture_names.size()
 	light.position = at - (at - target).normalized() * 0.065
 	light.basis = Basis.looking_at(target - at)
 	light.light_color = tint
@@ -167,9 +201,12 @@ func _spot(label: String, at: Vector3, target: Vector3, tint: Color, energy: flo
 	light.spot_range = reach
 	light.spot_angle = angle
 	light.spot_angle_attenuation = 1.2
-	light.shadow_enabled = shadows
+	light.shadow_enabled = stage_shadows
 	light.shadow_blur = 2.0
-	light.light_size = 0.17 if shadows else 0.0
-	light.set_meta("shadow_fixture", shadows)
-	light.add_to_group("industrial_lights")
-	add_child(light)
+	if stage_shadows:
+		# Reserve the studio's shadow maps for the front-stage key and rim.
+		light.add_to_group("studio_stage_lights")
+		light.shadow_normal_bias = 1.4
+		light.light_size = 0.14 if not menu_preview else 0.0
+	lighting.add_child(light)
+	return lighting.register(light, label)

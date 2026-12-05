@@ -133,6 +133,7 @@ var spawn_position: Vector3
 var spawn_revision := 0
 var combat: Node3D
 var health := 100
+var photo_view := false
 var _blaster := ""
 var _blaster_model: Node3D
 var _fire_held := false
@@ -200,7 +201,7 @@ func _process(delta: float) -> void:
 		grab_pose.target = grab_body.to_global(grab_local_point) if is_instance_valid(grab_body) else Vector3.INF
 		grab_pose.influence = reach.influence
 	if view_arms:
-		var showing := health > 0 and first_person and (grabbing or not _blaster.is_empty())
+		var showing := health > 0 and first_person and not photo_view and (grabbing or not _blaster.is_empty())
 		view_arms.visible = showing and not avatar_arms
 		if avatar_arms:
 			avatar_arms.visible = showing
@@ -326,7 +327,7 @@ func respawn() -> void:
 func set_player_health(next_health: int, respawned: bool) -> void:
 	health = next_health
 	body_pivot.visible = health > 0
-	name_tag.visible = health > 0 and (not is_multiplayer_authority() or not first_person)
+	_update_name_tag_visibility()
 	if respawned:
 		_reset_motion()
 		if is_multiplayer_authority():
@@ -787,13 +788,18 @@ func _clear_weld_selection() -> void:
 		grab_outline.clear()
 
 
-# E: get in/out of a car, or pick up a tool you're looking at.
+# E: interact with the object you're looking at.
 func _interact() -> void:
 	if driving_car != "":
 		props.request_exit_car()
 		return
-	var hit := _aim_at_prop(INTERACT_RANGE + (5.0 if not first_person else 0.0)) # third-person camera sits back
+	var hit := _aim_ray(INTERACT_RANGE + (5.0 if not first_person else 0.0)) # third-person camera sits back
 	if hit.is_empty() or hit.position.distance_to(global_position + Vector3.UP) > INTERACT_RANGE:
+		return
+	if hit.collider.has_meta("studio_console"):
+		hit.collider.get_parent().open(self)
+		return
+	if not hit.collider.has_meta("prop_name"):
 		return
 	var prop_name: String = hit.collider.get_meta("prop_name")
 	var kind: String = props.kind_of(prop_name)
@@ -1158,19 +1164,29 @@ func _set_first_person(on: bool) -> void:
 	first_person = on
 	camera.position = Vector3.ZERO if on else THIRD_PERSON_OFFSET
 	_update_body_visibility()
-	name_tag.visible = not on and health > 0
+	_update_name_tag_visibility()
 	var limits := FIRST_PERSON_PITCH if on else THIRD_PERSON_PITCH
 	cam_pitch.rotation.x = clampf(cam_pitch.rotation.x, limits.x, limits.y)
 
 
 func _update_body_visibility() -> void:
-	var shadow_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if first_person else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var shadow_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if first_person and not photo_view else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	for mesh in model_meshes:
 		mesh.visible = avatar == null
 		mesh.cast_shadow = shadow_mode
 	if avatar:
 		for mesh: MeshInstance3D in avatar.meshes:
 			mesh.cast_shadow = shadow_mode
+
+
+func _update_name_tag_visibility() -> void:
+	name_tag.visible = health > 0 and not photo_view and (not is_multiplayer_authority() or not first_person)
+
+
+func set_photo_view(active: bool) -> void:
+	photo_view = active
+	_update_name_tag_visibility()
+	_update_body_visibility()
 
 
 func set_avatar(asset: Dictionary) -> void:

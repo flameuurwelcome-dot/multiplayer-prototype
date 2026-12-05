@@ -1,4 +1,4 @@
-extends SubViewportContainer
+extends TextureRect
 
 const Studio := preload("res://studio.gd")
 const Mannequin := preload("res://assets/mannequin.glb")
@@ -25,16 +25,24 @@ var _elapsed := 0.0
 
 
 func _ready() -> void:
-	stretch = true
+	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_viewport = SubViewport.new()
+	_viewport.set_meta("studio_preview", true)
 	_viewport.own_world_3d = true
 	_viewport.gui_disable_input = true
 	_viewport.physics_object_picking = false
 	_viewport.msaa_3d = Viewport.MSAA_2X
+	_viewport.use_debanding = true
+	_viewport.anisotropic_filtering_level = Viewport.ANISOTROPY_16X
 	add_child(_viewport)
-	_viewport.add_child(Studio.new())
+	get_window().size_changed.connect(_resize_view)
+	_resize_view()
+	texture = _viewport.get_texture()
+	var room := Studio.new()
+	room.menu_preview = true
+	_viewport.add_child(room)
 
 	_mannequin = Mannequin.instantiate()
 	_mannequin.position = Studio.STAGE_MARK
@@ -70,7 +78,11 @@ func _ready() -> void:
 	_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	visibility_changed.connect(_sync_visibility)
 	_sync_visibility()
-	_frame_shot()
+
+
+func _resize_view() -> void:
+	# Canvas layout uses logical units. The render target follows the drawable.
+	_viewport.size = get_window().size.max(Vector2i(2, 2))
 
 
 func set_avatar(asset: Dictionary) -> void:

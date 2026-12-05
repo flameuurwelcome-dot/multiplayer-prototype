@@ -95,11 +95,13 @@ static func apply(s, viewport: Viewport) -> void:
 		sun.directional_shadow_max_distance = s.shadow_distance
 	for lamp: Light3D in viewport.get_tree().get_nodes_in_group("industrial_lights"):
 		lamp.shadow_enabled = s.shadows > 1 and lamp.get_meta("shadow_fixture", true)
+	for lamp: Light3D in viewport.get_tree().get_nodes_in_group("studio_stage_lights"):
+		lamp.shadow_enabled = s.shadows > 0
 
 	for world_env in viewport.get_tree().get_nodes_in_group("world_environment"):
 		var env: Environment = world_env.environment
 		var indoor: bool = world_env.get_meta("indoor", false)
-		env.ssao_enabled = s.ambient_occlusion
+		env.ssao_enabled = s.ambient_occlusion and not world_env.get_viewport().get_meta("studio_preview", false)
 		env.ssil_enabled = s.indirect_light and not indoor
 		env.sdfgi_enabled = s.global_illumination and not indoor
 		env.ssr_enabled = s.reflections and not indoor
