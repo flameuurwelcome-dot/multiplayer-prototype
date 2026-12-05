@@ -15,7 +15,7 @@ const ADJUSTMENTS := {
 var fixture_names := PackedStringArray()
 var control_position := Vector3.INF
 var blackout := false
-var _lights: Array[SpotLight3D] = []
+var _lights: Array[Array] = []
 var _lenses: Array[StandardMaterial3D] = []
 var _base: Array[Basis] = []
 var _defaults: Array[Dictionary] = []
@@ -33,12 +33,12 @@ static func reserve_shadow_slots(viewport: Viewport, menu_preview := false) -> P
 	return saved
 
 
-func register(light: SpotLight3D, caption: String) -> StandardMaterial3D:
+func register(light: SpotLight3D, caption: String, linked: Array[SpotLight3D]) -> StandardMaterial3D:
 	var index := _lights.size()
 	var lens := StandardMaterial3D.new()
 	lens.emission_enabled = true
 	lens.albedo_color = Color("#171b1e")
-	_lights.append(light)
+	_lights.append([light] + linked)
 	_lenses.append(lens)
 	_base.append(light.basis)
 	fixture_names.append(caption)
@@ -138,17 +138,19 @@ func _replace_fixture(index: int, state: Dictionary) -> void:
 
 
 func _apply(index: int) -> void:
-	var light := _lights[index]
 	var state := _states[index]
-	light.visible = state.enabled and not blackout
-	light.light_energy = state.intensity
-	light.light_color = state.color
-	light.spot_range = state.range
-	light.spot_angle = state.beam * 0.5
-	light.spot_angle_attenuation = state.edge
-	light.basis = Basis(Vector3.UP, deg_to_rad(state.pan)) * _base[index] * Basis(Vector3.RIGHT, deg_to_rad(state.tilt))
+	var enabled: bool = state.enabled and not blackout
+	var aim := Basis(Vector3.UP, deg_to_rad(state.pan)) * _base[index] * Basis(Vector3.RIGHT, deg_to_rad(state.tilt))
+	for light: SpotLight3D in _lights[index]:
+		light.visible = enabled
+		light.light_energy = state.intensity
+		light.light_color = state.color
+		light.spot_range = state.range
+		light.spot_angle = state.beam * 0.5
+		light.spot_angle_attenuation = state.edge
+		light.basis = aim
 	_lenses[index].emission = state.color
-	_lenses[index].emission_energy_multiplier = (sqrt(state.intensity) * 0.72) if light.visible else 0.0
+	_lenses[index].emission_energy_multiplier = (sqrt(state.intensity) * 0.72) if enabled else 0.0
 
 
 func _update_indirect_light() -> void:
