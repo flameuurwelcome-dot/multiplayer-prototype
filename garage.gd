@@ -8,9 +8,12 @@ const RAMP_X := 5.30
 const SHADOW_SLOTS := [0, 2, 3, 4, 6]
 const SHADOW_REFRESH := 0.15
 const SHADOW_HANDOFF := 0.70
+const STRUCTURE_LAYER := 1 << 18
+const BAKED_SHADOW_STRENGTH := 0.62
 
 var _shadow_fixtures: Array[Light3D] = []
 var _active_shadows: Array[Light3D] = []
+var _moving_shadow_lights: Dictionary[Light3D, Array] = {}
 var _shadow_limit := 0
 var _shadow_range := 0.0
 var _shadow_timer := 0.0
@@ -53,7 +56,7 @@ func set_shadow_quality(level: int, distance: float, atlas_size: int) -> void:
 	_shadow_timer = 0.0
 	if _shadow_limit == 0:
 		for lamp in _active_shadows:
-			lamp.shadow_enabled = false
+			_set_fixture_shadows(lamp, false)
 		_active_shadows.clear()
 
 
@@ -95,8 +98,35 @@ func _update_nearby_shadows(origin: Vector3) -> void:
 			break
 	for lamp in _active_shadows:
 		if lamp not in selected:
-			lamp.shadow_enabled = false
+			_set_fixture_shadows(lamp, false)
 	for lamp in selected:
 		if not lamp.shadow_enabled:
-			lamp.shadow_enabled = true
+			_set_fixture_shadows(lamp, true)
 	_active_shadows = selected
+
+
+func _set_fixture_shadows(lamp: Light3D, enabled: bool) -> void:
+	lamp.shadow_enabled = enabled
+	if not enabled:
+		for light: Light3D in _moving_shadow_lights.get(lamp, []):
+			lamp.remove_child(light)
+			light.queue_free()
+		_moving_shadow_lights.erase(lamp)
+		return
+	# Equal lights cancel on the bake. Moving casters block only the positive contribution.
+	var pair := []
+	for subtract: bool in [false, true]:
+		var light := lamp.duplicate(0) as Light3D
+		light.transform = Transform3D.IDENTITY
+		light.light_bake_mode = Light3D.BAKE_DISABLED
+		light.light_cull_mask = STRUCTURE_LAYER
+		light.shadow_caster_mask = 1
+		light.light_specular = 0.0
+		light.light_volumetric_fog_energy = 0.0
+		light.light_energy *= BAKED_SHADOW_STRENGTH
+		light.light_negative = subtract
+		light.shadow_enabled = not subtract
+		pair.append(light)
+	for light: Light3D in pair:
+		lamp.add_child(light)
+	_moving_shadow_lights[lamp] = pair

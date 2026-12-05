@@ -251,7 +251,7 @@ static func _hole(parent: Node, where: Vector3, normal: Vector3) -> void:
 	var decal := Decal.new()
 	decal.texture_albedo = _hole_texture
 	decal.size = Vector3(0.07, 0.06, 0.07) * randf_range(0.8, 1.15)
-	decal.cull_mask = 1 # world geometry only, not the guns in your hands
+	decal.cull_mask = 1 | (1 << 18) # World and baked garage geometry.
 	decal.upper_fade = 0.3
 	decal.lower_fade = 0.3
 	decal.distance_fade_enabled = true

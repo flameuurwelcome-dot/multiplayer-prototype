@@ -46,7 +46,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `assets/range/terrain.tscn`, `range_terrain.gd` | Terrain3D regions and native loading for older exports |
 | `meadow.gd`, `meadow_particles.gdshader`, `meadow.gdshader` | GPU-planted curved grass. Terrain3D paint layers and slopes control placement |
 | `scenes/maps/market_world.scn`, `scenes/maps/studio.tscn` | Editable Wide Awake Market and Studio, including their fixtures and environment |
-| `scenes/maps/garage.scn`, `garage.gd` | Editable five-deck garage with baked direct and bounced light. Nearby fixtures provide real-time light and shadows on moving objects |
+| `scenes/maps/garage.scn`, `garage.gd` | Editable five-deck garage with baked direct and bounced light, interior reflection probes and live shadows from moving objects |
 | `scenes/player/`, `scenes/props/` | Editable player, bot, vehicle, ragdoll, furniture and pickup templates. Chair `Seat` markers set hip position and recline |
 | `host_setup.gd`, `session_rules.gd`, `sandbox_console.gd` | Map and server setup, validated join rules, and the backtick console |
 | `atmosphere.gd`, `atmosphere.gdshader`, `clouds.gdshader` | Sun and moon clock, analytic atmospheric scattering, stars, and an animated, depth-tested cloud layer |
@@ -256,7 +256,7 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 - After editing garage geometry or fixtures, select **LightmapGI** in `garage.scn`,
   click **Bake Lightmaps**, and save the scene. The bake includes the hidden perimeter
   and ceiling lights. Keep `garage.lmbake` and its EXR atlas beside the scene.
-  Garage floors use visual layer 19 for the sedan's contact shadow decal.
+  Keep garage structure on visual layer 19 so the local shadow lights only cast from moving objects.
 - On-foot movement uses ground acceleration and friction, directional air acceleration,
   and a 0.28 m step height for static geometry.
 - Fullscreen is a borderless window the size of the screen (`settings.apply_display`), not

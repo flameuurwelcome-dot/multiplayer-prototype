@@ -30,6 +30,7 @@ func run() -> void:
 	for index in range(0, users.size(), 4):
 		baked_meshes[users[index]] = true
 	for mesh: MeshInstance3D in world.find_children("*", "MeshInstance3D"):
+		assert(mesh.layers == Garage.STRUCTURE_LAYER)
 		if mesh.gi_mode != GeometryInstance3D.GI_MODE_DISABLED:
 			assert(baked_meshes.has(lightmap.get_path_to(mesh)), "Missing garage lightmap for %s." % mesh.name)
 	for fixture: Light3D in world.find_children("*", "Light3D"):
@@ -55,6 +56,11 @@ func run() -> void:
 	var first_shadows: Array = world._active_shadows.duplicate()
 	assert(first_shadows.size() == 4)
 	assert(first_shadows[0].global_position.is_equal_approx(Vector3(21.8, 3.56, 0.0)))
+	for fixture: Light3D in first_shadows:
+		var pair: Array = world._moving_shadow_lights[fixture]
+		assert(pair.size() == 2 and pair[0].shadow_enabled and pair[1].light_negative)
+		assert(pair[0].shadow_caster_mask & Garage.STRUCTURE_LAYER == 0)
+		assert(pair[0].light_cull_mask == Garage.STRUCTURE_LAYER and pair[0].light_energy == pair[1].light_energy)
 	var raised_deck := 2.0 * Garage.RISE
 	world._update_nearby_shadows(Vector3(42.0, raised_deck + 0.50, 0.0))
 	assert(world._active_shadows.size() == 4)
@@ -63,6 +69,7 @@ func run() -> void:
 		assert(not lamp.shadow_enabled)
 	world.set_shadow_quality(0, 140.0, 0)
 	assert(world._active_shadows.is_empty() and root.positional_shadow_atlas_size == 0)
+	assert(world._moving_shadow_lights.is_empty())
 	for deck in Garage.DECKS:
 		var y := deck * Garage.RISE
 		for point: Vector2 in [Vector2(-23, 0), Vector2(42, 0), Vector2(0, 32)]:
@@ -104,8 +111,6 @@ func run() -> void:
 		var heading := Basis.IDENTITY if side > 0.0 else Basis(Vector3.UP, PI)
 		var prop: Node3D = game.props._spawn_as_host("car", Transform3D(heading, start), 1)
 		var chassis: RigidBody3D = game.props.car_chassis(prop.name)
-		var contact: Decal = chassis.get_node("GarageContactShadow")
-		assert(contact.visible and world.get_node("P1 East Parking/Slab/Mesh").layers & contact.cull_mask)
 		game.props._set_seat_as_host(prop.name, 999)
 		for frame in 600:
 			game.props._set_drive_input(999, prop.name, 0.60, 0.0, false)
