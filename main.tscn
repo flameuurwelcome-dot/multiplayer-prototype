@@ -114,6 +114,8 @@ text = "Settings"
 
 [node name="Quit" type="Button" parent="HUD/Lobby/Content/Actions/BottomRow"]
 layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"MenuAction"
 text = "Quit"
 
 [node name="HostSetup" parent="HUD/Lobby" instance=ExtResource("host_setup")]
