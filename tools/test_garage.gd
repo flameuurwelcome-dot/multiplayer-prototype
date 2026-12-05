@@ -19,17 +19,23 @@ func run() -> void:
 	await physics_frame
 	var world: Node3D = game.world
 	assert(world.scene_file_path == "res://scenes/maps/garage.scn")
+	var lightmap: LightmapGI = world.get_node("LightmapGI")
+	assert(lightmap.light_data and not lightmap.light_data.lightmap_textures.is_empty())
+	if DisplayServer.get_name() != "headless":
+		assert(not lightmap.light_data.get("probe_data").get("points", PackedVector3Array()).is_empty())
+	assert(not game.atmosphere.environment.sdfgi_enabled)
 	var parking := world.get_node("P1 East Parking")
-	var found_ambient_concrete := false
+	var baked_concrete := false
 	for visual in parking.find_children("*", "MeshInstance3D", true, false):
 		for surface in visual.mesh.get_surface_count():
 			var material: StandardMaterial3D = visual.mesh.surface_get_material(surface)
-			if material.has_meta(&"ambient_fill"):
-				found_ambient_concrete = found_ambient_concrete or material.albedo_texture == preload("res://assets/textures/garage/concrete_wall_009_color.jpg")
-				assert(visual.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
-				assert(visual.gi_mode == GeometryInstance3D.GI_MODE_STATIC)
-	assert(found_ambient_concrete)
+			if material.albedo_texture == preload("res://assets/textures/garage/concrete_wall_009_color.jpg") and visual.gi_mode == GeometryInstance3D.GI_MODE_STATIC:
+				assert(not material.emission_enabled)
+				assert(visual.mesh is PrimitiveMesh and visual.mesh.add_uv2)
+				baked_concrete = true
+	assert(baked_concrete)
 	var player = game.players_root.get_node("1")
+	assert(player.model_meshes[0].gi_mode == GeometryInstance3D.GI_MODE_DYNAMIC)
 	assert(world is Garage and game.atmosphere.indoor and not game.atmosphere.sun)
 	assert(player.spawn_position.is_equal_approx(world.player_spawn.position + Vector3.LEFT * 3.0))
 
@@ -105,7 +111,7 @@ func run() -> void:
 	assert(root.positional_shadow_atlas_size == original_atlas)
 	game.queue_free()
 	await process_frame
-	print("GARAGE: five enclosed decks, walkable stairs, camera clearance and nearest-fixture shadows passed.")
+	print("GARAGE: five enclosed decks, baked lighting, walkable stairs, camera clearance and nearest-fixture shadows passed.")
 	quit()
 
 

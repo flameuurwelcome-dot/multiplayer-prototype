@@ -15,7 +15,7 @@ import zipfile
 PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Files that make up the game. Imported assets (images, sounds) also need their
 # .import files and the .godot/imported cache, so those are included too.
-GAME_EXTENSIONS = (".gd", ".uid", ".tscn", ".scn", ".tres", ".gdshader", ".import", ".txt", ".json", ".cfg")
+GAME_EXTENSIONS = (".gd", ".uid", ".tscn", ".scn", ".tres", ".gdshader", ".lmbake", ".import", ".txt", ".json", ".cfg")
 SKIP_DIRS = {"dist", "tools", ".git", ".godot", "addons_disabled", "builds"}
 SKIP_FILES = {"project.godot", "export_presets.cfg", "README.md"}
 EXTRA_FILES = {
