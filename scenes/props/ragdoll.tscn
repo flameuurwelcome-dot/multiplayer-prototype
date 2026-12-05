@@ -1,0 +1,246 @@
+[gd_scene format=3]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_6c2dt"]
+size = Vector3(0.3, 0.2, 0.2)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_jmhsi"]
+size = Vector3(0.34, 0.42, 0.22)
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_ptby0"]
+radius = 0.115
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_w600h"]
+radius = 0.05
+height = 0.3
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_ckv4k"]
+radius = 0.045
+height = 0.36
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_wg0bm"]
+radius = 0.075
+height = 0.42
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_v3bpt"]
+radius = 0.06
+height = 0.5
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_tjnmk"]
+radius = 0.05
+height = 0.3
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_pxaeb"]
+radius = 0.045
+height = 0.36
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_ubq65"]
+radius = 0.075
+height = 0.42
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_rvi74"]
+radius = 0.06
+height = 0.5
+
+[node name="Ragdoll" type="Node3D" unique_id=1365346782]
+
+[node name="pelvis" type="RigidBody3D" parent="." unique_id=1668963045]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.96, 0)
+mass = 8.0
+gravity_scale = 1.28
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+angular_damp = 1.15
+
+[node name="Collision" type="CollisionShape3D" parent="pelvis" unique_id=1861819719]
+shape = SubResource("BoxShape3D_6c2dt")
+
+[node name="chest" type="RigidBody3D" parent="." unique_id=537964446]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.27, 0)
+mass = 12.0
+gravity_scale = 1.28
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+angular_damp = 1.15
+
+[node name="Collision" type="CollisionShape3D" parent="chest" unique_id=1850219883]
+shape = SubResource("BoxShape3D_jmhsi")
+
+[node name="head" type="RigidBody3D" parent="." unique_id=400102274]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.655, 0)
+mass = 4.0
+gravity_scale = 1.28
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+angular_damp = 1.15
+
+[node name="Collision" type="CollisionShape3D" parent="head" unique_id=597084439]
+shape = SubResource("SphereShape3D_ptby0")
+
+[node name="upper_arm_L" type="RigidBody3D" parent="." unique_id=1010948954]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.2, 1.304, 0)
+mass = 3.0
+gravity_scale = 1.28
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+angular_damp = 1.15
+
+[node name="Collision" type="CollisionShape3D" parent="upper_arm_L" unique_id=1145515541]
+shape = SubResource("CapsuleShape3D_w600h")
+
+[node name="lower_arm_L" type="RigidBody3D" parent="." unique_id=240264523]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.2, 0.987, 0)
+mass = 2.0
+gravity_scale = 1.28
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+angular_damp = 1.15
+
+[node name="Collision" type="CollisionShape3D" parent="lower_arm_L" unique_id=1341732705]
+shape = SubResource("CapsuleShape3D_ckv4k")
+
+[node name="upper_leg_L" type="RigidBody3D" parent="." unique_id=1584434592]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.089, 0.732, 0)
+mass = 6.0
+gravity_scale = 1.28
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+angular_damp = 1.15
+
+[node name="Collision" type="CollisionShape3D" parent="upper_leg_L" unique_id=2059422485]
+shape = SubResource("CapsuleShape3D_wg0bm")
+
+[node name="lower_leg_L" type="RigidBody3D" parent="." unique_id=1663098774]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.089, 0.282, 0)
+mass = 4.0
+gravity_scale = 1.28
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+angular_damp = 1.15
+
+[node name="Collision" type="CollisionShape3D" parent="lower_leg_L" unique_id=1340214723]
+shape = SubResource("CapsuleShape3D_v3bpt")
+
+[node name="upper_arm_R" type="RigidBody3D" parent="." unique_id=574046137]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.2, 1.304, 0)
+mass = 3.0
+gravity_scale = 1.28
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+angular_damp = 1.15
+
+[node name="Collision" type="CollisionShape3D" parent="upper_arm_R" unique_id=770269158]
+shape = SubResource("CapsuleShape3D_tjnmk")
+
+[node name="lower_arm_R" type="RigidBody3D" parent="." unique_id=971443106]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.2, 0.987, 0)
+mass = 2.0
+gravity_scale = 1.28
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+angular_damp = 1.15
+
+[node name="Collision" type="CollisionShape3D" parent="lower_arm_R" unique_id=781525546]
+shape = SubResource("CapsuleShape3D_pxaeb")
+
+[node name="upper_leg_R" type="RigidBody3D" parent="." unique_id=90656074]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.089, 0.732, 0)
+mass = 6.0
+gravity_scale = 1.28
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+angular_damp = 1.15
+
+[node name="Collision" type="CollisionShape3D" parent="upper_leg_R" unique_id=1577972277]
+shape = SubResource("CapsuleShape3D_ubq65")
+
+[node name="lower_leg_R" type="RigidBody3D" parent="." unique_id=69996273]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.089, 0.282, 0)
+mass = 4.0
+gravity_scale = 1.28
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+angular_damp = 1.15
+
+[node name="Collision" type="CollisionShape3D" parent="lower_leg_R" unique_id=1537620462]
+shape = SubResource("CapsuleShape3D_rvi74")
+
+[node name="@ConeTwistJoint3D@2411" type="ConeTwistJoint3D" parent="." unique_id=1126977704]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 1.06, 0)
+node_a = NodePath("../pelvis")
+node_b = NodePath("../chest")
+swing_span = 0.43633232
+twist_span = 0.34906584
+
+[node name="@ConeTwistJoint3D@2412" type="ConeTwistJoint3D" parent="." unique_id=502378406]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 1.54, 0)
+node_a = NodePath("../chest")
+node_b = NodePath("../head")
+swing_span = 0.6981317
+twist_span = 0.6981317
+
+[node name="@ConeTwistJoint3D@2413" type="ConeTwistJoint3D" parent="." unique_id=124141392]
+transform = Transform3D(-4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 0, 0, 1, -0.2, 1.441, 0)
+node_a = NodePath("../chest")
+node_b = NodePath("../upper_arm_L")
+swing_span = 1.4835298
+twist_span = 0.5235988
+
+[node name="@ConeTwistJoint3D@2414" type="ConeTwistJoint3D" parent="." unique_id=593250343]
+transform = Transform3D(-4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 0, 0, 1, -0.2, 1.167, 0)
+node_a = NodePath("../upper_arm_L")
+node_b = NodePath("../lower_arm_L")
+swing_span = 1.2217305
+twist_span = 0.17453292
+
+[node name="@ConeTwistJoint3D@2415" type="ConeTwistJoint3D" parent="." unique_id=859206216]
+transform = Transform3D(-4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 0, 0, 1, -0.089, 0.932, 0)
+node_a = NodePath("../pelvis")
+node_b = NodePath("../upper_leg_L")
+swing_span = 1.0471976
+twist_span = 0.2617994
+
+[node name="@ConeTwistJoint3D@2416" type="ConeTwistJoint3D" parent="." unique_id=1468851871]
+transform = Transform3D(-4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 0, 0, 1, -0.089, 0.532, 0)
+node_a = NodePath("../upper_leg_L")
+node_b = NodePath("../lower_leg_L")
+swing_span = 1.2217305
+twist_span = 0.08726646
+
+[node name="@ConeTwistJoint3D@2417" type="ConeTwistJoint3D" parent="." unique_id=405136571]
+transform = Transform3D(-4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 0, 0, 1, 0.2, 1.441, 0)
+node_a = NodePath("../chest")
+node_b = NodePath("../upper_arm_R")
+swing_span = 1.4835298
+twist_span = 0.5235988
+
+[node name="@ConeTwistJoint3D@2418" type="ConeTwistJoint3D" parent="." unique_id=1937737996]
+transform = Transform3D(-4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 0, 0, 1, 0.2, 1.167, 0)
+node_a = NodePath("../upper_arm_R")
+node_b = NodePath("../lower_arm_R")
+swing_span = 1.2217305
+twist_span = 0.17453292
+
+[node name="@ConeTwistJoint3D@2419" type="ConeTwistJoint3D" parent="." unique_id=785179235]
+transform = Transform3D(-4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 0, 0, 1, 0.089, 0.932, 0)
+node_a = NodePath("../pelvis")
+node_b = NodePath("../upper_leg_R")
+swing_span = 1.0471976
+twist_span = 0.2617994
+
+[node name="@ConeTwistJoint3D@2420" type="ConeTwistJoint3D" parent="." unique_id=180856483]
+transform = Transform3D(-4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 0, 0, 1, 0.089, 0.532, 0)
+node_a = NodePath("../upper_leg_R")
+node_b = NodePath("../lower_leg_R")
+swing_span = 1.2217305
+twist_span = 0.08726646

@@ -33,11 +33,8 @@ static func reserve_shadow_slots(viewport: Viewport, menu_preview := false) -> P
 	return saved
 
 
-func register(light: SpotLight3D, caption: String, linked: Array[SpotLight3D]) -> StandardMaterial3D:
+func register(light: SpotLight3D, caption: String, linked: Array[SpotLight3D], lens: StandardMaterial3D) -> void:
 	var index := _lights.size()
-	var lens := StandardMaterial3D.new()
-	lens.emission_enabled = true
-	lens.albedo_color = Color("#171b1e")
 	_lights.append([light] + linked)
 	_lenses.append(lens)
 	_base.append(light.basis)
@@ -50,7 +47,6 @@ func register(light: SpotLight3D, caption: String, linked: Array[SpotLight3D]) -
 	_defaults.append(initial)
 	_states.append(initial.duplicate())
 	_apply(index)
-	return lens
 
 
 func set_environment(environment: Environment) -> void:

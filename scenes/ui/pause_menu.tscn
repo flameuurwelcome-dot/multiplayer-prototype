@@ -1,0 +1,686 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://pause_menu.gd" id="1_r2cqe"]
+[ext_resource type="Theme" path="res://interface_theme.tres" id="2_ua1f3"]
+[ext_resource type="Texture2D" path="res://assets/credits_picture.webp" id="3_sgqga"]
+
+[node name="PauseMenu" type="CanvasLayer" unique_id=180223942]
+layer = 10
+script = ExtResource("1_r2cqe")
+
+[node name="Backdrop" type="ColorRect" parent="." unique_id=938038235]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.03, 0.035, 0.045, 0.76)
+
+[node name="PauseRoot" type="CenterContainer" parent="." unique_id=262382681]
+unique_name_in_owner = true
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme = ExtResource("2_ua1f3")
+
+[node name="PanelContainer" type="PanelContainer" parent="PauseRoot" unique_id=1193715997]
+layout_mode = 2
+
+[node name="VBoxContainer" type="VBoxContainer" parent="PauseRoot/PanelContainer" unique_id=606684265]
+custom_minimum_size = Vector2(320, 0)
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Paused" type="Label" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=694212260]
+layout_mode = 2
+theme_type_variation = &"TechnicalLabel"
+theme_override_font_sizes/font_size = 36
+text = "Paused"
+horizontal_alignment = 1
+
+[node name="MatchConnection" type="Label" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=1863392035]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"AccentLabel"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="MatchPlayers" type="Label" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=781065092]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+horizontal_alignment = 1
+
+[node name="ResumeButton" type="Button" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=627986310]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+theme_type_variation = &"AccentButton"
+text = "Resume"
+
+[node name="Respawn" type="Button" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=1769914268]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "Respawn"
+
+[node name="PhotoMode" type="Button" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=270029619]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "Photo Mode"
+
+[node name="PausePlayerModel" type="Button" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=1734477060]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "Player Model"
+
+[node name="Settings" type="Button" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=1925299127]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "Settings"
+
+[node name="Controls" type="Button" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=1340018894]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "Controls"
+
+[node name="HSeparator" type="HSeparator" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=253170823]
+layout_mode = 2
+
+[node name="HBoxContainer" type="HBoxContainer" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=447525655]
+layout_mode = 2
+
+[node name="LeaveGame" type="Button" parent="PauseRoot/PanelContainer/VBoxContainer/HBoxContainer" unique_id=521305696]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Leave game"
+
+[node name="Quit" type="Button" parent="PauseRoot/PanelContainer/VBoxContainer/HBoxContainer" unique_id=291689273]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Quit"
+
+[node name="Credits" type="Button" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=1187020594]
+unique_name_in_owner = true
+modulate = Color(1, 1, 1, 0.6)
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+theme_type_variation = &"MenuAction"
+theme_override_font_sizes/font_size = 13
+text = "Credits"
+
+[node name="SettingsRoot" type="CenterContainer" parent="." unique_id=152573752]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme = ExtResource("2_ua1f3")
+
+[node name="PanelContainer" type="PanelContainer" parent="SettingsRoot" unique_id=359280602]
+layout_mode = 2
+
+[node name="VBoxContainer" type="VBoxContainer" parent="SettingsRoot/PanelContainer" unique_id=1975849802]
+custom_minimum_size = Vector2(440, 0)
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Settings" type="Label" parent="SettingsRoot/PanelContainer/VBoxContainer" unique_id=12468877]
+layout_mode = 2
+theme_type_variation = &"TechnicalLabel"
+theme_override_font_sizes/font_size = 36
+text = "Settings"
+horizontal_alignment = 1
+
+[node name="GridContainer" type="GridContainer" parent="SettingsRoot/PanelContainer/VBoxContainer" unique_id=1734633979]
+layout_mode = 2
+theme_override_constants/h_separation = 18
+theme_override_constants/v_separation = 8
+columns = 2
+
+[node name="Camera" type="Label" parent="SettingsRoot/PanelContainer/VBoxContainer/GridContainer" unique_id=528858851]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "Camera"
+
+[node name="CameraChoice" type="OptionButton" parent="SettingsRoot/PanelContainer/VBoxContainer/GridContainer" unique_id=747739280]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+accessibility_name = "Camera"
+selected = 0
+item_count = 2
+popup/item_0/text = "Third person"
+popup/item_0/id = 0
+popup/item_1/text = "First person"
+popup/item_1/id = 1
+
+[node name="MouseSensitivity" type="Label" parent="SettingsRoot/PanelContainer/VBoxContainer/GridContainer" unique_id=491918393]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "Mouse sensitivity"
+
+[node name="SensitivityField" type="SpinBox" parent="SettingsRoot/PanelContainer/VBoxContainer/GridContainer" unique_id=622945447]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+accessibility_name = "Mouse sensitivity"
+step = 0.05
+allow_greater = true
+
+[node name="InvertMouseY" type="Label" parent="SettingsRoot/PanelContainer/VBoxContainer/GridContainer" unique_id=1960758599]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "Invert mouse Y"
+
+[node name="InvertYBox" type="CheckButton" parent="SettingsRoot/PanelContainer/VBoxContainer/GridContainer" unique_id=1701302985]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+accessibility_name = "Invert mouse Y"
+
+[node name="FieldOfView" type="Label" parent="SettingsRoot/PanelContainer/VBoxContainer/GridContainer" unique_id=483755654]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "Field of view"
+
+[node name="FovField" type="SpinBox" parent="SettingsRoot/PanelContainer/VBoxContainer/GridContainer" unique_id=1950513293]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+accessibility_name = "Field of view"
+min_value = 1.0
+max_value = 179.0
+value = 1.0
+suffix = "°"
+
+[node name="GraphicsAndDisplay" type="Button" parent="SettingsRoot/PanelContainer/VBoxContainer" unique_id=899065745]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "Graphics and display"
+
+[node name="SettingsPlayerModel" type="Button" parent="SettingsRoot/PanelContainer/VBoxContainer" unique_id=741687433]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "Player Model"
+
+[node name="HSeparator" type="HSeparator" parent="SettingsRoot/PanelContainer/VBoxContainer" unique_id=332217500]
+layout_mode = 2
+
+[node name="HBoxContainer" type="HBoxContainer" parent="SettingsRoot/PanelContainer/VBoxContainer" unique_id=462041613]
+layout_mode = 2
+
+[node name="Reset" type="Button" parent="SettingsRoot/PanelContainer/VBoxContainer/HBoxContainer" unique_id=120483879]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Reset"
+
+[node name="Done" type="Button" parent="SettingsRoot/PanelContainer/VBoxContainer/HBoxContainer" unique_id=998114619]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"AccentButton"
+text = "Done"
+
+[node name="ChangesSaveByThemselves_" type="Label" parent="SettingsRoot/PanelContainer/VBoxContainer" unique_id=690918817]
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+text = "Changes save by themselves."
+horizontal_alignment = 1
+
+[node name="ControlsRoot" type="CenterContainer" parent="." unique_id=116076067]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme = ExtResource("2_ua1f3")
+
+[node name="PanelContainer" type="PanelContainer" parent="ControlsRoot" unique_id=2058519037]
+layout_mode = 2
+
+[node name="VBoxContainer" type="VBoxContainer" parent="ControlsRoot/PanelContainer" unique_id=811790549]
+custom_minimum_size = Vector2(760, 0)
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Controls" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer" unique_id=2132054719]
+layout_mode = 2
+theme_type_variation = &"TechnicalLabel"
+theme_override_font_sizes/font_size = 36
+text = "Controls"
+horizontal_alignment = 1
+
+[node name="GridContainer" type="GridContainer" parent="ControlsRoot/PanelContainer/VBoxContainer" unique_id=1115519167]
+layout_mode = 2
+theme_override_constants/h_separation = 40
+theme_override_constants/v_separation = 18
+columns = 2
+
+[node name="VBoxContainer" type="VBoxContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer" unique_id=1845643802]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 0
+theme_override_constants/separation = 18
+
+[node name="VBoxContainer" type="VBoxContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer" unique_id=1429760696]
+layout_mode = 2
+
+[node name="Moving" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer" unique_id=1573344115]
+layout_mode = 2
+theme_type_variation = &"AccentLabel"
+text = "Moving"
+
+[node name="GridContainer" type="GridContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer" unique_id=828404371]
+layout_mode = 2
+theme_override_constants/h_separation = 16
+columns = 2
+
+[node name="Wasd" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer/GridContainer" unique_id=1724162261]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "WASD"
+
+[node name="Walk" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer/GridContainer" unique_id=1347758863]
+layout_mode = 2
+text = "Walk"
+
+[node name="Shift_Ctrl" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer/GridContainer" unique_id=202291100]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "Shift / Ctrl"
+
+[node name="Sprint_Crouch" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer/GridContainer" unique_id=304542354]
+layout_mode = 2
+text = "Sprint / crouch"
+
+[node name="Space" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer/GridContainer" unique_id=949597350]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "Space"
+
+[node name="Jump" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer/GridContainer" unique_id=1379334725]
+layout_mode = 2
+text = "Jump"
+
+[node name="V" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer/GridContainer" unique_id=2037486687]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "V"
+
+[node name="FlyAlongYourAim(spaceUp,CtrlDown)" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer/GridContainer" unique_id=1873005469]
+layout_mode = 2
+text = "Fly along your aim (Space up, Ctrl down)"
+
+[node name="F5" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer/GridContainer" unique_id=1288292284]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "F5"
+
+[node name="First_ThirdPerson" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer/GridContainer" unique_id=1877628306]
+layout_mode = 2
+text = "First / third person"
+
+[node name="F1_F2" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer/GridContainer" unique_id=2128405753]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "F1 / F2"
+
+[node name="ToggleHud_ChooseAPose" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer/GridContainer" unique_id=1695373726]
+layout_mode = 2
+text = "Toggle HUD / choose a pose"
+
+[node name="VBoxContainer2" type="VBoxContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer" unique_id=1113030169]
+layout_mode = 2
+
+[node name="Things" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2" unique_id=2085990887]
+layout_mode = 2
+theme_type_variation = &"AccentLabel"
+text = "Things"
+
+[node name="GridContainer" type="GridContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2" unique_id=2000804097]
+layout_mode = 2
+theme_override_constants/h_separation = 16
+columns = 2
+
+[node name="E" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=1104663160]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "E"
+
+[node name="PickUpATool_SitOrStand_EnterOrExitACar" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=147924935]
+layout_mode = 2
+text = "Pick up a tool / sit or stand / enter or exit a car"
+
+[node name="E_Space" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=1827073292]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "E / Space"
+
+[node name="RespawnWhenKnockedOut" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=1340450858]
+layout_mode = 2
+text = "Respawn when knocked out"
+
+[node name="G" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=1419080622]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "G"
+
+[node name="DropEquippedItem" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=225598353]
+layout_mode = 2
+text = "Drop equipped item"
+
+[node name="Q" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=1580984541]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "Q"
+
+[node name="SpawnMenu" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=36085592]
+layout_mode = 2
+text = "Spawn menu"
+
+[node name="Z" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=582287255]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "Z"
+
+[node name="UndoYourLastSpawn" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=1859262083]
+layout_mode = 2
+text = "Undo your last spawn"
+
+[node name="`" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=1976996471]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "`"
+
+[node name="SandboxConsole" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=702741863]
+layout_mode = 2
+text = "Sandbox console"
+
+[node name="VBoxContainer2" type="VBoxContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer" unique_id=1763546783]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 0
+theme_override_constants/separation = 18
+
+[node name="VBoxContainer" type="VBoxContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2" unique_id=568965391]
+layout_mode = 2
+
+[node name="Tools" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer" unique_id=746833665]
+layout_mode = 2
+theme_type_variation = &"AccentLabel"
+text = "Tools"
+
+[node name="GridContainer" type="GridContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer" unique_id=1237299498]
+layout_mode = 2
+theme_override_constants/h_separation = 16
+columns = 2
+
+[node name="1–9_Scroll" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=2132317881]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "1–9 / Scroll"
+
+[node name="SwitchTool" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=1755603608]
+layout_mode = 2
+text = "Switch tool"
+
+[node name="LeftClick" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=771764426]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "Left click"
+
+[node name="UseTool" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=1351322924]
+layout_mode = 2
+text = "Use tool"
+
+[node name="RightClick" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=1634826159]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "Right click"
+
+[node name="Freeze(gravityGun)_Hold(launcher)" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=368603608]
+layout_mode = 2
+text = "Freeze (Gravity Gun) / hold (Launcher)"
+
+[node name="HoldR" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=1104178864]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "Hold R"
+
+[node name="TurnWhatYou\'reHolding(+ctrlSnaps)" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=75508077]
+layout_mode = 2
+text = "Turn what you're holding (+Ctrl snaps)"
+
+[node name="Welder" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=458739829]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "Welder"
+
+[node name="ClickTwoPropsToWeld_RightClickToUnweld" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=115107691]
+layout_mode = 2
+text = "Click two props to weld. Right click to unweld."
+
+[node name="Scroll" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=923147632]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "Scroll"
+
+[node name="MoveWhatYou\'reHoldingCloser_Farther" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=2023513461]
+layout_mode = 2
+text = "Move what you're holding closer / farther"
+
+[node name="VBoxContainer2" type="VBoxContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2" unique_id=1334300589]
+layout_mode = 2
+
+[node name="Guns" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer2" unique_id=1095262612]
+layout_mode = 2
+theme_type_variation = &"AccentLabel"
+text = "Guns"
+
+[node name="GridContainer" type="GridContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer2" unique_id=1048311244]
+layout_mode = 2
+theme_override_constants/h_separation = 16
+columns = 2
+
+[node name="LeftClick" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer2/GridContainer" unique_id=160469874]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "Left click"
+
+[node name="Shoot(holdForTheRifle)" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer2/GridContainer" unique_id=1451662535]
+layout_mode = 2
+text = "Shoot (hold for the rifle)"
+
+[node name="RightClick" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer2/GridContainer" unique_id=1721052111]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "Right click"
+
+[node name="AimDownTheSights" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer2/GridContainer" unique_id=11537998]
+layout_mode = 2
+text = "Aim down the sights"
+
+[node name="R" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer2/GridContainer" unique_id=925904191]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "R"
+
+[node name="Reload" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer2/GridContainer" unique_id=645316662]
+layout_mode = 2
+text = "Reload"
+
+[node name="VBoxContainer3" type="VBoxContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2" unique_id=357698652]
+layout_mode = 2
+
+[node name="InACar" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3" unique_id=2125242269]
+layout_mode = 2
+theme_type_variation = &"AccentLabel"
+text = "In a car"
+
+[node name="GridContainer" type="GridContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3" unique_id=171492672]
+layout_mode = 2
+theme_override_constants/h_separation = 16
+columns = 2
+
+[node name="W_S" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=1439845185]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "W / S"
+
+[node name="Drive_Reverse" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=1019620815]
+layout_mode = 2
+text = "Drive / reverse"
+
+[node name="A_D" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=1460106561]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "A / D"
+
+[node name="Steer" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=297599078]
+layout_mode = 2
+text = "Steer"
+
+[node name="Space" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=1925593152]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "Space"
+
+[node name="Brake" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=379013284]
+layout_mode = 2
+text = "Brake"
+
+[node name="E" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=1944739517]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "E"
+
+[node name="GetOut" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=1083459486]
+layout_mode = 2
+text = "Get out"
+
+[node name="ControlsBack" type="Button" parent="ControlsRoot/PanelContainer/VBoxContainer" unique_id=729797093]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+theme_type_variation = &"AccentButton"
+text = "Back"
+
+[node name="GraphicsRoot" type="CenterContainer" parent="." unique_id=833779571]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme = ExtResource("2_ua1f3")
+
+[node name="PanelContainer" type="PanelContainer" parent="GraphicsRoot" unique_id=536808862]
+layout_mode = 2
+
+[node name="VBoxContainer" type="VBoxContainer" parent="GraphicsRoot/PanelContainer" unique_id=538735964]
+custom_minimum_size = Vector2(600, 0)
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Graphics" type="Label" parent="GraphicsRoot/PanelContainer/VBoxContainer" unique_id=1151905731]
+layout_mode = 2
+theme_type_variation = &"TechnicalLabel"
+theme_override_font_sizes/font_size = 36
+text = "Graphics"
+horizontal_alignment = 1
+
+[node name="PresetButtons" type="HBoxContainer" parent="GraphicsRoot/PanelContainer/VBoxContainer" unique_id=249404665]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="PresetNote" type="Label" parent="GraphicsRoot/PanelContainer/VBoxContainer" unique_id=262016155]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+horizontal_alignment = 1
+
+[node name="ScrollContainer" type="ScrollContainer" parent="GraphicsRoot/PanelContainer/VBoxContainer" unique_id=313473852]
+custom_minimum_size = Vector2(0, 380)
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="GraphicsOptions" type="VBoxContainer" parent="GraphicsRoot/PanelContainer/VBoxContainer/ScrollContainer" unique_id=1461516121]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="GraphicsDone" type="Button" parent="GraphicsRoot/PanelContainer/VBoxContainer" unique_id=163380531]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+theme_type_variation = &"AccentButton"
+text = "Done"
+
+[node name="CreditsRoot" type="CenterContainer" parent="." unique_id=568660223]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="TextureRect" type="TextureRect" parent="CreditsRoot" unique_id=1326891988]
+custom_minimum_size = Vector2(560, 560)
+layout_mode = 2
+texture = ExtResource("3_sgqga")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="PosesRoot" type="CenterContainer" parent="." unique_id=2052654532]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 9
+anchor_bottom = 1.0
+offset_left = 12.0
+offset_right = 452.0
+theme = ExtResource("2_ua1f3")
+
+[node name="PanelContainer" type="PanelContainer" parent="PosesRoot" unique_id=517686328]
+layout_mode = 2
+
+[node name="VBoxContainer" type="VBoxContainer" parent="PosesRoot/PanelContainer" unique_id=899661339]
+custom_minimum_size = Vector2(380, 0)
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Poses" type="Label" parent="PosesRoot/PanelContainer/VBoxContainer" unique_id=1206640046]
+layout_mode = 2
+theme_type_variation = &"TechnicalLabel"
+theme_override_font_sizes/font_size = 36
+text = "Poses"
+horizontal_alignment = 1
+
+[node name="PoseButtons" type="GridContainer" parent="PosesRoot/PanelContainer/VBoxContainer" unique_id=1190667252]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 6
+columns = 2
+
+[node name="PosesDone" type="Button" parent="PosesRoot/PanelContainer/VBoxContainer" unique_id=121228074]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "Done"

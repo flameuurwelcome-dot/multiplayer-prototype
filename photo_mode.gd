@@ -3,13 +3,12 @@ extends Node3D
 signal closed
 
 const SCREENSHOTS := "user://screenshots"
-const InterfaceTheme := preload("res://interface_theme.tres")
 const HELP := "WASD Move  ·  Space / Ctrl Up / Down  ·  Shift Faster  ·  Scroll Zoom  ·  F1 HUD  ·  F2 Poses  ·  F12 Save  ·  Esc Back"
 
 var active := false
-var _camera: Camera3D
-var _controls: CanvasLayer
-var _hint: Label
+@onready var _camera: Camera3D = %Camera
+@onready var _controls: CanvasLayer = %Controls
+@onready var _hint: Label = %Hint
 var _player: CharacterBody3D
 var _players: Node3D
 var _render_scale: float
@@ -18,23 +17,6 @@ var _hud_hidden := false
 
 
 func _ready() -> void:
-	_camera = Camera3D.new()
-	_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	add_child(_camera)
-	_controls = CanvasLayer.new()
-	_controls.layer = 15
-	add_child(_controls)
-	var frame := PanelContainer.new()
-	frame.theme = InterfaceTheme
-	frame.theme_type_variation = &"OverlayPanel"
-	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_controls.add_child(frame)
-	frame.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	frame.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	frame.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	frame.offset_bottom = -22
-	_hint = Label.new()
-	frame.add_child(_hint)
 	_controls.hide()
 	set_process(false)
 	set_process_input(false)

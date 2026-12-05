@@ -40,12 +40,14 @@ and grab them. Keep this file current: when something here stops being true, fix
 | File | What it is |
 |------|------------|
 | `boot.tscn` / `boot.gd` | Main scene. The auto-updater; changes to `main.tscn` when done |
-| `main.gd` | Main menu (one centered card; the Join box takes a room code or an IP), host/join, spawning players, notifications (top right), test modes |
-| `world.gd`, `industrial_yard.gd`, `spawn_pad.gd` | The map: Terrain3D terrain, chunked trees, industrial buildings and lights, test grid and driving bowl, mountains, sky and sun, the concrete spawn platform |
-| `assets/range/terrain.tscn`, `range_terrain.gd` | Editable Terrain3D Range terrain and native loading for older exports. Open the terrain scene in the editor to sculpt or paint it. |
-| `meadow.gd`, `meadow_particles.gdshader`, `meadow.gdshader` | GPU-planted, curved blade meshes with wind and distance LODs. The Terrain3D paint layers and slopes control placement. |
-| `market_world.gd`, `map_geometry.gd` | Wide Awake Market, with shared structure batching for the market and warehouses |
-| `garage.gd` | Enclosed five-deck Parking Garage with parking aisles, linked vehicle ramps, and a pedestrian stairwell |
+| `main.tscn`, `scenes/ui/` | Editable title screen, HUD, pause and graphics panels, spawn catalog, import dialogs and consoles |
+| `main.gd` | Session setup, hosting, joining and player lifecycles |
+| `scenes/maps/range.scn`, `world.gd` | Editable Range scene with terrain, test grid, bowl, spawn platform and industrial yard |
+| `assets/range/terrain.tscn`, `range_terrain.gd` | Terrain3D regions and native loading for older exports |
+| `meadow.gd`, `meadow_particles.gdshader`, `meadow.gdshader` | GPU-planted curved grass. Terrain3D paint layers and slopes control placement |
+| `scenes/maps/market_world.scn`, `scenes/maps/studio.tscn` | Editable Wide Awake Market and Studio, including their fixtures and environment |
+| `scenes/maps/garage.scn`, `garage.gd` | Editable five-deck garage with authored geometry, physics shapes, lights and spawn markers. The script prioritizes shadows near the camera |
+| `scenes/player/`, `scenes/props/` | Editable player, bot, vehicle, ragdoll, furniture and pickup templates. Chair `Seat` markers set hip position and recline |
 | `host_setup.gd`, `session_rules.gd`, `sandbox_console.gd` | Map and server setup, validated join rules, and the backtick console |
 | `atmosphere.gd`, `atmosphere.gdshader`, `clouds.gdshader` | Sun and moon clock, analytic atmospheric scattering, stars, and an animated, depth-tested cloud layer |
 | `forest.gd`, `tools/generate_trees.py` | Chunked Sapling firs with custom branch LODs, shadow meshes, and eight-view impostors baked by `tools/bake_tree_lods.gd` |
@@ -75,12 +77,12 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `interface_theme.tres` | Shared UI theme (FlimLick's). Use its type variations for new UI |
 | `assets/` | Mannequin model (Quaternius, CC0), Space Mono font (OFL), credits, the sky photo |
 | `protogen.gd` | Secret player look: an original protogen-style robot (visor face, ears, tail) pinned to mannequin bones. Toggled by the faint switch at the very bottom of the Graphics menu (`settings.protogen`), sent to everyone in `_receive_state` |
-| `donut.gd` | The very detailed donut prop (kind `donut`): mesh built once in code from a fixed seed |
+| `scenes/props/donut.scn` | Donut mesh, sprinkle instances, and compound collision |
 | `sfx.gd` | Recorded positional sounds, including the bomb blast. The host plays prop impacts and tool effects for everyone. Sources are in `assets/audio/SOURCES.md`. |
 | `tools/make_update.py` | Builds `dist/update-N.zip` + `dist/version.json` |
 | `export_presets.cfg` | Windows and Linux export presets (output in `builds/`) |
 
-Almost everything is built in code. The `.tscn` files are tiny.
+Static layouts live in scenes. Scripts handle session state, input, animation and gameplay.
 
 ## How the networking works
 
@@ -125,6 +127,15 @@ Almost everything is built in code. The `.tscn` files are tiny.
   and use that terrain for placement. Commit terrain edits with the update ZIP so peer
   collisions match.
 - Tested only with two copies on the same PC. Joining over the real internet is untested.
+
+## Editing authored scenes
+
+Open the map under `scenes/maps/`. Change its `PlayerSpawn` marker to move the two
+player spawn positions and its `StarterProps` marker to move the optional car and donut.
+In the garage, move a solid section by selecting its StaticBody3D so the mesh, collider,
+and occluder stay aligned. A new garage fixture can join the nearest-light shadow selection
+by adding it to the `garage_shadow_fixture` group. Host the map to preview gameplay.
+
 
 ## How updates reach players (read before publishing)
 

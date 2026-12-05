@@ -33,7 +33,7 @@ func run() -> void:
 		await create_timer(0.25).timeout
 		assert(player.seated_prop == str(chair.name) and player.capsule_node.disabled)
 		var stride = player.avatar.stride if player.avatar else player.stride
-		assert(await _check_pose(stride, body, Furniture.ITEMS[kind].seat), "Seat fit failed for " + kind)
+		assert(await _check_pose(stride, body, Furniture.seat_pose(body).seat), "Seat fit failed for " + kind)
 		if kind == "chair_lounge":
 			game._spawn_player(2)
 			guest = game.players_root.get_node("2")
@@ -44,7 +44,7 @@ func run() -> void:
 			assert(not model.has("error"))
 			player.set_avatar({"rig": model, "options": {"turn": 0}})
 			assert(player.avatar and player.avatar.stride)
-			assert(await _check_pose(player.avatar.stride, body, Furniture.ITEMS[kind].seat), "Imported avatar seat fit failed.")
+			assert(await _check_pose(player.avatar.stride, body, Furniture.seat_pose(body).seat), "Imported avatar seat fit failed.")
 			body.position += Vector3.UP * 0.4
 			body.rotate_y(0.6)
 			await create_timer(0.15).timeout

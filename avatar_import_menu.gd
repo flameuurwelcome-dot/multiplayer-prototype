@@ -3,7 +3,6 @@ extends CanvasLayer
 signal closed
 signal saved_model_changed
 
-const INTERFACE_THEME := preload("res://interface_theme.tres")
 const Model := preload("res://avatar_model.gd")
 const Converter := preload("res://avatar_converter.gd")
 const Workshop := preload("res://avatar_workshop.gd")
@@ -17,36 +16,36 @@ var in_game := false
 var _config := ConfigFile.new()
 var _converter: Converter
 var _workshop: Workshop
-var _workshop_url: LineEdit
-var _load_link: Button
-var _open_steam: Button
-var _model_picker: OptionButton
-var _variant_scroll: ScrollContainer
-var _variants: VBoxContainer
+@onready var _workshop_url: LineEdit = %WorkshopUrl
+@onready var _load_link: Button = %LoadLink
+@onready var _open_steam: Button = %OpenSteam
+@onready var _model_picker: OptionButton = %ModelPicker
+@onready var _variant_scroll: ScrollContainer = %VariantScroll
+@onready var _variants: VBoxContainer = %Variants
 var _skin_picker: OptionButton
 var _bodygroup_pickers := {}
-var _preview_model: Button
+@onready var _preview_model: Button = %PreviewModel
 var _choices: Array = []
 var _collection := false
 var _workshop_entry := {}
 var _roots := PackedStringArray()
 var _missing: Array = []
 var _steam_id := ""
-var _files: FileDialog
-var _blender_file: FileDialog
-var _export_file: FileDialog
-var _large_model: ConfirmationDialog
-var _choose: Button
-var _choose_blender: Button
-var _rotate: Button
-var _wear: Button
-var _default: Button
-var _export: Button
-var _status: Label
-var _title: Label
+@onready var _files: FileDialog = %Files
+@onready var _blender_file: FileDialog = %BlenderFile
+@onready var _export_file: FileDialog = %ExportFile
+@onready var _large_model: ConfirmationDialog = %LargeModel
+@onready var _choose: Button = %Choose
+@onready var _choose_blender: Button = %ChooseBlender
+@onready var _rotate: Button = %Rotate
+@onready var _wear: Button = %Wear
+@onready var _default: Button = %Default
+@onready var _export: Button = %Export
+@onready var _status: Label = %Status
+@onready var _title: Label = %Title
 var _blender: String
 var _preview: Node3D
-var _pivot: Node3D
+@onready var _pivot: Node3D = %Pivot
 var _dragging := false
 var _data := PackedByteArray()
 var _asset := {}
@@ -60,7 +59,6 @@ var _saved_rig := {}
 
 
 func _ready() -> void:
-	layer = 12
 	_config.load(PREFERENCES)
 	_blender = str(_config.get_value("tools", "blender", ""))
 	if not FileAccess.file_exists(_blender):
@@ -72,151 +70,27 @@ func _ready() -> void:
 	_workshop.status_changed.connect(func(message: String) -> void: _status.text = message)
 	add_child(_workshop)
 
-	var center := CenterContainer.new()
-	center.theme = INTERFACE_THEME
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var card := PanelContainer.new()
-	center.add_child(card)
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 12)
-	card.add_child(content)
-	var heading := Label.new()
-	heading.text = "Player Model"
-	heading.theme_type_variation = &"TechnicalLabel"
-	heading.add_theme_font_size_override("font_size", 27)
-	content.add_child(heading)
-	var link_row := HBoxContainer.new()
-	content.add_child(link_row)
-	_workshop_url = LineEdit.new()
-	_workshop_url.placeholder_text = "Garry’s Mod Workshop link"
-	_workshop_url.max_length = 2048
-	_workshop_url.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_workshop_url.text_submitted.connect(_load_workshop)
-	link_row.add_child(_workshop_url)
-	_load_link = _button(link_row, "Load Workshop", func() -> void: _load_workshop(_workshop_url.text))
-	_load_link.theme_type_variation = &"AccentButton"
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 16)
-	content.add_child(columns)
-	_build_preview(columns)
-
-	var controls := VBoxContainer.new()
-	controls.custom_minimum_size.x = 290
-	controls.add_theme_constant_override("separation", 8)
-	columns.add_child(controls)
-	_title = Label.new()
-	_title.theme_type_variation = &"AccentLabel"
-	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	controls.add_child(_title)
-	_model_picker = OptionButton.new()
-	_model_picker.fit_to_longest_item = false
-	_model_picker.custom_minimum_size.y = 34
+	_load_link.pressed.connect(func() -> void: _load_workshop(_workshop_url.text))
 	_model_picker.get_popup().max_size.y = 340
 	_model_picker.item_selected.connect(_select_workshop_model)
-	controls.add_child(_model_picker)
-	_variant_scroll = ScrollContainer.new()
-	_variant_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_variant_scroll.custom_minimum_size.y = 88
-	controls.add_child(_variant_scroll)
-	_variants = VBoxContainer.new()
-	_variants.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_variant_scroll.add_child(_variants)
-	_preview_model = _button(controls, "Preview model", _preview_workshop_model)
-	_open_steam = _button(controls, "Open in Steam", func() -> void: Workshop.open_in_steam(_steam_id))
-	controls.add_child(HSeparator.new())
-	_wear = _button(controls, "Use this model", _wear_model)
-	_wear.theme_type_variation = &"AccentButton"
-	_default = _button(controls, "Use mannequin", _use_default)
-	var preview_actions := HBoxContainer.new()
-	controls.add_child(preview_actions)
-	_rotate = _button(preview_actions, "Rotate 90°", _rotate_preview)
-	_export = _button(preview_actions, "Save GLB…", _open_export)
-	var local_actions := HBoxContainer.new()
-	controls.add_child(local_actions)
-	_choose = _button(local_actions, "Open file…", func() -> void: _files.popup_centered_ratio(0.78))
-	_choose_blender = _button(local_actions, "Blender location…", func() -> void: _blender_file.popup_centered_ratio(0.78))
-	var footer := HBoxContainer.new()
-	content.add_child(footer)
-	_status = Label.new()
-	_status.custom_minimum_size.y = 43
-	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.theme_type_variation = &"MutedLabel"
-	footer.add_child(_status)
-	_button(footer, "Back", dismiss)
-
-	_files = _file_dialog("Choose a player model", FileDialog.FILE_MODE_OPEN_FILE,
-			PackedStringArray(["*.mdl,*.glb,*.gma ; Player models and addons", "*.mdl ; Source model", "*.glb ; Binary glTF", "*.gma ; Garry’s Mod addon"]))
+	_preview_model.pressed.connect(_preview_workshop_model)
+	_open_steam.pressed.connect(func() -> void: Workshop.open_in_steam(_steam_id))
+	_wear.pressed.connect(_wear_model)
+	_default.pressed.connect(_use_default)
+	_rotate.pressed.connect(_rotate_preview)
+	_export.pressed.connect(_open_export)
+	_choose.pressed.connect(func() -> void: _files.popup_centered_ratio(0.78))
+	_choose_blender.pressed.connect(func() -> void: _blender_file.popup_centered_ratio(0.78))
+	%Back.pressed.connect(dismiss)
+	_pivot.get_parent().get_parent().gui_input.connect(_preview_input)
 	_files.file_selected.connect(_load_file)
-	_blender_file = _file_dialog("Choose the Blender executable", FileDialog.FILE_MODE_OPEN_FILE, PackedStringArray())
 	_blender_file.file_selected.connect(_set_blender)
-	_export_file = _file_dialog("Save converted GLB", FileDialog.FILE_MODE_SAVE_FILE, PackedStringArray(["*.glb ; Binary glTF"]))
 	_export_file.file_selected.connect(_save_glb)
-	_large_model = ConfirmationDialog.new()
-	_large_model.title = "Large player model"
-	_large_model.ok_button_text = "Do it anyway"
-	_large_model.dialog_autowrap = true
-	_large_model.exclusive = true
-	_large_model.theme = INTERFACE_THEME
 	_large_model.confirmed.connect(_equip_preview)
-	add_child(_large_model)
 	_update_controls()
 	hide()
 	set_process(false)
-
-
-func _build_preview(parent: Control) -> void:
-	var holder := SubViewportContainer.new()
-	holder.custom_minimum_size = Vector2(330, 336)
-	holder.stretch = true
-	holder.gui_input.connect(_preview_input)
-	parent.add_child(holder)
-	var viewport := SubViewport.new()
-	viewport.own_world_3d = true
-	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-	holder.add_child(viewport)
-
-	var atmosphere := WorldEnvironment.new()
-	atmosphere.environment = Environment.new()
-	atmosphere.environment.background_mode = Environment.BG_COLOR
-	atmosphere.environment.background_color = Color("#20252b")
-	atmosphere.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	atmosphere.environment.ambient_light_color = Color("#b0c5e2")
-	atmosphere.environment.ambient_light_energy = 0.55
-	viewport.add_child(atmosphere)
-
-	var key := DirectionalLight3D.new()
-	key.rotation_degrees = Vector3(-43, -37, 0)
-	key.light_energy = 1.25
-	viewport.add_child(key)
-	var fill := DirectionalLight3D.new()
-	fill.rotation_degrees = Vector3(-11, 142, 0)
-	fill.light_color = Color("#87a9d1")
-	fill.light_energy = 0.55
-	viewport.add_child(fill)
-
-	var base := MeshInstance3D.new()
-	var plinth := CylinderMesh.new()
-	plinth.top_radius = 0.93
-	plinth.bottom_radius = 0.97
-	plinth.height = 0.08
-	base.mesh = plinth
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color("#373f49")
-	material.roughness = 0.76
-	base.material_override = material
-	base.position.y = -0.04
-	viewport.add_child(base)
-
-	var camera := Camera3D.new()
-	camera.position = Vector3(0, 1.48, -4.28)
-	camera.fov = 34.0
-	viewport.add_child(camera)
-	camera.look_at(Vector3(0, 0.94, 0))
-	camera.make_current()
-	_pivot = Node3D.new()
-	viewport.add_child(_pivot)
 
 
 func open() -> void:
@@ -596,24 +470,3 @@ func _update_controls() -> void:
 	_wear.disabled = _asset.is_empty() or locked
 	_default.disabled = locked
 	_export.disabled = _asset.is_empty() or locked
-
-
-
-func _file_dialog(caption: String, mode: FileDialog.FileMode, filters: PackedStringArray) -> FileDialog:
-	var dialog := FileDialog.new()
-	dialog.title = caption
-	dialog.access = FileDialog.ACCESS_FILESYSTEM
-	dialog.file_mode = mode
-	dialog.filters = filters
-	add_child(dialog)
-	return dialog
-
-
-func _button(parent: Control, caption: String, callback: Callable) -> Button:
-	var button := Button.new()
-	button.text = caption
-	button.theme_type_variation = &"MenuAction"
-	button.custom_minimum_size.y = 34
-	button.pressed.connect(callback)
-	parent.add_child(button)
-	return button

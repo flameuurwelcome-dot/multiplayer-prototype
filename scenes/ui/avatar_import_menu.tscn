@@ -1,0 +1,246 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://avatar_import_menu.gd" id="1_ytiar"]
+[ext_resource type="Theme" path="res://interface_theme.tres" id="2_gb7b4"]
+
+[sub_resource type="Environment" id="Environment_cp1gk"]
+background_mode = 1
+background_color = Color(0.1254902, 0.14509805, 0.16862746, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.6901961, 0.77254903, 0.8862745, 1)
+ambient_light_energy = 0.55
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_2xoej"]
+albedo_color = Color(0.21568628, 0.24705882, 0.28627452, 1)
+roughness = 0.76
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_x5aih"]
+top_radius = 0.93
+bottom_radius = 0.97
+height = 0.08
+
+[node name="AvatarImportMenu" type="CanvasLayer" unique_id=2116272457]
+layer = 12
+script = ExtResource("1_ytiar")
+
+[node name="CenterContainer" type="CenterContainer" parent="." unique_id=1510615417]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme = ExtResource("2_gb7b4")
+
+[node name="PanelContainer" type="PanelContainer" parent="CenterContainer" unique_id=330965010]
+layout_mode = 2
+
+[node name="VBoxContainer" type="VBoxContainer" parent="CenterContainer/PanelContainer" unique_id=349329468]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="PlayerModel" type="Label" parent="CenterContainer/PanelContainer/VBoxContainer" unique_id=1699394938]
+layout_mode = 2
+theme_type_variation = &"TechnicalLabel"
+theme_override_font_sizes/font_size = 27
+text = "Player Model"
+
+[node name="HBoxContainer" type="HBoxContainer" parent="CenterContainer/PanelContainer/VBoxContainer" unique_id=1940679282]
+layout_mode = 2
+
+[node name="WorkshopUrl" type="LineEdit" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer" unique_id=806151217]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Garry’s Mod Workshop link"
+max_length = 2048
+
+[node name="LoadLink" type="Button" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer" unique_id=91799566]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+theme_type_variation = &"AccentButton"
+text = "Load Workshop"
+
+[node name="HBoxContainer2" type="HBoxContainer" parent="CenterContainer/PanelContainer/VBoxContainer" unique_id=670045532]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="SubViewportContainer" type="SubViewportContainer" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2" unique_id=969502754]
+custom_minimum_size = Vector2(330, 336)
+layout_mode = 2
+stretch = true
+
+[node name="SubViewport" type="SubViewport" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/SubViewportContainer" unique_id=674625265]
+own_world_3d = true
+handle_input_locally = false
+size = Vector2i(330, 336)
+render_target_update_mode = 4
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/SubViewportContainer/SubViewport" unique_id=1744316384]
+environment = SubResource("Environment_cp1gk")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/SubViewportContainer/SubViewport" unique_id=937178867]
+transform = Transform3D(0.79863554, 0.41043684, -0.44013962, 0, 0.7313537, 0.6819984, 0.601815, -0.54466814, 0.58408505, 0, 0, 0)
+light_energy = 1.25
+
+[node name="DirectionalLight3D2" type="DirectionalLight3D" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/SubViewportContainer/SubViewport" unique_id=231824436]
+transform = Transform3D(-0.7880108, -0.117473744, 0.60435, 0, 0.98162717, 0.190809, -0.61566144, 0.15035954, -0.7735328, 0, 0, 0)
+light_color = Color(0.5294118, 0.6627451, 0.81960785, 1)
+light_energy = 0.55
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/SubViewportContainer/SubViewport" unique_id=2084005212]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.04, 0)
+material_override = SubResource("StandardMaterial3D_2xoej")
+mesh = SubResource("CylinderMesh_x5aih")
+
+[node name="Camera3D" type="Camera3D" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/SubViewportContainer/SubViewport" unique_id=308799492]
+transform = Transform3D(-1, 1.0943221e-08, -8.6735156e-08, 0, 0.9921346, 0.12517586, 8.742278e-08, 0.12517586, -0.9921346, 0, 1.48, -4.28)
+current = true
+fov = 34.0
+
+[node name="Pivot" type="Node3D" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/SubViewportContainer/SubViewport" unique_id=694950949]
+unique_name_in_owner = true
+
+[node name="VBoxContainer" type="VBoxContainer" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2" unique_id=2063041995]
+custom_minimum_size = Vector2(290, 0)
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=1900701032]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"AccentLabel"
+text = "Mannequin"
+text_overrun_behavior = 3
+
+[node name="ModelPicker" type="OptionButton" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=473912650]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+fit_to_longest_item = false
+
+[node name="VariantScroll" type="ScrollContainer" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=666728751]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 88)
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="Variants" type="VBoxContainer" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer/VariantScroll" unique_id=514182144]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="PreviewModel" type="Button" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=567870945]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+theme_type_variation = &"MenuAction"
+disabled = true
+text = "Preview model"
+
+[node name="OpenSteam" type="Button" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=682737315]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+theme_type_variation = &"MenuAction"
+text = "Open in Steam"
+
+[node name="HSeparator" type="HSeparator" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=1604894303]
+layout_mode = 2
+
+[node name="Wear" type="Button" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=1295827275]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+theme_type_variation = &"AccentButton"
+disabled = true
+text = "Use this model"
+
+[node name="Default" type="Button" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=2027444673]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+theme_type_variation = &"MenuAction"
+text = "Use mannequin"
+
+[node name="HBoxContainer" type="HBoxContainer" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=980398680]
+layout_mode = 2
+
+[node name="Rotate" type="Button" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer/HBoxContainer" unique_id=1397393213]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+theme_type_variation = &"MenuAction"
+disabled = true
+text = "Rotate 90°"
+
+[node name="Export" type="Button" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer/HBoxContainer" unique_id=159314969]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+theme_type_variation = &"MenuAction"
+disabled = true
+text = "Save GLB…"
+
+[node name="HBoxContainer2" type="HBoxContainer" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=1038336269]
+layout_mode = 2
+
+[node name="Choose" type="Button" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer/HBoxContainer2" unique_id=971348232]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+theme_type_variation = &"MenuAction"
+text = "Open file…"
+
+[node name="ChooseBlender" type="Button" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer/HBoxContainer2" unique_id=971303531]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+theme_type_variation = &"MenuAction"
+text = "Blender location…"
+
+[node name="HBoxContainer3" type="HBoxContainer" parent="CenterContainer/PanelContainer/VBoxContainer" unique_id=68427032]
+layout_mode = 2
+
+[node name="Status" type="Label" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer3" unique_id=1257118642]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 43)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"MutedLabel"
+autowrap_mode = 3
+
+[node name="Back" type="Button" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer3" unique_id=1183547311]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+theme_type_variation = &"MenuAction"
+text = "Back"
+
+[node name="Files" type="FileDialog" parent="." unique_id=547881132]
+unique_name_in_owner = true
+title = "Open a File"
+file_mode = 0
+access = 2
+filters = PackedStringArray("*.mdl,*.glb,*.gma ; Player models and addons", "*.mdl ; Source model", "*.glb ; Binary glTF", "*.gma ; Garry’s Mod addon")
+
+[node name="BlenderFile" type="FileDialog" parent="." unique_id=1704293554]
+unique_name_in_owner = true
+title = "Open a File"
+file_mode = 0
+access = 2
+
+[node name="ExportFile" type="FileDialog" parent="." unique_id=382381192]
+unique_name_in_owner = true
+title = "Save converted GLB"
+access = 2
+filters = PackedStringArray("*.glb ; Binary glTF")
+
+[node name="LargeModel" type="ConfirmationDialog" parent="." unique_id=965944354]
+unique_name_in_owner = true
+title = "Large player model"
+theme = ExtResource("2_gb7b4")
+ok_button_text = "Do it anyway"
+dialog_autowrap = true

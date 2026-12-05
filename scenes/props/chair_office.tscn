@@ -1,0 +1,74 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://assets/furniture/chair_office.glb" id="1_qmifv"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ray1c"]
+size = Vector3(0.5, 0.095, 0.49)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_65ysc"]
+size = Vector3(0.42, 0.58, 0.08)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ft384"]
+size = Vector3(0.1, 0.35, 0.105)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_oj8fh"]
+size = Vector3(0.073, 0.074, 0.385)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ukxxd"]
+size = Vector3(0.073, 0.074, 0.348)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_io16w"]
+size = Vector3(0.073, 0.074, 0.348)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_yttnb"]
+size = Vector3(0.073, 0.074, 0.34)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_dxlro"]
+size = Vector3(0.073, 0.074, 0.34)
+
+[node name="body" type="RigidBody3D" unique_id=141462682]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)
+mass = 12.0
+gravity_scale = 1.28
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+
+[node name="chair_office" type="Node3D" parent="." unique_id=1821785901 instance=ExtResource("1_qmifv")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.45, 0)
+
+[node name="Collision1" type="CollisionShape3D" parent="." unique_id=1398457908]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.01999998, -0.067)
+shape = SubResource("BoxShape3D_ray1c")
+
+[node name="Collision2" type="CollisionShape3D" parent="." unique_id=40099302]
+transform = Transform3D(1, 0, 0, 0, 0.97437006, -0.22495106, 0, 0.22495106, 0.97437006, 0, 0.36300004, 0.268)
+shape = SubResource("BoxShape3D_65ysc")
+
+[node name="Collision3" type="CollisionShape3D" parent="." unique_id=1177648776]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.22999999, -0.055)
+shape = SubResource("BoxShape3D_ft384")
+
+[node name="Collision4" type="CollisionShape3D" parent="." unique_id=329074002]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.413, 0.127)
+shape = SubResource("BoxShape3D_oj8fh")
+
+[node name="Collision5" type="CollisionShape3D" parent="." unique_id=221010058]
+transform = Transform3D(0.32556814, 0, -0.94551855, 0, 1, 0, 0.94551855, 0, 0.32556814, -0.151, -0.413, -0.004)
+shape = SubResource("BoxShape3D_ukxxd")
+
+[node name="Collision6" type="CollisionShape3D" parent="." unique_id=1949038512]
+transform = Transform3D(0.32556814, 0, 0.94551855, 0, 1, 0, -0.94551855, 0, 0.32556814, 0.151, -0.413, -0.004)
+shape = SubResource("BoxShape3D_io16w")
+
+[node name="Collision7" type="CollisionShape3D" parent="." unique_id=230262410]
+transform = Transform3D(0.79863554, 0, 0.601815, 0, 1, 0, -0.601815, 0, 0.79863554, -0.094, -0.413, -0.179)
+shape = SubResource("BoxShape3D_yttnb")
+
+[node name="Collision8" type="CollisionShape3D" parent="." unique_id=1153335544]
+transform = Transform3D(0.79863554, 0, -0.601815, 0, 1, 0, 0.601815, 0, 0.79863554, 0.094, -0.413, -0.179)
+shape = SubResource("BoxShape3D_dxlro")
+
+[node name="Seat" type="Marker3D" parent="."]
+position = Vector3(0, 0.02, 0.085)
+rotation = Vector3(0.20943951023931956, 0, 0)

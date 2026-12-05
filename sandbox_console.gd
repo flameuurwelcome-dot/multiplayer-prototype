@@ -2,63 +2,23 @@ extends CanvasLayer
 
 signal action_requested(command: String)
 
-const THEME := preload("res://interface_theme.tres")
-
 var settings
 var in_game := false
 var cheats_enabled := false
-var _cheats: HBoxContainer
-var _output: RichTextLabel
-var _entry: LineEdit
+@onready var _cheats: HBoxContainer = %Cheats
+@onready var _output: RichTextLabel = %Output
+@onready var _entry: LineEdit = %Entry
 var _previous_mouse := Input.MOUSE_MODE_VISIBLE
 var _last_command := ""
 
 
 func _ready() -> void:
-	layer = 13
-	var backdrop := ColorRect.new()
-	backdrop.color = Color(0.025, 0.03, 0.035, 0.55)
-	add_child(backdrop)
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
-	var center := CenterContainer.new()
-	center.theme = THEME
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := PanelContainer.new()
-	center.add_child(panel)
-	var box := VBoxContainer.new()
-	box.custom_minimum_size.x = 615
-	box.add_theme_constant_override("separation", 10)
-	panel.add_child(box)
-	var heading := Label.new()
-	heading.text = "Sandbox console"
-	heading.theme_type_variation = &"TechnicalLabel"
-	heading.add_theme_font_size_override("font_size", 26)
-	box.add_child(heading)
-
-	_cheats = HBoxContainer.new()
-	box.add_child(_cheats)
-	for action: Array in [
-		["Noon", "time 12"], ["Midnight", "time 0"], ["Give tools", "give"],
-		["Clear props", "clear"],
-	]:
-		var button := Button.new()
-		button.text = action[0]
-		button.pressed.connect(_submit.bind(action[1]))
-		_cheats.add_child(button)
-
-	_output = RichTextLabel.new()
-	_output.accessibility_name = "Console output"
-	_output.scroll_following = true
-	_output.custom_minimum_size.y = 195
-	box.add_child(_output)
-	_entry = LineEdit.new()
-	_entry.accessibility_name = "Console command"
-	_entry.placeholder_text = "Type help for commands"
+	%Noon.pressed.connect(_submit.bind("time 12"))
+	%Midnight.pressed.connect(_submit.bind("time 0"))
+	%GiveTools.pressed.connect(_submit.bind("give"))
+	%ClearProps.pressed.connect(_submit.bind("clear"))
 	_entry.text_submitted.connect(_submit)
 	_entry.gui_input.connect(_on_entry_input)
-	box.add_child(_entry)
 	hide()
 
 

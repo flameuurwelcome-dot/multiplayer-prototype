@@ -3,10 +3,8 @@ extends RefCounted
 ## Host-side suspension and tire forces on one chassis. Guests receive the chassis
 ## pose, steering, and four wheel heights through the regular prop snapshots.
 
-const SEDAN := preload("res://assets/vehicles/sedan.glb")
+const SEDAN := preload("res://scenes/props/car.tscn")
 const WHEEL_NAMES := ["FL Wheel", "FR Wheel", "BL Wheel", "BR Wheel"]
-const MASS := 1420.0
-const MODEL_DROP := 0.58
 const WHEEL_RADIUS := 0.3044
 const WHEELBASE := 2.61
 const HALF_TRACK := 0.708
@@ -29,54 +27,22 @@ const SEATED_EYE_HEIGHT := 1.24
 
 
 static func build(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
-	var car := RigidBody3D.new()
-	car.name = "chassis"
-	car.mass = MASS
-	car.continuous_cd = true
-	car.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	car.center_of_mass = Vector3(0.0, -0.12, -0.13)
-	car.angular_damp = 0.45
-	if simulate:
-		car.contact_monitor = true
-		car.max_contacts_reported = 3
-	else:
+	var car := SEDAN.instantiate() as RigidBody3D
+	car.transform = where * car.transform
+	if not simulate:
+		car.contact_monitor = false
+		car.max_contacts_reported = 0
 		car.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 		car.freeze = true
 
-	var shape := ConvexPolygonShape3D.new()
-	var points := PackedVector3Array()
-	for side in [-1.0, 1.0]:
-		for vertex: Vector3 in [
-			Vector3(0.81, -0.40, -2.06), Vector3(0.83, -0.40, 2.06),
-			Vector3(0.94, 0.10, -2.08), Vector3(0.94, 0.19, 2.05),
-			Vector3(0.69, 0.71, -0.71), Vector3(0.68, 0.71, 0.79),
-		]:
-			points.append(Vector3(vertex.x * side, vertex.y, vertex.z))
-	shape.points = points
-	var collision := CollisionShape3D.new()
-	collision.shape = shape
-	car.add_child(collision)
-
-	var model := SEDAN.instantiate() as Node3D
-	var shell := model.get_node("Sedan") as MeshInstance3D
-	shell.position.y = -MODEL_DROP
-	car.add_child(model)
-
 	var wheels: Array[MeshInstance3D] = []
 	for wheel_name in WHEEL_NAMES:
-		var wheel := shell.get_node(wheel_name) as MeshInstance3D
-		var mounted := wheel.position + shell.position
-		wheel.owner = null
-		shell.remove_child(wheel)
-		car.add_child(wheel)
-		wheel.position = mounted
-		wheels.append(wheel)
+		wheels.append(car.get_node(wheel_name))
 	prop.set_meta("wheels", wheels)
 	prop.set_meta("steering", 0.0)
 	prop.set_meta("wheel_spin", PackedFloat32Array([0.0, 0.0, 0.0, 0.0]))
 
 	prop.add_child(car)
-	car.global_transform = where.translated_local(Vector3.UP * 0.65)
 	return [car]
 
 
@@ -132,16 +98,16 @@ static func apply_drive(prop: Node3D, throttle: float, steer: float, brake: bool
 				tire_velocity -= hit_body.linear_velocity + hit_body.angular_velocity.cross(ground - hit_body.global_position)
 			var compression_rate := -tire_velocity.dot(normal)
 			var damper := COMPRESSION_DAMPING if compression_rate >= 0.0 else REBOUND_DAMPING
-			var load := clampf((REST_LENGTH - extension) * SPRING + compression_rate * damper, 0.0, MASS * 12.0)
+			var load := clampf((REST_LENGTH - extension) * SPRING + compression_rate * damper, 0.0, car.mass * 12.0)
 			var forward := wheel_forward.slide(normal).normalized()
 			var lateral := forward.cross(normal)
 			rolling_speed = tire_velocity.dot(forward)
 			var drive := drive_force * 0.5 if i >= 2 else 0.0
 			if brake_requested:
-				drive = -rolling_speed * MASS / (4.0 * delta)
+				drive = -rolling_speed * car.mass / (4.0 * delta)
 			elif is_zero_approx(throttle):
 				drive = -rolling_speed * 60.0
-			var slip_force := lateral * (-tire_velocity.dot(lateral) * MASS / 0.42)
+			var slip_force := lateral * (-tire_velocity.dot(lateral) * car.mass / 0.42)
 			var grip := (forward * drive + slip_force).limit_length(load * (1.08 if i < 2 else 1.13))
 			var force := normal * load + grip
 			car.apply_force(force, contact_offset)

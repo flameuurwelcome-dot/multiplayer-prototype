@@ -1,0 +1,67 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://player.gd" id="player"]
+[ext_resource type="PackedScene" path="res://assets/mannequin.glb" id="mannequin"]
+[ext_resource type="Script" path="res://player_motion.gd" id="motion"]
+
+[ext_resource type="Shader" path="res://grab_beam.gdshader" id="beam"]
+
+[sub_resource type="ImmediateMesh" id="beam_mesh"]
+resource_local_to_scene = true
+
+[sub_resource type="ShaderMaterial" id="beam_material"]
+resource_local_to_scene = true
+shader = ExtResource("beam")
+
+[sub_resource type="CapsuleShape3D" id="standing"]
+resource_name = "Standing Capsule"
+radius = 0.4
+height = 1.8
+
+[sub_resource type="CapsuleShape3D" id="crouching"]
+resource_name = "Crouching Capsule"
+radius = 0.4
+height = 1.16
+
+[node name="Player" type="CharacterBody3D"]
+floor_snap_length = 0.3
+script = ExtResource("player")
+crouching_capsule = SubResource("crouching")
+
+[node name="Capsule" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.9, 0)
+shape = SubResource("standing")
+
+[node name="Body" type="Node3D" parent="."]
+
+[node name="Mannequin" parent="Body" instance=ExtResource("mannequin")]
+rotation = Vector3(0, 3.1415927, 0)
+
+[node name="Motion" type="Node" parent="."]
+script = ExtResource("motion")
+
+[node name="NameTag" type="Label3D" parent="."]
+position = Vector3(0, 2.2, 0)
+billboard = 1
+font_size = 48
+outline_size = 12
+
+[node name="Yaw" type="Node3D" parent="."]
+position = Vector3(0, 1.6, 0)
+physics_interpolation_mode = 2
+
+[node name="Pitch" type="Node3D" parent="Yaw"]
+rotation = Vector3(-0.35, 0, 0)
+
+[node name="Camera" type="Camera3D" parent="Yaw/Pitch"]
+position = Vector3(0, 0.6, 5)
+cull_mask = 524287
+
+
+[node name="GrabLine" type="MeshInstance3D" parent="."]
+visible = false
+top_level = true
+physics_interpolation_mode = 2
+cast_shadow = 0
+mesh = SubResource("beam_mesh")
+material_override = SubResource("beam_material")

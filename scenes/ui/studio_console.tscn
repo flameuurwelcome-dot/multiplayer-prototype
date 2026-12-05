@@ -1,0 +1,389 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://studio_console.gd" id="1_8ns7s"]
+[ext_resource type="Theme" path="res://interface_theme.tres" id="2_r4523"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_4vtay"]
+albedo_color = Color(0.14117648, 0.16862746, 0.1764706, 1)
+roughness = 0.68
+
+[sub_resource type="BoxMesh" id="BoxMesh_ucq3a"]
+size = Vector3(2.77, 0.24, 0.92)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_kygr4"]
+albedo_color = Color(0.19607843, 0.23137255, 0.24313726, 1)
+roughness = 0.68
+
+[sub_resource type="BoxMesh" id="BoxMesh_q7gdc"]
+size = Vector3(1.75, 0.84, 0.4)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_3kk5f"]
+albedo_color = Color(0.2627451, 0.2901961, 0.28627452, 1)
+roughness = 0.68
+
+[sub_resource type="BoxMesh" id="BoxMesh_dm0qh"]
+size = Vector3(2.74, 1.62, 0.24)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_a4cm3"]
+size = Vector3(2.76, 2.28, 0.47)
+
+[sub_resource type="Environment" id="Environment_nl7sc"]
+resource_local_to_scene = true
+background_mode = 1
+background_color = Color(0.06666667, 0.08627451, 0.09411765, 1)
+ambient_light_source = 1
+ambient_light_energy = 0.0
+reflected_light_source = 1
+tonemap_mode = 2
+ssao_enabled = true
+ssao_radius = 0.8
+ssao_intensity = 1.4
+ssao_light_affect = 0.25
+ssil_radius = 1.6
+sdfgi_use_occlusion = true
+sdfgi_read_sky_light = false
+sdfgi_bounce_feedback = 0.28
+sdfgi_cascades = 3
+sdfgi_min_cell_size = 0.14
+sdfgi_energy = 2.6
+sdfgi_probe_bias = 0.65
+glow_enabled = true
+fog_light_color = Color(0, 0, 0, 1)
+fog_density = 0.004
+volumetric_fog_enabled = true
+volumetric_fog_density = 0.006
+volumetric_fog_gi_inject = 0.0
+volumetric_fog_length = 40.0
+volumetric_fog_temporal_reprojection_enabled = false
+adjustment_enabled = true
+
+[sub_resource type="World3D" id="World3D_2ok8l"]
+environment = SubResource("Environment_nl7sc")
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_sj2qx"]
+resource_local_to_scene = true
+shading_mode = 0
+
+[sub_resource type="QuadMesh" id="QuadMesh_fniig"]
+size = Vector2(2.56, 1.44)
+
+[node name="StudioConsole" type="Node3D" unique_id=1595251461]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 15.8)
+script = ExtResource("1_8ns7s")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="." unique_id=1245137645]
+metadata/studio_console = true
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="StaticBody3D" unique_id=95762443]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.12, 0.04)
+material_override = SubResource("StandardMaterial3D_4vtay")
+mesh = SubResource("BoxMesh_ucq3a")
+
+[node name="MeshInstance3D2" type="MeshInstance3D" parent="StaticBody3D" unique_id=1128331823]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.56, -0.12)
+material_override = SubResource("StandardMaterial3D_kygr4")
+mesh = SubResource("BoxMesh_q7gdc")
+
+[node name="MeshInstance3D3" type="MeshInstance3D" parent="StaticBody3D" unique_id=1719949348]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.46, 0.050000012)
+material_override = SubResource("StandardMaterial3D_3kk5f")
+mesh = SubResource("BoxMesh_dm0qh")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="StaticBody3D" unique_id=1382477054]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.14, -0.065)
+shape = SubResource("BoxShape3D_a4cm3")
+
+[node name="Display" type="SubViewport" parent="." unique_id=1465381278]
+unique_name_in_owner = true
+disable_3d = true
+size = Vector2i(1280, 720)
+
+[node name="PanelContainer" type="PanelContainer" parent="Display" unique_id=1393940820]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme = ExtResource("2_r4523")
+
+[node name="VBoxContainer" type="VBoxContainer" parent="Display/PanelContainer" unique_id=533935015]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="HBoxContainer" type="HBoxContainer" parent="Display/PanelContainer/VBoxContainer" unique_id=2061586239]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="StudioLighting" type="Label" parent="Display/PanelContainer/VBoxContainer/HBoxContainer" unique_id=1555155915]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"TechnicalLabel"
+theme_override_font_sizes/font_size = 38
+text = "Studio lighting"
+
+[node name="Blackout" type="CheckButton" parent="Display/PanelContainer/VBoxContainer/HBoxContainer" unique_id=371058297]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Blackout"
+
+[node name="ResetRoom" type="Button" parent="Display/PanelContainer/VBoxContainer/HBoxContainer" unique_id=1782185550]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Reset room"
+
+[node name="ExitEsc" type="Button" parent="Display/PanelContainer/VBoxContainer/HBoxContainer" unique_id=1402490150]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Exit  ·  Esc"
+
+[node name="HSeparator" type="HSeparator" parent="Display/PanelContainer/VBoxContainer" unique_id=2077934329]
+layout_mode = 2
+
+[node name="HBoxContainer2" type="HBoxContainer" parent="Display/PanelContainer/VBoxContainer" unique_id=619756370]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 24
+
+[node name="VBoxContainer" type="VBoxContainer" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2" unique_id=1924751298]
+custom_minimum_size = Vector2(274, 0)
+layout_mode = 2
+
+[node name="Fixtures2" type="Label" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=508288158]
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+theme_override_font_sizes/font_size = 22
+text = "Fixtures"
+
+[node name="Fixtures" type="ItemList" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=590570103]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/v_separation = 12
+theme_override_font_sizes/font_size = 21
+
+[node name="StageView" type="Label" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=1435637984]
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+theme_override_font_sizes/font_size = 19
+text = "Stage view"
+
+[node name="StagePreview" type="TextureRect" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=2084420667]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(274, 154)
+layout_mode = 2
+expand_mode = 1
+
+[node name="VBoxContainer2" type="VBoxContainer" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2" unique_id=1299616497]
+custom_minimum_size = Vector2(380, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 16
+
+[node name="Title" type="Label" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2" unique_id=1653618547]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"TechnicalLabel"
+theme_override_font_sizes/font_size = 28
+text = "Stage key"
+
+[node name="HBoxContainer" type="HBoxContainer" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2" unique_id=783161614]
+layout_mode = 2
+
+[node name="Enabled" type="CheckButton" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2/HBoxContainer" unique_id=1173829793]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+button_pressed = true
+text = "On"
+
+[node name="ResetFixture" type="Button" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2/HBoxContainer" unique_id=744453128]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Reset fixture"
+
+[node name="HBoxContainer2" type="HBoxContainer" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2" unique_id=1659883913]
+layout_mode = 2
+
+[node name="Brightness" type="Label" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2/HBoxContainer2" unique_id=617329332]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Label"
+theme_override_font_sizes/font_size = 22
+text = "Brightness"
+
+[node name="Intensity" type="SpinBox" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2/HBoxContainer2" unique_id=1961856709]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(158, 45)
+layout_mode = 2
+accessibility_name = "Brightness"
+step = 0.05
+value = 4.2
+allow_greater = true
+
+[node name="HBoxContainer3" type="HBoxContainer" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2" unique_id=768574868]
+layout_mode = 2
+
+[node name="Throw" type="Label" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2/HBoxContainer3" unique_id=351214584]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Label"
+theme_override_font_sizes/font_size = 22
+text = "Throw"
+
+[node name="Range" type="SpinBox" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2/HBoxContainer3" unique_id=1010684723]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(158, 45)
+layout_mode = 2
+accessibility_name = "Throw"
+min_value = 0.1
+step = 0.1
+value = 15.000000001490116
+allow_greater = true
+suffix = " m"
+
+[node name="HBoxContainer4" type="HBoxContainer" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2" unique_id=883318391]
+layout_mode = 2
+
+[node name="BeamWidth" type="Label" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2/HBoxContainer4" unique_id=24722757]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Label"
+theme_override_font_sizes/font_size = 22
+text = "Beam width"
+
+[node name="Beam" type="SpinBox" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2/HBoxContainer4" unique_id=1144717361]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(158, 45)
+layout_mode = 2
+accessibility_name = "Beam width"
+min_value = 2.0
+max_value = 178.0
+step = 0.5
+value = 72.0
+suffix = "°"
+
+[node name="HBoxContainer5" type="HBoxContainer" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2" unique_id=860703953]
+layout_mode = 2
+
+[node name="EdgeFalloff" type="Label" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2/HBoxContainer5" unique_id=1749612839]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Label"
+theme_override_font_sizes/font_size = 22
+text = "Edge falloff"
+
+[node name="Edge" type="SpinBox" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2/HBoxContainer5" unique_id=1099737035]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(158, 45)
+layout_mode = 2
+accessibility_name = "Edge falloff"
+step = 0.05
+value = 1.2
+allow_greater = true
+
+[node name="HBoxContainer6" type="HBoxContainer" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2" unique_id=1725267165]
+layout_mode = 2
+
+[node name="Pan2" type="Label" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2/HBoxContainer6" unique_id=755436057]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Label"
+theme_override_font_sizes/font_size = 22
+text = "Pan"
+
+[node name="Pan" type="SpinBox" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2/HBoxContainer6" unique_id=1115266311]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(158, 45)
+layout_mode = 2
+accessibility_name = "Pan"
+min_value = -180.0
+max_value = 180.0
+step = 0.5
+suffix = "°"
+
+[node name="HBoxContainer7" type="HBoxContainer" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2" unique_id=301266508]
+layout_mode = 2
+
+[node name="Tilt2" type="Label" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2/HBoxContainer7" unique_id=1635353219]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Label"
+theme_override_font_sizes/font_size = 22
+text = "Tilt"
+
+[node name="Tilt" type="SpinBox" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2/HBoxContainer7" unique_id=1883729085]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(158, 45)
+layout_mode = 2
+accessibility_name = "Tilt"
+min_value = -90.0
+max_value = 90.0
+step = 0.5
+suffix = "°"
+
+[node name="VBoxContainer3" type="VBoxContainer" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2" unique_id=2109761335]
+custom_minimum_size = Vector2(410, 0)
+layout_mode = 2
+
+[node name="Color2" type="Label" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer3" unique_id=744784115]
+layout_mode = 2
+theme_type_variation = &"TechnicalLabel"
+theme_override_font_sizes/font_size = 24
+text = "Color"
+
+[node name="Color" type="ColorPicker" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer3" unique_id=1026021500]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+color = Color(1, 0.8784314, 0.73333335, 1)
+edit_alpha = false
+edit_intensity = false
+can_add_swatches = false
+sampler_visible = false
+color_modes_visible = false
+presets_visible = false
+
+[node name="StageView" type="SubViewport" parent="." unique_id=1687452877]
+unique_name_in_owner = true
+world_3d = SubResource("World3D_2ok8l")
+msaa_3d = 1
+use_debanding = true
+anisotropic_filtering_level = 3
+gui_disable_input = true
+positional_shadow_atlas_size = 1024
+positional_shadow_atlas_quad_3 = 3
+size = Vector2i(480, 270)
+render_target_update_mode = 0
+
+[node name="Camera3D" type="Camera3D" parent="StageView" unique_id=1003921137]
+transform = Transform3D(0.8387295, 0.07096646, -0.53990424, 0, 0.99147177, 0.13032171, 0.5445483, -0.10930467, 0.83157665, -8.7, 3.6, 5.9)
+current = true
+fov = 50.0
+far = 1200.0
+
+[node name="Screen" type="MeshInstance3D" parent="." unique_id=1747492815]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.46, 0.18)
+material_override = SubResource("StandardMaterial3D_sj2qx")
+cast_shadow = 0
+gi_mode = 0
+mesh = SubResource("QuadMesh_fniig")
+
+[node name="Prompt" type="Label3D" parent="." unique_id=394265185]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.38, 0.18)
+visibility_range_end = 9.0
+text = "[E] Lighting console"
+font_size = 44
+outline_size = 10
+
+[node name="Camera" type="Camera3D" parent="." unique_id=601013340]
+unique_name_in_owner = true
+physics_interpolation_mode = 2
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.46, 1.4300001)
+near = 0.08

@@ -1,0 +1,237 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://obj_import_menu.gd" id="1_s0pv7"]
+[ext_resource type="Theme" path="res://interface_theme.tres" id="2_ubp2a"]
+
+[sub_resource type="Environment" id="Environment_ftcvb"]
+background_mode = 1
+background_color = Color(0.1254902, 0.14901961, 0.1764706, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.79607844, 0.8352941, 0.8980392, 1)
+ambient_light_energy = 0.52
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_t1ycq"]
+cull_mode = 2
+albedo_color = Color(0.60784316, 0.67058825, 0.74509805, 1)
+roughness = 0.58
+
+[node name="ObjImportMenu" type="CanvasLayer" unique_id=1884412203]
+layer = 11
+script = ExtResource("1_s0pv7")
+
+[node name="ColorRect" type="ColorRect" parent="." unique_id=153345484]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.035, 0.04, 0.05, 0.83)
+
+[node name="Root" type="CenterContainer" parent="." unique_id=1340375308]
+unique_name_in_owner = true
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme = ExtResource("2_ubp2a")
+
+[node name="PanelContainer" type="PanelContainer" parent="Root" unique_id=1683457570]
+layout_mode = 2
+
+[node name="VBoxContainer" type="VBoxContainer" parent="Root/PanelContainer" unique_id=1169214243]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="ImportObj" type="Label" parent="Root/PanelContainer/VBoxContainer" unique_id=778556638]
+layout_mode = 2
+theme_type_variation = &"TechnicalLabel"
+theme_override_font_sizes/font_size = 24
+text = "Import OBJ"
+
+[node name="HBoxContainer" type="HBoxContainer" parent="Root/PanelContainer/VBoxContainer" unique_id=236482908]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="VBoxContainer" type="VBoxContainer" parent="Root/PanelContainer/VBoxContainer/HBoxContainer" unique_id=1035510034]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="SubViewportContainer" type="SubViewportContainer" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer" unique_id=12465391]
+custom_minimum_size = Vector2(350, 322)
+layout_mode = 2
+size_flags_vertical = 3
+stretch = true
+
+[node name="Preview" type="SubViewport" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer/SubViewportContainer" unique_id=1285732686]
+unique_name_in_owner = true
+own_world_3d = true
+handle_input_locally = false
+msaa_3d = 1
+size = Vector2i(350, 322)
+render_target_update_mode = 4
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer/SubViewportContainer/Preview" unique_id=1095345709]
+environment = SubResource("Environment_ftcvb")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer/SubViewportContainer/Preview" unique_id=914493740]
+transform = Transform3D(0.8480481, 0.3545852, -0.39380676, 0, 0.7431448, 0.6691306, 0.52991927, -0.56745493, 0.63022256, 0, 0, 0)
+light_energy = 1.25
+
+[node name="PreviewModel" type="MeshInstance3D" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer/SubViewportContainer/Preview" unique_id=1887639198]
+unique_name_in_owner = true
+material_override = SubResource("StandardMaterial3D_t1ycq")
+
+[node name="PreviewCamera" type="Camera3D" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer/SubViewportContainer/Preview" unique_id=350297291]
+unique_name_in_owner = true
+current = true
+fov = 36.0
+
+[node name="PreviewHint" type="Label" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer" unique_id=1575820401]
+unique_name_in_owner = true
+modulate = Color(1, 1, 1, 0.72)
+layout_mode = 2
+
+[node name="VBoxContainer2" type="VBoxContainer" parent="Root/PanelContainer/VBoxContainer/HBoxContainer" unique_id=1784146071]
+custom_minimum_size = Vector2(295, 0)
+layout_mode = 2
+theme_override_constants/separation = 7
+
+[node name="ChooseButton" type="Button" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2" unique_id=1515142547]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Choose OBJ…"
+
+[node name="FileName" type="Label" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2" unique_id=352046015]
+unique_name_in_owner = true
+layout_mode = 2
+text_overrun_behavior = 3
+
+[node name="GridContainer" type="GridContainer" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2" unique_id=942966029]
+layout_mode = 2
+theme_override_constants/h_separation = 16
+theme_override_constants/v_separation = 6
+columns = 2
+
+[node name="Width(x)" type="Label" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2/GridContainer" unique_id=998081575]
+layout_mode = 2
+text = "Width (X)"
+
+[node name="Width" type="SpinBox" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2/GridContainer" unique_id=1449163575]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = 0.01
+step = 0.01
+value = 1.0
+allow_greater = true
+suffix = "m"
+
+[node name="Height(y)" type="Label" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2/GridContainer" unique_id=1773467515]
+layout_mode = 2
+text = "Height (Y)"
+
+[node name="Height" type="SpinBox" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2/GridContainer" unique_id=126018423]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = 0.01
+step = 0.01
+value = 1.0
+allow_greater = true
+suffix = "m"
+
+[node name="Depth(z)" type="Label" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2/GridContainer" unique_id=117252353]
+layout_mode = 2
+text = "Depth (Z)"
+
+[node name="Depth" type="SpinBox" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2/GridContainer" unique_id=1925969105]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = 0.01
+step = 0.01
+value = 1.0
+allow_greater = true
+suffix = "m"
+
+[node name="Mass2" type="Label" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2/GridContainer" unique_id=1378907800]
+layout_mode = 2
+text = "Mass"
+
+[node name="Mass" type="SpinBox" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2/GridContainer" unique_id=1152081605]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = 0.001
+step = 0.001
+value = 10.0
+allow_greater = true
+suffix = "kg"
+
+[node name="Friction2" type="Label" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2/GridContainer" unique_id=357315807]
+layout_mode = 2
+text = "Friction"
+
+[node name="Friction" type="SpinBox" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2/GridContainer" unique_id=323217443]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+max_value = 1.0
+step = 0.05
+value = 0.65
+
+[node name="Bounce2" type="Label" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2/GridContainer" unique_id=213240283]
+layout_mode = 2
+text = "Bounce"
+
+[node name="Bounce" type="SpinBox" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2/GridContainer" unique_id=878519182]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+max_value = 1.0
+step = 0.05
+
+[node name="Collision2" type="Label" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2/GridContainer" unique_id=2113650428]
+layout_mode = 2
+text = "Collision"
+
+[node name="Collision" type="OptionButton" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2/GridContainer" unique_id=881897607]
+unique_name_in_owner = true
+layout_mode = 2
+selected = 0
+item_count = 2
+popup/item_0/text = "Convex hull"
+popup/item_0/id = 0
+popup/item_1/text = "Bounding box"
+popup/item_1/id = 1
+
+[node name="Frozen" type="CheckButton" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer2" unique_id=623124422]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Spawn frozen"
+
+[node name="Message" type="Label" parent="Root/PanelContainer/VBoxContainer" unique_id=1878830064]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+autowrap_mode = 3
+
+[node name="HBoxContainer2" type="HBoxContainer" parent="Root/PanelContainer/VBoxContainer" unique_id=191260521]
+layout_mode = 2
+theme_override_constants/separation = 8
+alignment = 2
+
+[node name="Cancel" type="Button" parent="Root/PanelContainer/VBoxContainer/HBoxContainer2" unique_id=606803448]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Cancel"
+
+[node name="ImportButton" type="Button" parent="Root/PanelContainer/VBoxContainer/HBoxContainer2" unique_id=2080181328]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Import & spawn"
+
+[node name="Dialog" type="FileDialog" parent="." unique_id=2016670732]
+unique_name_in_owner = true
+title = "Open a File"
+theme = ExtResource("2_ubp2a")
+file_mode = 0
+access = 2
+filters = PackedStringArray("*.obj ; Wavefront OBJ")
