@@ -6,7 +6,7 @@ A multiplayer physics sandbox with two maps, Test Range and Wide Awake Market. M
 1. Open Godot, click **Import**, pick this folder's `project.godot`.
 2. Press **F5** (or the play button).
 
-On Linux, run `./tools/open-godot.sh` from the repository to open it in the editor. It looks for Godot 4.7.2 on your Desktop. Set `GODOT_BIN` to use an executable at a different path. To play straight from the terminal, run `./tools/open-godot.sh main.tscn`.
+On Linux, run `./tools/open-godot.sh` from the repository to open it in the editor. It looks for Godot 4.7.2 on your Desktop. Set `GODOT_BIN` to use an executable at a different path. To play straight from the terminal, run `./tools/open-godot.sh main.tscn`. It imports new assets before starting the game.
 
 ## Test multiplayer on one PC
 1. In Godot: **Debug > Customize Run Instances**, tick **Enable Multiple Instances**, set it to 2.
