@@ -77,6 +77,8 @@ func run() -> void:
 		print("GARAGE: sedan climbed to P%d" % (deck + 2))
 	game._leave_game("")
 	await create_timer(0.25).timeout
+	game.queue_free()
+	await process_frame
 	print("GARAGE: five enclosed decks, walkable stairs, player spawn and camera clearance passed.")
 	quit()
 
