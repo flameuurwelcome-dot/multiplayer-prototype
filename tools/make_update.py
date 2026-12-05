@@ -18,6 +18,7 @@ PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GAME_EXTENSIONS = (".gd", ".uid", ".tscn", ".scn", ".tres", ".gdshader", ".lmbake", ".import", ".txt", ".json", ".cfg")
 SKIP_DIRS = {"dist", "tools", ".git", ".godot", "addons_disabled", "builds"}
 SKIP_FILES = {"project.godot", "export_presets.cfg", "README.md"}
+EDITOR_ONLY = {"scenes/maps/garage.scn", "scenes/maps/garage.lmbake", "scenes/maps/garage.exr.import"}
 EXTRA_FILES = {
     "assets/importer/convert_source.py",
     "assets/player_motion.res",
@@ -39,7 +40,7 @@ def game_files():
             dirs.remove("terrain_3d")
         for name in sorted(files):
             rel = name if rel_root == "." else f"{rel_root}/{name}"
-            if name in SKIP_FILES:
+            if name in SKIP_FILES or rel in EDITOR_ONLY:
                 continue
             if name.endswith(GAME_EXTENSIONS) or (rel_root == "assets/range/terrain" and name.endswith(".res")):
                 yield rel

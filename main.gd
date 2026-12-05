@@ -30,7 +30,7 @@ const RangeTerrain := preload("res://range_terrain.gd")
 const MAP_SCENES := {
 	"studio": "res://scenes/maps/studio.tscn",
 	"market": "res://scenes/maps/market_world.scn",
-	"garage": "res://scenes/maps/garage.scn",
+	"garage": "res://scenes/maps/garage_compiled.scn",
 	"range": "res://scenes/maps/range.scn",
 }
 const StudioWorld := preload("res://studio.gd")

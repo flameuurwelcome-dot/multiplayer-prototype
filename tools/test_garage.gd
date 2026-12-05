@@ -19,7 +19,7 @@ func run() -> void:
 	game._start_offline_test_game()
 	await physics_frame
 	var world: Node3D = game.world
-	assert(world.scene_file_path == "res://scenes/maps/garage.scn")
+	assert(world.scene_file_path == "res://scenes/maps/garage_compiled.scn")
 	var lightmap: LightmapGI = world.get_node("LightmapGI")
 	assert(lightmap.light_data and not lightmap.light_data.lightmap_textures.is_empty())
 	if DisplayServer.get_name() != "headless":
@@ -29,20 +29,21 @@ func run() -> void:
 	var users: Array = lightmap.light_data.get("user_data")
 	for index in range(0, users.size(), 4):
 		baked_meshes[users[index]] = true
-	for mesh: MeshInstance3D in world.find_children("*", "MeshInstance3D"):
+	var meshes := world.find_children("*", "MeshInstance3D")
+	assert(meshes.size() < 1600, "Garage visual batches must stay compact.")
+	for mesh: MeshInstance3D in meshes:
 		assert(mesh.layers == Garage.STRUCTURE_LAYER)
 		if mesh.gi_mode != GeometryInstance3D.GI_MODE_DISABLED:
 			assert(baked_meshes.has(lightmap.get_path_to(mesh)), "Missing garage lightmap for %s." % mesh.name)
 	for fixture: Light3D in world.find_children("*", "Light3D"):
 		assert(fixture.light_bake_mode == Light3D.BAKE_STATIC)
-	var parking := world.get_node("P1 East Parking")
 	var baked_concrete := false
-	for visual in parking.find_children("*", "MeshInstance3D", true, false):
+	for visual: MeshInstance3D in meshes:
 		for surface in visual.mesh.get_surface_count():
 			var material: StandardMaterial3D = visual.mesh.surface_get_material(surface)
 			if material.albedo_texture == preload("res://assets/textures/garage/concrete_wall_009_color.jpg") and visual.gi_mode == GeometryInstance3D.GI_MODE_STATIC:
 				assert(not material.emission_enabled)
-				assert(visual.mesh is PrimitiveMesh and visual.mesh.add_uv2)
+				assert(visual.mesh.surface_get_arrays(surface)[Mesh.ARRAY_TEX_UV2] != null)
 				baked_concrete = true
 	assert(baked_concrete)
 	var player = game.players_root.get_node("1")
@@ -60,7 +61,9 @@ func run() -> void:
 		var pair: Array = world._moving_shadow_lights[fixture]
 		assert(pair.size() == 2 and pair[0].shadow_enabled and pair[1].light_negative)
 		assert(pair[0].shadow_caster_mask & Garage.STRUCTURE_LAYER == 0)
-		assert(pair[0].light_cull_mask == Garage.STRUCTURE_LAYER and pair[0].light_energy == pair[1].light_energy)
+		assert(fixture.shadow_caster_mask == Garage.STRUCTURE_LAYER)
+		assert(pair[0].light_cull_mask == (Garage.STRUCTURE_LAYER | Garage.MOVING_LAYER))
+		assert(pair[0].light_cull_mask == pair[1].light_cull_mask and pair[0].light_energy == pair[1].light_energy)
 	var raised_deck := 2.0 * Garage.RISE
 	world._update_nearby_shadows(Vector3(42.0, raised_deck + 0.50, 0.0))
 	assert(world._active_shadows.size() == 4)

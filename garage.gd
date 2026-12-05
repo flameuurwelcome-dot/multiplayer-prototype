@@ -9,6 +9,7 @@ const SHADOW_SLOTS := [0, 2, 3, 4, 6]
 const SHADOW_REFRESH := 0.15
 const SHADOW_HANDOFF := 0.70
 const STRUCTURE_LAYER := 1 << 18
+const MOVING_LAYER := 1
 const BAKED_SHADOW_STRENGTH := 0.62
 
 var _shadow_fixtures: Array[Light3D] = []
@@ -113,14 +114,15 @@ func _set_fixture_shadows(lamp: Light3D, enabled: bool) -> void:
 			light.queue_free()
 		_moving_shadow_lights.erase(lamp)
 		return
-	# Equal lights cancel on the bake. Moving casters block only the positive contribution.
+	lamp.shadow_caster_mask = STRUCTURE_LAYER
+	# The positive light must also see movers as receivers so Godot invalidates its cached shadow map.
 	var pair := []
 	for subtract: bool in [false, true]:
 		var light := lamp.duplicate(0) as Light3D
 		light.transform = Transform3D.IDENTITY
 		light.light_bake_mode = Light3D.BAKE_DISABLED
-		light.light_cull_mask = STRUCTURE_LAYER
-		light.shadow_caster_mask = 1
+		light.light_cull_mask = STRUCTURE_LAYER | MOVING_LAYER
+		light.shadow_caster_mask = MOVING_LAYER
 		light.light_specular = 0.0
 		light.light_volumetric_fog_energy = 0.0
 		light.light_energy *= BAKED_SHADOW_STRENGTH

@@ -46,7 +46,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `assets/range/terrain.tscn`, `range_terrain.gd` | Terrain3D regions and native loading for older exports |
 | `meadow.gd`, `meadow_particles.gdshader`, `meadow.gdshader` | GPU-planted curved grass. Terrain3D paint layers and slopes control placement |
 | `scenes/maps/market_world.scn`, `scenes/maps/studio.tscn` | Editable Wide Awake Market and Studio, including their fixtures and environment |
-| `scenes/maps/garage.scn`, `garage.gd` | Editable five-deck garage with baked direct and bounced light, interior reflection probes and live shadows from moving objects |
+| `scenes/maps/garage.scn`, `scenes/maps/garage_compiled.scn`, `garage.gd` | Editable garage source, compiled garage with baked lighting, and live shadows from moving objects |
 | `scenes/player/`, `scenes/props/` | Editable player, bot, vehicle, ragdoll, furniture and pickup templates. Chair `Seat` markers set hip position and recline |
 | `host_setup.gd`, `session_rules.gd`, `sandbox_console.gd` | Map and server setup, validated join rules, and the backtick console |
 | `atmosphere.gd`, `atmosphere.gdshader`, `clouds.gdshader` | Sun and moon clock, analytic atmospheric scattering, stars, and an animated, depth-tested cloud layer |
@@ -132,9 +132,12 @@ Static layouts live in scenes. Scripts handle session state, input, animation an
 
 Open the map under `scenes/maps/`. Change its `PlayerSpawn` marker to move the two
 player spawn positions and its `StarterProps` marker to move the optional car and donut.
-In the garage, move a solid section by selecting its StaticBody3D so the mesh, collider,
+In `garage.scn`, move a solid section by selecting its StaticBody3D so the mesh, collider,
 and occluder stay aligned. A new garage fixture can join the nearest-light shadow selection
-by adding it to the `garage_shadow_fixture` group. Host the map to preview gameplay.
+by adding it to the `garage_shadow_fixture` group. After saving edits, run
+`godot --headless --script res://tools/compile_garage.gd` from the project folder.
+Open `garage_compiled.scn`, select **LightmapGI**, click **Bake Lightmaps**, and save.
+Host the map to preview gameplay.
 
 
 ## How updates reach players (read before publishing)
@@ -253,10 +256,9 @@ barely visible. The host spawns one donut near the spawn box with the starting i
   far away. Run `tools/test_range.gd` after terrain changes to check region seams, the
   bowl, and ragdoll pickup. `tools/bake_range.gd` regenerates the layout and paint
   from code, overwriting edits in the generated regions.
-- After editing garage geometry or fixtures, select **LightmapGI** in `garage.scn`,
-  click **Bake Lightmaps**, and save the scene. The bake includes the hidden perimeter
-  and ceiling lights. Keep `garage.lmbake` and its EXR atlas beside the scene.
-  Keep garage structure on visual layer 19 so the local shadow lights only cast from moving objects.
+- The compiled garage bake includes hidden perimeter and ceiling lights. Keep its
+  `garage_compiled.lmbake` and EXR atlas beside the compiled scene. Garage structure uses
+  visual layer 19 so the local shadow lights can track moving casters separately.
 - On-foot movement uses ground acceleration and friction, directional air acceleration,
   and a 0.28 m step height for static geometry.
 - Fullscreen is a borderless window the size of the screen (`settings.apply_display`), not
