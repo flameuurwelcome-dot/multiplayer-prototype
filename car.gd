@@ -29,6 +29,7 @@ const SEATED_EYE_HEIGHT := 1.24
 static func build(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
 	var car := SEDAN.instantiate() as RigidBody3D
 	car.transform = where * car.transform
+	car.get_node("GarageContactShadow").visible = prop.get_tree().has_group("garage_lighting")
 	if not simulate:
 		car.contact_monitor = false
 		car.max_contacts_reported = 0
