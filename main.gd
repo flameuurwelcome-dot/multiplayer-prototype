@@ -1383,10 +1383,9 @@ func _run_ui_test() -> void:
 	await snap.call("hud")
 	spawn_menu.open()
 	await snap.call("spawn_menu")
-	for button: Button in spawn_menu.find_children("*", "Button", true, false):
-		if button.text.ends_with("Things"):
-			button.pressed.emit() # fold a section up
-	await snap.call("spawn_menu_folded")
+	spawn_menu._search.text = "cube"
+	spawn_menu._search.text_changed.emit("cube")
+	await snap.call("spawn_menu_search")
 	spawn_menu.close()
 	pause_menu.open_pause()
 	await snap.call("pause")
