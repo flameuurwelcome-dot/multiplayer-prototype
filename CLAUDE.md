@@ -26,8 +26,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 - Git for Windows (`C:\Program Files\Git`) and Python 3.15 (all users) are installed.
   This folder is a clone of https://github.com/flameuurwelcome-dot/multiplayer-prototype
   tracking `origin/main`, with the repo-local git identity set to `flameuurwelcome-dot`.
-  No push has been made from this PC yet, so the first push will ask the owner to sign
-  in to GitHub. Never delete the `builds` folder next to the project folder (`..\builds`): the
+  Pushing from this PC works: the GitHub sign-in is saved. Never delete the `builds` folder next to the project folder (`..\builds`): the
   export presets write the games there, and the owner plays from it.
 - Godot editor: `%USERPROFILE%\Documents\Godot\Godot_v4.7.2-stable_win64.exe`
   (`..._win64_console.exe` next to it prints logs; use that for command-line runs).
