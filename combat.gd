@@ -252,6 +252,13 @@ func show_ammo(gun_name: String, rounds: int, capacity: int, reloading: bool) ->
 	_ammo.modulate = Color("#ee7861") if rounds == 0 and not reloading else Color.WHITE
 
 
+# While you drive, the same corner shows the gear, the rev counter and the speed.
+func show_dash(gear: int, revs: float, speed: float) -> void:
+	_ammo.visible = true
+	_ammo.modulate = Color.WHITE
+	_ammo.text = "%s   %d rpm\n%d km/h" % ["R" if gear < 0 else "N" if gear == 0 else str(gear), int(snappedf(revs, 100.0)), int(round(speed * 3.6))]
+
+
 func _show_hitmarker(headshot: bool) -> void:
 	if _hitmarker_tween:
 		_hitmarker_tween.kill()

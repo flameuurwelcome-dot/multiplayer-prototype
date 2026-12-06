@@ -20,7 +20,7 @@ const CATALOG := {
 	"Explosives": [["Bomb", "bomb"], ["Custom Bomb…", "custom_bomb"], ["Explosive Barrel", "barrel"],
 		["Propane Tank", "propane_tank"], ["Nuke", "nuke"]],
 	"Characters": [["Ragdoll Dummy", "ragdoll"], ["Sparring Bot", "sparring_bot"]],
-	"Vehicles": [["Car", "car"], ["Drift Car", "drift_car"]],
+	"Vehicles": [["Sports Car", "car"], ["Drift Car", "drift_car"]],
 }
 # Slot order in the baked sheet. Append new icons when rebaking with tools/bake_spawn_thumbnails.gd.
 const THUMBNAILS := ["crate", "resize_cube", "ball", "donut", "bomb", "ragdoll", "sparring_bot", "car",

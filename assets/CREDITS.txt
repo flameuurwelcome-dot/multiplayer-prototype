@@ -47,8 +47,26 @@ Color and roughness are packed together on the meadow, trail and rock textures.
 Grass Medium 01 photo cutouts by Rico Cilliers and Rob Tuytel were packed into the meadow clump atlas.
 https://polyhaven.com/a/grass_medium_01
 
-Sedan mesh, paint, and materials
-Provided from the Casual Driving Simulator project (Models/sedan).
+Sports Car model
+"Sports Car" by Yasutoshi Mori, (c) 2015, CC BY 4.0, from the McGuire Computer Graphics Archive
+https://casual-effects.com/data/
+Drift Car model
+"Car Concept", (c) 2024 Darmstadt Graphics Group GmbH, CC BY 4.0, from the Khronos glTF Sample Assets
+https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
+It was started from Unity Fan's public domain "Free Concept Car 004".
+Both were changed for the game by tools/build_cars.py and tools/build_cars.gd: wheels and brakes
+separated, small parts merged or left out, repainted with the game's own materials.
+https://creativecommons.org/licenses/by/4.0/
+
+How the cars drive follows published open models: Project Chrono's shaft powertrain (BSD-3),
+the differentials, clutch and tyres of TORCS and Speed Dreams, and Pacejka's tyre curve.
+No code was copied from them.
+
+Car sounds
+The tyre squeal is "Car tire squeal skid loop" by audible-edge (Tom Haigh), CC BY 3.0
+https://opengameart.org/content/car-tire-squeal-skid-loop
+https://creativecommons.org/licenses/by/3.0/
+The engines and the other car sounds are synthesized by tools/build_car_audio.py.
 
 Wide Awake Market materials from Poly Haven, CC0 1.0
 Square Floor by Rob Tuytel — https://polyhaven.com/a/square_floor

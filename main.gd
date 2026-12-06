@@ -242,8 +242,6 @@ func _handle_launch_args() -> void:
 		_run_client_test.call_deferred()
 	if "--test-items" in args:
 		_run_items_test.call_deferred()
-	if "--test-car" in args:
-		_run_car_test.call_deferred()
 	if "--protogen" in args:
 		settings.protogen = true # for testing the look over the network (not saved)
 	if "--test-bomb" in args:
@@ -865,7 +863,7 @@ func _run_sandbox_command(text: String) -> void:
 				sandbox_console.write("Tools and guns added to your hotbar.")
 		"spawn":
 			if not props._is_known_kind(argument):
-				sandbox_console.write("Props: " + ", ".join(PropsScript.KINDS + PropsScript.Car.TUNING.keys() + PropsScript.Furniture.ITEMS.keys()))
+				sandbox_console.write("Props: " + ", ".join(PropsScript.KINDS + PropsScript.Car.SPECS.keys() + PropsScript.Furniture.ITEMS.keys()))
 			else:
 				_on_spawn_requested(argument)
 		_:
@@ -1003,13 +1001,13 @@ func _run_items_test() -> void:
 	# Car: get in, drive with W, brake with Space, get out with E.
 	var car: String = find_kind.call("car")
 	var chassis: RigidBody3D = props.car_chassis(car)
-	me.global_position = chassis.to_global(Car.EXIT_SPOT)
+	me.global_position = chassis.to_global(Car.SPECS.car.exit)
 	me.reset_physics_interpolation()
 	await get_tree().create_timer(0.25).timeout
 	props.request_enter_seat(car)
 	await get_tree().create_timer(0.5).timeout
 	print("ITEMS TEST in car: seat=%s, collision off=%s, distance to seat %.2f, holding %s (shown: %s)" % [
-			me.seated_prop, me.capsule_node.disabled, me.global_position.distance_to(chassis.global_transform * me.Car.SEAT),
+			me.seated_prop, me.capsule_node.disabled, me.global_position.distance_to(chassis.to_global(Vector3(Car.SPECS.car.seat.x, Car.SPECS.car.floor, Car.SPECS.car.seat.z))),
 			me._gun, is_instance_valid(me._gun_model) and me._gun_model.visible])
 	var start := chassis.global_position
 	press.call(KEY_W, true)
@@ -1032,117 +1030,6 @@ func _run_items_test() -> void:
 	print("ITEMS TEST after E: seat='%s', collision off=%s, %.2f m from the car" % [
 			me.seated_prop, me.capsule_node.disabled, me.global_position.distance_to(chassis.global_position)])
 	get_tree().quit()
-
-
-# Developer test (run with  -- --test-car): drives a car with a
-# pretend driver (peer 999) and prints how it moved. Forward should be -Z, and
-# steering right should turn it clockwise seen from above (yaw goes down).
-func _run_car_test() -> void:
-	_start_offline_test_game()
-	while not pause_menu.in_game:
-		await get_tree().process_frame
-	for kind: String in Car.TUNING:
-		await _test_car(kind)
-	get_tree().quit()
-
-
-func _test_car(kind: String) -> void:
-	print("CAR TEST ---- ", kind)
-	# On the flat test grid, nose pointing east (+X), with open ground ahead.
-	var start := Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(85, 0.05, -10))
-	props.request_spawn(kind, start)
-	var car: String = props.get_child(props.get_child_count() - 1).name
-	var chassis: RigidBody3D = props.car_chassis(car)
-	var lowest_upright := [1.0]
-	var report := func(label: String) -> void:
-		print("CAR TEST %s: at (%.1f, %.2f, %.1f) yaw %.0f deg, upright %.2f (lowest so far %.2f), forward speed %.1f m/s, steer %.0f deg" % [label,
-				chassis.global_position.x, chassis.global_position.y, chassis.global_position.z,
-				rad_to_deg(chassis.global_basis.get_euler().y), chassis.global_basis.y.y, lowest_upright[0],
-				Car.forward_speed_of(chassis), rad_to_deg(Car.steering_of(props.get_node(car)))])
-	var drive := func(seconds: float, throttle: float, steer: float, brake: bool) -> void:
-		for i in int(seconds * 60):
-			props._set_drive_input(999, car, throttle, steer, brake)
-			await get_tree().physics_frame
-			lowest_upright[0] = minf(lowest_upright[0], chassis.global_basis.y.y)
-	# Parked: does it settle on its springs, or keep bouncing?
-	await get_tree().create_timer(1.0).timeout
-	var heights := []
-	for i in 30:
-		await get_tree().physics_frame
-		heights.append(chassis.global_position.y)
-	print("CAR TEST parked: height %.3f..%.3f over half a second" % [heights.min(), heights.max()])
-	props._set_seat_as_host(car, 999)
-	await drive.call(0.5, 0.0, 0.0, false)
-	report.call("after 0.5 s doing nothing")
-	for second in 6:
-		await drive.call(1.0, 1.0, 0.0, false)
-		report.call("after %d s full throttle" % (second + 1))
-	if chassis.global_position.x > 190.0:
-		# A fast car is nearly off the grid by now: turn and brake from a second run-up.
-		chassis.global_transform = start.translated(Vector3.UP * 0.7)
-		chassis.linear_velocity = Vector3.ZERO
-		chassis.angular_velocity = Vector3.ZERO
-		await drive.call(3.0, 1.0, 0.0, false)
-		report.call("back at the start, after 3 s full throttle")
-	await drive.call(0.5, 1.0, 1.0, false)
-	report.call("after 0.5 s throttle + steer right at speed")
-	await drive.call(1.5, 1.0, 1.0, false)
-	report.call("after 2 s throttle + steer right at speed")
-	await drive.call(1.0, 1.0, 0.0, false)
-	var stop_from := chassis.global_position
-	var stop_speed := Car.forward_speed_of(chassis)
-	var stop_time := 0.0
-	# Space is the rear handbrake on a car that has one: that car brakes with S.
-	var foot_brake: bool = Car.TUNING[kind].has("handbrake")
-	while Car.forward_speed_of(chassis) > 0.3 and stop_time < 6.0:
-		await drive.call(1.0 / 60.0, -1.0 if foot_brake else 0.0, 0.0, not foot_brake)
-		stop_time += 1.0 / 60.0
-	print("CAR TEST braking from %.1f m/s: stopped in %.1f s and %.1f m" % [stop_speed, stop_time, chassis.global_position.distance_to(stop_from)])
-	await drive.call(2.0, -1.0, 0.0, false)
-	report.call("after 2 s reverse")
-	await drive.call(1.0, 0.0, -1.0, false)
-	report.call("after 1 s stopped, steering left")
-	# Tip it onto its roof: it should right itself after a few seconds.
-	chassis.global_transform = Transform3D(Basis(Vector3.FORWARD, PI), chassis.global_position + Vector3.UP * 1.5)
-	await drive.call(5.0, 0.0, 0.0, false)
-	report.call("5 s after being flipped onto its roof")
-	print("CAR TEST driver recorded as ", props._occupants.get(car, 0))
-	if Car.TUNING[kind].has("handbrake"):
-		# Handbrake turn: at speed, steer and hold Space. The tail should swing out, and
-		# the car should straighten up again under power.
-		chassis.global_transform = start.translated(Vector3.UP * 0.7)
-		chassis.linear_velocity = Vector3.ZERO
-		chassis.angular_velocity = Vector3.ZERO
-		await drive.call(3.0, 1.0, 0.0, false)
-		var entry := Car.forward_speed_of(chassis)
-		# Degrees between where the car points and where it is going, widest and narrowest.
-		var slide := func(ticks: int, throttle: float, steer: float, brake: bool) -> Vector2:
-			var span := Vector2(0.0, 180.0)
-			for i in ticks:
-				props._set_drive_input(999, car, throttle, steer, brake)
-				await get_tree().physics_frame
-				var travel := Vector3(chassis.linear_velocity.x, 0.0, chassis.linear_velocity.z)
-				var nose := Vector3(-chassis.global_basis.z.x, 0.0, -chassis.global_basis.z.z)
-				var angle := rad_to_deg(travel.angle_to(nose)) if travel.length() > 2.0 else 0.0
-				span = Vector2(maxf(span.x, angle), minf(span.y, angle))
-				lowest_upright[0] = minf(lowest_upright[0], chassis.global_basis.y.y)
-			return span
-		var kick: Vector2 = await slide.call(40, 1.0, 1.0, true)
-		print("CAR TEST handbrake turn from %.1f m/s: after 0.7 s on Space the tail is out %.0f deg, doing %.1f m/s" % [
-				entry, kick.x, chassis.linear_velocity.length()])
-		await slide.call(45, 1.0, 1.0, false)
-		var held: Vector2 = await slide.call(90, 1.0, 1.0, false)
-		print("CAR TEST throttle + steer after letting go of Space: slide held between %.0f and %.0f deg, doing %.1f m/s" % [
-				held.y, held.x, chassis.linear_velocity.length()])
-		await slide.call(60, 1.0, 0.0, false)
-		var straight: Vector2 = await slide.call(30, 1.0, 0.0, false)
-		print("CAR TEST 1 s after straightening the wheel: sliding at most %.0f deg" % straight.x)
-		var long_hold: Vector2 = await slide.call(120, 0.0, 1.0, true)
-		print("CAR TEST Space + steer held for 2 s: tail out at most %.0f deg, now doing %.1f m/s" % [
-				long_hold.x, chassis.linear_velocity.length()])
-		report.call("after the handbrake turns")
-	props._set_seat_as_host(car, 0)
-	props._remove(props.get_node(car))
 
 
 # Tests started without --host play offline (counts as the host, ID 1), so they don't

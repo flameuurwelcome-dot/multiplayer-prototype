@@ -243,10 +243,10 @@ func _set_seat_occupant(seat: String, peer_id: int) -> void:
 		_occupants[seat] = peer_id
 
 
-# Host only: run every car's motors. Nobody driving = handbrake on.
+# Host only: run every car's engine and wheels. Nobody driving = engine off, handbrake on.
 func _drive_cars(delta: float) -> void:
-	for prop in get_children():
-		if not Car.is_car(prop.get_meta("kind", "")):
+	for prop in get_tree().get_nodes_in_group(&"car_props"):
+		if prop.get_parent() != self or not prop.has_meta("bodies"):
 			continue
 		var input: Array = _drive_inputs.get(prop.name, [0.0, 0.0, true, 0.0])
 		input[3] += delta
@@ -1006,6 +1006,11 @@ func send_everything_to(peer_id: int) -> void:
 		else:
 			_create_copy.rpc_id(peer_id, prop.name, prop.get_meta("kind"), prop.global_transform,
 					_capture_prop_pose(prop), prop.get_meta("bomb_settings", Vector2.ZERO))
+			if Car.is_car(prop.get_meta("kind")):
+				var dents := Car.dents_of(prop)
+				for slot in dents.size():
+					if dents[slot][1] > 0.0:
+						_dent_car.rpc_id(peer_id, prop.name, slot, dents[slot][0], dents[slot][1], dents[slot][2])
 	for seat in _occupants:
 		_set_seat_occupant.rpc_id(peer_id, seat, _occupants[seat])
 	for pair: Array in _welds:
@@ -1279,11 +1284,8 @@ func _physics_process(delta: float) -> void:
 			var goal: Array = _targets[body]
 			body.global_position = body.global_position.lerp(goal[0], t)
 			body.quaternion = body.quaternion.slerp(goal[1], t)
-		for prop in get_children():
-			if Car.is_car(prop.get_meta("kind", "")):
-				Car.animate_copy(prop, delta)
-	for prop in get_tree().get_nodes_in_group(&"drift_car_props"):
-		Car.skid(prop, delta)
+	for prop in get_tree().get_nodes_in_group(&"car_props"):
+		Car.animate(prop, delta)
 	_send_model_chunks()
 
 
@@ -1347,8 +1349,8 @@ func _update_prop_pose(prop: Node, pose: Array) -> void:
 	var resized: bool = prop.get_meta("kind", "") == "resize_cube" and pose.size() == 3 and _cube_size(bodies[0]) != pose[2]
 	if resized:
 		_set_cube_size(bodies[0], pose[2])
-	if Car.is_car(prop.get_meta("kind", "")) and pose.size() == 3 and pose[2] is Array:
-		prop.set_meta("wheel_state", pose[2])
+	if Car.is_car(prop.get_meta("kind", "")) and pose.size() == 3 and pose[2] is PackedFloat32Array:
+		Car.receive_state(prop, pose[2])
 	for i in mini(bodies.size(), pose.size() >> 1):
 		var body: RigidBody3D = bodies[i]
 		var goal := [pose[i * 2], pose[i * 2 + 1]]
@@ -1391,6 +1393,8 @@ func _detect_impacts() -> void:
 				body.set_meta("last_spin", Vector3.ZERO if body.freeze else body.angular_velocity)
 			if session_rules.impact_damage and not body.freeze and body.get_contact_count() > 0 and (not before.is_zero_approx() or not spin.is_zero_approx()):
 				_damage_from_contacts(prop, body, before, spin, now)
+			if body.get_contact_count() > 0 and Car.is_car(kind) and now >= int(prop.get_meta("next_dent", 0)):
+				_dent_from_contacts(prop, body, before, spin, now)
 			var hit := (before - velocity).length()
 			# Bombs: a hard smack against something sets them off (not just waving one around
 			# on the Gravity Gun, and not the Launcher/Hands push itself). A blast nearby sets
@@ -1468,6 +1472,46 @@ func _damage_from_contacts(prop: Node, body: RigidBody3D, before: Vector3, spin:
 					recent.erase(old)
 			recent[id] = now + 260
 			prop.set_meta("injured", recent)
+
+
+# Host: a car's body is touching something. Whatever met it fastest leaves a dent, which
+# every player's copy of the car shows.
+func _dent_from_contacts(prop: Node, body: RigidBody3D, before: Vector3, spin: Vector3, now: int) -> void:
+	var state := PhysicsServer3D.body_get_direct_state(body.get_rid())
+	if state == null:
+		return
+	var hardest := 0.0
+	var at := Vector3.ZERO
+	var into := Vector3.ZERO
+	for i in state.get_contact_count():
+		# Something light dents less than a wall does, but more than its share of the weight.
+		var other := state.get_contact_collider_object(i)
+		var weight := 1.0
+		if other is RigidBody3D and not other.freeze:
+			weight = sqrt(other.mass / (other.mass + body.mass))
+		elif other is CharacterBody3D:
+			weight = 0.2
+		var spot := state.get_contact_local_position(i)
+		var normal := state.get_contact_local_normal(i) # from the other thing into the car
+		var closing := (state.get_contact_collider_velocity_at_position(i) - before - spin.cross(spot - body.global_position)).dot(normal) * weight
+		if closing > hardest:
+			hardest = closing
+			at = spot
+			into = normal
+	if hardest < Car.DENT_SPEED:
+		return
+	prop.set_meta("next_dent", now + 250)
+	var dent := Car.dent(prop, at, into, hardest)
+	if not dent.is_empty():
+		_dent_car.rpc(prop.name, dent[0], dent[1], dent[2], dent[3])
+
+
+@rpc("authority", "call_local", "reliable")
+func _dent_car(prop_name: String, slot: int, spot: Vector3, radius: float, push: Vector3) -> void:
+	var prop := get_node_or_null(prop_name)
+	if prop and Car.is_car(prop.get_meta("kind", "")) and slot >= 0 and slot < Car.DENTS \
+			and spot.is_finite() and push.is_finite() and is_finite(radius):
+		Car.set_dent(prop, slot, spot, clampf(radius, 0.0, 1.0), push.limit_length(0.4))
 
 
 func is_explosive(prop: Node) -> bool:
@@ -1857,8 +1901,10 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 	# The work done every tick for these kinds walks their group, not every prop.
 	if ragdoll:
 		prop.add_to_group(&"ragdoll_props")
-	elif kind == "basketball" or kind == "drift_car":
-		prop.add_to_group(StringName(kind + "_props"))
+	elif kind == "basketball":
+		prop.add_to_group(&"basketball_props")
+	elif Car.is_car(kind):
+		prop.add_to_group(&"car_props")
 	prop.set_meta("pose_slot", int(prop_name.trim_prefix("prop_")) % POSE_REFRESH_FRAMES)
 	add_child(prop)
 	var bodies := []

@@ -107,7 +107,7 @@ func run() -> void:
 	Input.parse_input_event(walk)
 	assert(absf(player.global_position.y - Garage.RISE * 0.5) < 0.05, "Player could not walk to the half-landing.")
 
-	# Climb the four alternating levels with the production sedan and its suspension.
+	# Climb the four alternating levels with the Sports Car and its suspension.
 	for deck in Garage.DECKS - 1:
 		var side := 1.0 if deck % 2 == 0 else -1.0
 		var start := Vector3(side * Garage.RAMP_X, deck * Garage.RISE, side * (Garage.WELL_END + 4.0))
@@ -125,7 +125,7 @@ func run() -> void:
 		assert(absf(chassis.position.y - height - 0.63) < 0.32)
 		assert(chassis.global_basis.y.y > 0.93, "Car tipped on ramp %d" % (deck + 1))
 		game.props.request_remove(prop.name)
-		print("GARAGE: sedan climbed to P%d" % (deck + 2))
+		print("GARAGE: car climbed to P%d" % (deck + 2))
 	game._leave_game("")
 	await create_timer(0.25).timeout
 	assert(root.positional_shadow_atlas_size == original_atlas)

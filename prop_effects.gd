@@ -87,7 +87,7 @@ static func score(parent: Node, where: Vector3, text: String) -> void:
 
 
 # Tyre smoke: a low grey-white puff that hangs for a moment.
-static func puff(parent: Node, where: Vector3, size: float) -> void:
+static func puff(parent: Node, where: Vector3, size: float, tint := Color(0.88, 0.88, 0.88, 0.34)) -> void:
 	var camera := parent.get_viewport().get_camera_3d()
 	if camera and camera.global_position.distance_squared_to(where) > 90.0 * 90.0:
 		return
@@ -96,7 +96,7 @@ static func puff(parent: Node, where: Vector3, size: float) -> void:
 	var effect := _effect_at(parent, where)
 	effect.add_to_group(&"minor_prop_effect")
 	_emit(effect, 3, 1.1, 60.0, Vector2(0.3, 1.2), Vector3.UP * 0.5, Vector2(0.7, 1.5) * size,
-			[Color(0.92, 0.92, 0.92, 0.0), Color(0.88, 0.88, 0.88, 0.34), Color(0.8, 0.8, 0.8, 0.0)], 1.6, 0.15)
+			[Color(tint, 0.0), tint, Color(tint.darkened(0.08), 0.0)], 1.6, 0.15)
 	effect.create_tween().tween_interval(1.3).finished.connect(effect.queue_free)
 
 

@@ -547,7 +547,7 @@ text = "W / S"
 
 [node name="Drive_Reverse" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=1019620815]
 layout_mode = 2
-text = "Drive / reverse"
+text = "Accelerate / brake, then reverse"
 
 [node name="A_D" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=1460106561]
 layout_mode = 2
@@ -565,7 +565,7 @@ text = "Space"
 
 [node name="Brake" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=379013284]
 layout_mode = 2
-text = "Brake (drift car: rear handbrake, for sliding)"
+text = "Handbrake (hold it and steer to slide the tail)"
 
 [node name="E" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=1944739517]
 layout_mode = 2

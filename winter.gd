@@ -22,6 +22,7 @@ var _check := 0.0
 func _ready() -> void:
 	var world := get_parent()
 	add_child(DECOR.instantiate()) # solid, so every peer needs it
+	world.get_node("Ground").set_meta(&"winter", true) # tyres find snow where the meadow was (surfaces.gd)
 	if DisplayServer.get_name() == "headless":
 		set_process(false)
 		return

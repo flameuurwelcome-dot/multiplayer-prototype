@@ -121,7 +121,10 @@ var fall_speed := 0.0
 var inventory # tool slots and HUD (inventory.gd), only on your own player
 var seated_prop := ""
 var leaving_seat := "" # Ignore the old seat while the host catches up to a respawn.
-var chair_seat := {}
+var chair_seat := {} # sitting: where the hips go (above the feet) and how far the back leans
+var seat_floor := Vector3.ZERO # where the feet are, in the chair's or the car's own space
+var driving := false # the seat is a car's
+var _dash_gear := 0 # gear on the driver's readout
 var grab_mode := "" # "gravity" or "launcher": which gun is holding the prop. "ball": a basketball in your hands
 var grab_line: MeshInstance3D
 var grab_line_material: ShaderMaterial
@@ -247,6 +250,8 @@ func _process(delta: float) -> void:
 		_show_scope(_scoped())
 		if not first_person:
 			var offset := _third_person_offset.lerp(Vector3.ZERO if held_spec.has("scope") else SHOULDER_OFFSET, eased_aim)
+			if driving:
+				offset *= 1.45 # stand further back from a car than from a person
 			if clip_follow_camera:
 				var origin := cam_pitch.global_position
 				var end := cam_pitch.to_global(offset)
@@ -264,7 +269,11 @@ func _process(delta: float) -> void:
 			camera.v_offset = randf_range(-1.0, 1.0) * _shake * 0.09
 		var eye_height := CROUCH_EYE_HEIGHT if crouched else EYE_HEIGHT
 		if not seated_prop.is_empty():
-			eye_height = Car.SEATED_EYE_HEIGHT if chair_seat.is_empty() else float(chair_seat.seat.y) + 0.74
+			if driving:
+				# From outside, the camera looks over the roof of a low car.
+				eye_height = float(Car.spec_of(props.kind_of(seated_prop)).eye) + (0.0 if first_person else 0.4)
+			else:
+				eye_height = float(chair_seat.get("seat", Vector3.ZERO).y) + 0.74
 		step_camera_offset *= exp(-18.0 * delta)
 		cam_yaw.position.y = move_toward(cam_yaw.position.y, eye_height + step_camera_offset, 5.0 * delta)
 		if settings.camera_first_person != first_person:
@@ -377,12 +386,12 @@ func _physics_process(delta: float) -> void:
 	if not chair_seat.is_empty():
 		var chair: RigidBody3D = props.get_prop_body(seated_prop, 0)
 		if chair:
-			global_position = chair.to_global(-Furniture.BODY_CENTER)
+			global_position = chair.to_global(seat_floor)
 			body_pivot.basis = chair.global_basis.orthonormalized()
 	if is_multiplayer_authority():
 		if seated_prop.is_empty():
 			_move_from_keyboard(delta)
-		elif chair_seat.is_empty():
+		elif driving:
 			_drive()
 		current_anim = _choose_animation(delta)
 		var actual := body_pivot.global_basis.inverse() * get_real_velocity()
@@ -1113,13 +1122,22 @@ func _drop_tool() -> void:
 
 func _seat_changed(seat: String) -> void:
 	var old_body: RigidBody3D = props.get_prop_body(seated_prop, 0) if seated_prop != "" else null
-	var was_in_chair := not chair_seat.is_empty()
+	var old_kind: String = props.kind_of(seated_prop)
+	var was_in_chair := not chair_seat.is_empty() and not driving
 	seated_prop = seat
 	chair_seat = {}
-	if not seat.is_empty() and Furniture.ITEMS.has(props.kind_of(seat)):
+	driving = Car.is_car(props.kind_of(seat)) if not seat.is_empty() else false
+	if driving:
+		# Sits the way a chair is sat in: hips in the seat, leaning back, feet on the floor.
+		var spec := Car.spec_of(props.kind_of(seat))
+		var hips: Vector3 = spec.seat
+		seat_floor = Vector3(hips.x, spec.floor, hips.z)
+		chair_seat = {"seat": Vector3(0.0, hips.y - float(spec.floor), 0.0), "recline": spec.recline}
+	elif not seat.is_empty() and Furniture.ITEMS.has(props.kind_of(seat)):
 		var chair: RigidBody3D = props.get_prop_body(seat, 0)
 		if chair:
 			chair_seat = Furniture.seat_pose(chair)
+			seat_floor = -Furniture.BODY_CENTER
 	velocity = Vector3.ZERO
 	if seat != "":
 		if is_multiplayer_authority():
@@ -1136,11 +1154,12 @@ func _seat_changed(seat: String) -> void:
 	body_pivot.rotation = Vector3(0, body_pivot.rotation.y, 0)
 	if not is_multiplayer_authority():
 		return
+	_refresh_ammo() # the driver's readout goes
 	if was_in_chair and old_body:
 		global_position = _stand_position(old_body)
 	elif old_body:
 		# Step out on the driver's side, or onto the roof if blocked.
-		global_position = old_body.to_global(Car.EXIT_SPOT)
+		global_position = old_body.to_global(Car.spec_of(old_kind).exit)
 		if test_move(global_transform, Vector3.ZERO):
 			global_position = old_body.global_position + Vector3.UP
 	reset_physics_interpolation()
@@ -1171,8 +1190,6 @@ func _drive() -> void:
 	if chassis == null:
 		_seat_changed("") # car was deleted
 		return
-	global_position = chassis.global_transform * Car.SEAT
-	body_pivot.rotation.y = chassis.global_basis.get_euler().y
 	var throttle := 0.0
 	var steer := 0.0
 	var brake := false
@@ -1181,6 +1198,12 @@ func _drive() -> void:
 		steer = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 		brake = Input.is_physical_key_pressed(KEY_SPACE)
 	props.send_drive_input(seated_prop, throttle, steer, brake)
+	if combat:
+		var dash := Car.dash_of(chassis.get_parent())
+		# Between two gears the box is in neutral for a moment: keep showing the gear until the car stands.
+		if dash[0] != 0 or dash[2] < 1.0:
+			_dash_gear = dash[0]
+		combat.show_dash(_dash_gear, dash[1], dash[2])
 
 
 func _set_beam_colors(edge: Vector3, core: Vector3) -> void:

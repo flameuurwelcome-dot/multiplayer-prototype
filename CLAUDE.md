@@ -64,7 +64,10 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `avatar_import_menu.gd`, `avatar_converter.gd`, `avatar_model.gd`, `avatar_rig.gd` | Player model picker and preview, Blender/SourceIO conversion, and animation retargeting for shared GLBs |
 | `avatar_workshop.gd`, `avatar_tools.gd` | Steam Workshop lookup, collections, required addons, and portable Blender/SteamCMD tools |
 | `items.gd` | Hotbar items (Hands, the Multi-Tool and its modes, the guns) and the pickup props you press E on |
-| `car.gd` | Sedan and drift car (`TUNING`), host-side four-wheel suspension and tire forces, the rear handbrake, tyre smoke, guest wheel animation and self-righting |
+| `car.gd` | Sports Car and Drift Car (`SPECS`). The host runs each as a rigid body on four sprung wheels with an engine, a clutch that slips, an automatic gearbox (neutral, reverse), a limited-slip differential and tyres whose push depends on their slip and on the ground: slides come from the tyre forces, nothing is scripted. Also traction control, anti-lock brakes, the steering help in a slide, dents, tyre smoke, the wheel animation and self-righting |
+| `surfaces.gd` | What the ground under a tyre is (grip, drag, loose or hard, which rolling noise, dust colour): from the Terrain3D paint, a `surface` meta on the object, or a word in its name such as "Ice" or "Gravel" |
+| `car_audio.gd`, `assets/audio/cars/`, `tools/build_car_audio.py` | One car's engine, tyre and gearbox sounds on every computer. The engine is six loops that play in step (three revs, on and off the throttle), pitched to the rev counter. The Blender-Python script synthesizes all of it except the recorded tyre squeal |
+| `scenes/props/car.scn`, `scenes/props/drift_car.scn`, `tools/build_cars.py`, `tools/build_cars.gd`, `assets/vehicles/` | The two car scenes, written by the builder scripts from open models (sources in the scripts' headers). Do not edit the scenes by hand: change the scripts and run them again. The two shaders paint the body, light the brake lamps and push dents into the body and glass |
 | `props.gd`, `prop_effects.gd` | Spawned physics props (ragdoll, crate, ball, basketball, cars, bomb, nuke, pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, pickups, hoops and scores, bomb blasts and the nuke's shockwave; the explosion, mushroom cloud (`nuke_cloud.gdshader`, `nuke_wave.gdshader`) and smoke effects |
 | `furniture_props.gd` | Furniture catalog entries, GLB models and compound collision shapes for each prop |
 | `prop_models.gd`, `tools/build_props.py` | Scanned Poly Haven props (wooden crate, cardboard box, barrel, propane tank, trash can, tyre, football, road barrier, floor sign, table, sofa): weight, collision shape and which ones explode. The Blender script downloads and converts them into `assets/props/`. Also builds the framed plain crate. |
@@ -103,12 +106,16 @@ Static layouts live in scenes. Scripts handle session state, input, animation an
   The other tools work the same way: guests ask the host (`request_push`,
   `request_remove`, `begin_grab`/`end_grab(freeze)` in `props.gd`) and the host does it for everyone.
 - Chairs and cars share host-owned seat occupancy. Press E on a nearby seat to enter and E again to exit.
-  The driver of a car sends throttle/steer/brake every physics frame
-  (`send_drive_input`) and the host turns them into engine force, brake and steering on
-  its rigid chassis (`Car.apply_drive`). Only the car body is synced; its steering angle and
-  wheel heights ride along at the end of the pose (`Car.wheel_state`), and guests spin
-  their wheels from how fast the copy moves (`Car.animate_copy`). The driver's player sits
-  at `Car.SEAT` with its collision off on every computer.
+  The driver of a car sends throttle/steer/handbrake every physics frame (`send_drive_input`)
+  and the host runs the car's powertrain and tyres on its rigid chassis (`Car.apply_drive`).
+  Only the car body is synced; fifteen numbers ride along at the end of the pose
+  (`Car.wheel_state`: steering, wheel heights and speeds, revs, throttle, gear, how hard the
+  tyres slide, the surface, brake lamps) and every computer turns the wheels, lights the lamps
+  and plays the sounds from them (`Car.animate`). The driver sits the way a chair is sat in
+  (`seat`, `floor`, `recline` in `Car.SPECS`) with collision off on every computer.
+- A hard knock on a car's body leaves a dent (up to six, drawn by `car_body.gdshader`): the host
+  picks the place and depth from the contact (`_dent_from_contacts`) and tells everyone
+  (`_dent_car`); late joiners get the dents with the props.
 - Ragdolls are eleven bodies in a fixed order, built to the mannequin's joint positions. A knocked-out player
   (not while seated) drops as the prop kind `corpse_<peer ID>` in their color, created by the host with creator 0
   so Undo leaves it alone, and removed when they respawn or leave. Defeated bots become `bot_ragdoll`. Both start
@@ -200,12 +207,12 @@ has in memory, not what's on disk.
   spawns props and grabs one), `--test-client` (client grabs a prop, then checks tool
   launch, freeze and remove). Run the host with `--test-props` and the guest
   with `--test-client` together, starting the guest within a second: the host's test quits on its own.
-- `--test-car`: drives a car on the test grid with a pretend driver and prints springs
-  settling, acceleration, speed, yaw, steering, braking distance, reverse and whether it
-  rights itself after being flipped. `--test-bomb`: a bomb must survive lying still, a
-  Launcher toss and being waved on the Gravity Gun, then go off when slammed down; prints
-  how fast nearby props flew. Both play offline (no `--host` needed, so port 7777 can be
-  in use by a copy of the game the owner is playing).
+- `tools/test_car.gd` (headless; add `-- drift_car` for one car): drives each car on the test
+  grid with a pretend driver and prints the standing start and gear changes, braking, reverse,
+  a corner, a handbrake turn, a power slide, pulling away on snow and whether it rights itself.
+  `--test-bomb`: a bomb must survive lying still, a Launcher toss and being waved on the
+  Gravity Gun, then go off when slammed down; prints how fast nearby props flew. Both play
+  offline (no `--host` needed, so port 7777 can be in use by a copy of the game the owner is playing).
 - `--protogen` (any run) turns the protogen look on without saving it; the client test
   prints whether it sees the host as a protogen. `--test-ui` also screenshots the secret
   switch and the protogen from the front, side and back.
@@ -267,11 +274,17 @@ Backtick opens the sandbox console. Anyone can inspect the session or respawn.
 When host cheats were enabled in Game setup, the host can also set the time, toggle
 the clock, give themselves tools, clear props, or spawn named props.
 
-Car: E to get in or out. W/S throttle and reverse (S brakes first when rolling forward),
-A/D steer (less at speed), Space brake. A car with nobody in it keeps its handbrake on. A
-car stuck on its roof flips back onto its wheels after 2.5 s.
-Drift Car (Q menu > Vehicles): nearly twice the power. Space is a rear handbrake: hold it and steer to swing the
-tail out, then keep the throttle down to hold the slide. The rear tyres smoke while they slide.
+Cars: E to get in or out. W accelerates, S brakes and then reverses, A/D steer (in a slide the
+steering counter-steers for you), Space is the handbrake on the rear wheels. The gearbox is
+automatic; the bottom right shows the gear (N, R, 1-6), the revs and the speed. Grip depends on
+what the tyres are on (road, grass, dirt, snow, ice). A car with nobody in it stops its engine and
+keeps its handbrake on. A car stuck on its roof flips back onto its wheels after 2.5 s. Hard
+knocks dent the body.
+Sports Car (the starter car; Q menu > Vehicles): rear-wheel drive with traction control and
+anti-lock brakes. Quick and tidy; the tail steps out a little under power.
+Drift Car (Q menu > Vehicles): more torque, a tight differential, more steering lock and hardly any
+traction control, with the driver in the middle. Floor it in a turn, or hold Space and steer, to
+swing the tail out, then keep the throttle down to hold the slide. The rear tyres smoke while they slide.
 Explosive Barrel and Propane Tank (Q menu > Explosives): shoot one and it blows up; a blast sets off the others nearby.
 Bomb (Q menu): smack it into something (drop it, slam it with the Gravity Gun, launch it at
 a wall) and it blows everything nearby away.
@@ -329,4 +342,6 @@ While `WINTER` is on the Range is snowed in, with a decorated tree 20 m north of
 - Hands shove in first person has no visible arms; the strike animation shows in third person and to others.
 - A model imported as your player has shorter first-person arms than the mannequin, so its arms reach
   further across the screen when aiming a long gun.
-- The Admin Gun, the nuke and the drift car have only been tried on one PC, not with a guest over the internet.
+- The Admin Gun, the nuke and the cars have only been tried on one PC (host and guest side by side), not over the internet.
+- The cars' sounds are synthesized and were checked by recording a test drive and measuring it (loudness, pitch
+  against the revs, no clipping), not by ear. `ENGINE_DB` and its neighbours in `car_audio.gd` set the mix.
