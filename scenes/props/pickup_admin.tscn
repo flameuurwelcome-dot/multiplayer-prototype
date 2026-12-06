@@ -1,0 +1,57 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://assets/guns/pistol.glb" id="1_viddj"]
+[ext_resource type="Texture2D" path="res://assets/guns/admin_albedo.png" id="2_xgmsq"]
+[ext_resource type="Texture2D" path="res://assets/guns/pistol_normal.png" id="3_avdpr"]
+[ext_resource type="Texture2D" path="res://assets/guns/pistol_orm.png" id="4_6sotw"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_acrrj"]
+size = Vector3(0.0311, 0.158, 0.24113391)
+
+[sub_resource type="ORMMaterial3D" id="ORMMaterial3D_bbbqf"]
+albedo_texture = ExtResource("2_xgmsq")
+orm_texture = ExtResource("4_6sotw")
+normal_enabled = true
+normal_texture = ExtResource("3_avdpr")
+texture_filter = 5
+
+[node name="body" type="RigidBody3D" unique_id=709063415]
+transform = Transform3D(-4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 0, 0, 1, 0, 0.15, 0)
+mass = 2.2
+gravity_scale = 1.28
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+
+[node name="Collision" type="CollisionShape3D" parent="." unique_id=606186626]
+shape = SubResource("BoxShape3D_acrrj")
+
+[node name="pistol" parent="." unique_id=242598408 instance=ExtResource("1_viddj")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.00024999958, -0.021499999, 0.07343305)
+
+[node name="Barrel" parent="pistol" index="0" unique_id=462342060]
+material_override = SubResource("ORMMaterial3D_bbbqf")
+
+[node name="Frame" parent="pistol" index="2" unique_id=2140173576]
+material_override = SubResource("ORMMaterial3D_bbbqf")
+
+[node name="Magazine" parent="pistol" index="3" unique_id=228065393]
+material_override = SubResource("ORMMaterial3D_bbbqf")
+
+[node name="Slide" parent="pistol" index="6" unique_id=326260370]
+material_override = SubResource("ORMMaterial3D_bbbqf")
+
+[node name="Trigger" parent="pistol" index="8" unique_id=1529164600]
+material_override = SubResource("ORMMaterial3D_bbbqf")
+
+[node name="PickupPrompt" type="Label3D" parent="." unique_id=410626002]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 0, 0)
+visibility_range_end = 8.0
+pixel_size = 0.004
+billboard = 1
+text = "Admin Gun
+[E] pick up"
+font_size = 40
+outline_size = 10
+
+[editable path="pistol"]

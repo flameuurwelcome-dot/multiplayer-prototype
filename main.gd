@@ -102,6 +102,8 @@ func _ready() -> void:
 	get_window().content_scale_size = Vector2i(1280, 720)
 	get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	# Nothing here is clicked on with the mouse cursor, so skip the engine's ray cast for it.
+	get_viewport().physics_object_picking = false
 
 	settings = SettingsScript.new()
 	settings.load_from_disk()
@@ -279,8 +281,10 @@ func _host(rules := {}) -> void:
 	multiplayer.multiplayer_peer = peer
 	_spawn_player(1) # the host is always ID 1
 	_enter_game("Hosting", "Getting a room code…")
-	if session_rules.starter_props and not "--test-props" in OS.get_cmdline_user_args():
-		props.spawn_starting_props(world.get_node("StarterProps").position)
+	if not "--test-props" in OS.get_cmdline_user_args():
+		props.spawn_court_balls()
+		if session_rules.starter_props:
+			props.spawn_starting_props(world.get_node("StarterProps").position)
 
 	var code: String = await online.open_room(peer, PORT, public_address)
 	if multiplayer.multiplayer_peer != peer:
@@ -540,7 +544,7 @@ func _on_spawn_requested(kind: String, bomb_settings := Vector2.ZERO) -> void:
 	var me = players_root.get_node_or_null(str(multiplayer.get_unique_id()))
 	if me:
 		var where: Transform3D = me.get_spawn_transform()
-		if kind == "car":
+		if PropsScript.Car.is_car(kind):
 			where.basis = where.basis.rotated(Vector3.UP, PI) # facing away from you, ready to drive
 		props.request_spawn(kind, where, bomb_settings)
 
@@ -861,7 +865,7 @@ func _run_sandbox_command(text: String) -> void:
 				sandbox_console.write("Tools and guns added to your hotbar.")
 		"spawn":
 			if not props._is_known_kind(argument):
-				sandbox_console.write("Props: " + ", ".join(PropsScript.KINDS + ["car"] + PropsScript.Furniture.ITEMS.keys()))
+				sandbox_console.write("Props: " + ", ".join(PropsScript.KINDS + PropsScript.Car.TUNING.keys() + PropsScript.Furniture.ITEMS.keys()))
 			else:
 				_on_spawn_requested(argument)
 		_:
@@ -969,21 +973,21 @@ func _run_items_test() -> void:
 	assert(me.inventory.owned == ToolItems.LOADOUT)
 	for kind: String in ToolItems.pickup_kinds():
 		assert(count_kind.call(kind) == 0)
-	me.inventory.select_slot(ToolItems.TOOLS.gravity.slot)
+	me.inventory.select_slot(ToolItems.TOOLS.tool.slot)
 	press.call(KEY_G, true)
 	press.call(KEY_G, false)
 	await get_tree().create_timer(0.4).timeout
-	assert(not me.inventory.has_tool("gravity") and me.inventory.current_tool() == "hands")
-	assert(count_kind.call("pickup_gravity") == 1)
-	props.request_pickup(find_kind.call("pickup_gravity"))
+	assert(not me.inventory.has_tool("tool") and me.inventory.current_tool() == "hands")
+	assert(count_kind.call("pickup_tool") == 1)
+	props.request_pickup(find_kind.call("pickup_tool"))
 	await get_tree().create_timer(0.4).timeout
-	assert(me.inventory.has_tool("gravity") and count_kind.call("pickup_gravity") == 0)
+	assert(me.inventory.has_tool("tool") and count_kind.call("pickup_tool") == 0)
 	me._drop_tool()
 	await get_tree().create_timer(0.4).timeout
 	print("ITEMS TEST verified the loadout, G drop and pickup")
 
 	# Launcher: hold a pickup in front, then fire it.
-	var target: String = find_kind.call("pickup_gravity")
+	var target: String = find_kind.call("pickup_tool")
 	var item: Node3D = props.get_node(target).get_meta("bodies")[0]
 	var hold_spot := Vector3(0, 2.0, -8)
 	props.begin_grab(target, 0, Vector3.ZERO, hold_spot)
@@ -1037,8 +1041,16 @@ func _run_car_test() -> void:
 	_start_offline_test_game()
 	while not pause_menu.in_game:
 		await get_tree().process_frame
+	for kind: String in Car.TUNING:
+		await _test_car(kind)
+	get_tree().quit()
+
+
+func _test_car(kind: String) -> void:
+	print("CAR TEST ---- ", kind)
 	# On the flat test grid, nose pointing east (+X), with open ground ahead.
-	props.request_spawn("car", Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(85, 0.05, -10)))
+	var start := Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(85, 0.05, -10))
+	props.request_spawn(kind, start)
 	var car: String = props.get_child(props.get_child_count() - 1).name
 	var chassis: RigidBody3D = props.car_chassis(car)
 	var lowest_upright := [1.0]
@@ -1065,6 +1077,13 @@ func _run_car_test() -> void:
 	for second in 6:
 		await drive.call(1.0, 1.0, 0.0, false)
 		report.call("after %d s full throttle" % (second + 1))
+	if chassis.global_position.x > 190.0:
+		# A fast car is nearly off the grid by now: turn and brake from a second run-up.
+		chassis.global_transform = start.translated(Vector3.UP * 0.7)
+		chassis.linear_velocity = Vector3.ZERO
+		chassis.angular_velocity = Vector3.ZERO
+		await drive.call(3.0, 1.0, 0.0, false)
+		report.call("back at the start, after 3 s full throttle")
 	await drive.call(0.5, 1.0, 1.0, false)
 	report.call("after 0.5 s throttle + steer right at speed")
 	await drive.call(1.5, 1.0, 1.0, false)
@@ -1073,8 +1092,10 @@ func _run_car_test() -> void:
 	var stop_from := chassis.global_position
 	var stop_speed := Car.forward_speed_of(chassis)
 	var stop_time := 0.0
+	# Space is the rear handbrake on a car that has one: that car brakes with S.
+	var foot_brake: bool = Car.TUNING[kind].has("handbrake")
 	while Car.forward_speed_of(chassis) > 0.3 and stop_time < 6.0:
-		await drive.call(1.0 / 60.0, 0.0, 0.0, true)
+		await drive.call(1.0 / 60.0, -1.0 if foot_brake else 0.0, 0.0, not foot_brake)
 		stop_time += 1.0 / 60.0
 	print("CAR TEST braking from %.1f m/s: stopped in %.1f s and %.1f m" % [stop_speed, stop_time, chassis.global_position.distance_to(stop_from)])
 	await drive.call(2.0, -1.0, 0.0, false)
@@ -1086,7 +1107,42 @@ func _run_car_test() -> void:
 	await drive.call(5.0, 0.0, 0.0, false)
 	report.call("5 s after being flipped onto its roof")
 	print("CAR TEST driver recorded as ", props._occupants.get(car, 0))
-	get_tree().quit()
+	if Car.TUNING[kind].has("handbrake"):
+		# Handbrake turn: at speed, steer and hold Space. The tail should swing out, and
+		# the car should straighten up again under power.
+		chassis.global_transform = start.translated(Vector3.UP * 0.7)
+		chassis.linear_velocity = Vector3.ZERO
+		chassis.angular_velocity = Vector3.ZERO
+		await drive.call(3.0, 1.0, 0.0, false)
+		var entry := Car.forward_speed_of(chassis)
+		# Degrees between where the car points and where it is going, widest and narrowest.
+		var slide := func(ticks: int, throttle: float, steer: float, brake: bool) -> Vector2:
+			var span := Vector2(0.0, 180.0)
+			for i in ticks:
+				props._set_drive_input(999, car, throttle, steer, brake)
+				await get_tree().physics_frame
+				var travel := Vector3(chassis.linear_velocity.x, 0.0, chassis.linear_velocity.z)
+				var nose := Vector3(-chassis.global_basis.z.x, 0.0, -chassis.global_basis.z.z)
+				var angle := rad_to_deg(travel.angle_to(nose)) if travel.length() > 2.0 else 0.0
+				span = Vector2(maxf(span.x, angle), minf(span.y, angle))
+				lowest_upright[0] = minf(lowest_upright[0], chassis.global_basis.y.y)
+			return span
+		var kick: Vector2 = await slide.call(40, 1.0, 1.0, true)
+		print("CAR TEST handbrake turn from %.1f m/s: after 0.7 s on Space the tail is out %.0f deg, doing %.1f m/s" % [
+				entry, kick.x, chassis.linear_velocity.length()])
+		await slide.call(45, 1.0, 1.0, false)
+		var held: Vector2 = await slide.call(90, 1.0, 1.0, false)
+		print("CAR TEST throttle + steer after letting go of Space: slide held between %.0f and %.0f deg, doing %.1f m/s" % [
+				held.y, held.x, chassis.linear_velocity.length()])
+		await slide.call(60, 1.0, 0.0, false)
+		var straight: Vector2 = await slide.call(30, 1.0, 0.0, false)
+		print("CAR TEST 1 s after straightening the wheel: sliding at most %.0f deg" % straight.x)
+		var long_hold: Vector2 = await slide.call(120, 0.0, 1.0, true)
+		print("CAR TEST Space + steer held for 2 s: tail out at most %.0f deg, now doing %.1f m/s" % [
+				long_hold.x, chassis.linear_velocity.length()])
+		report.call("after the handbrake turns")
+	props._set_seat_as_host(car, 0)
+	props._remove(props.get_node(car))
 
 
 # Tests started without --host play offline (counts as the host, ID 1), so they don't
@@ -1203,7 +1259,40 @@ func _run_bomb_test() -> void:
 	print("BOMB TEST after the slam: bomb gone %s, second bomb (6 m away) gone %s" % [not props.has_node(bomb), not props.has_node(second_bomb)])
 	for prop_name in crates:
 		print("BOMB TEST %s (%s) fastest %.1f m/s" % [prop_name, props.kind_of(prop_name), fastest[prop_name]])
+	if DisplayServer.get_name() != "headless":
+		await _show_nuke(spawn)
 	get_tree().quit()
+
+
+# With a window: bomb_test_*.png of the drift car, the nuke lying there, and its blast
+# seen from 190 m away as the seconds pass.
+func _show_nuke(spawn: Callable) -> void:
+	var camera := Camera3D.new()
+	add_child(camera)
+	camera.make_current()
+	var snap := func(shot_name: String, from: Vector3, at: Vector3) -> void:
+		camera.position = from
+		camera.look_at(at)
+		for frame in 4:
+			await RenderingServer.frame_post_draw
+		var path := ProjectSettings.globalize_path("user://bomb_test_%s.png" % shot_name)
+		get_viewport().get_texture().get_image().save_png(path)
+		print("BOMB TEST screenshot ", path)
+	spawn.call("drift_car", Vector3(100, 0.05, 30))
+	var nuke: String = spawn.call("nuke", Vector3(104, 0.05, 30))
+	await get_tree().create_timer(1.5).timeout
+	await snap.call("drift_car", Vector3(96.5, 1.7, 34.5), Vector3(100.5, 0.6, 30))
+	await snap.call("drift_car_rear", Vector3(98.5, 1.5, 36.0), Vector3(100, 0.7, 30))
+	await snap.call("nuke_prop", Vector3(105.6, 0.9, 31.6), Vector3(104, 0.4, 30))
+	var far: String = spawn.call("nuke", Vector3(150, 0.05, 0))
+	props._remove(props.get_node(nuke))
+	await get_tree().create_timer(0.5).timeout
+	props._explode_as_host(props.get_node(far))
+	var clock := 0.0
+	for moment: float in [0.1, 0.6, 1.5, 3.0, 5.0, 8.0, 12.0, 18.0, 22.0]:
+		await get_tree().create_timer(moment - clock).timeout
+		clock = moment
+		await snap.call("nuke_%04.1fs" % moment, Vector3(-30, 8, 60), Vector3(150, 46, 0))
 
 
 # Developer test (run with  -- --test-ui, not headless): screenshots of every menu
@@ -1225,7 +1314,7 @@ func _run_ui_test() -> void:
 	_start_offline_test_game()
 	pause_menu.match_connection.text = "Room code: ABC123\nSame Wi-Fi IP: 192.168.1.20"
 	await get_tree().create_timer(1.0).timeout
-	players_root.get_node("1").inventory.add_tool("gravity")
+	players_root.get_node("1").inventory.add_tool("tool")
 	await snap.call("hud")
 	spawn_menu.open()
 	await snap.call("spawn_menu")
@@ -1320,8 +1409,8 @@ func _run_world_test() -> void:
 	while not pause_menu.in_game:
 		await get_tree().process_frame
 	var me = players_root.get_node("1")
-	me.inventory.add_tool("gravity")
-	me.inventory.add_tool("launcher")
+	me.inventory.add_tool("tool")
+	me.inventory.cycle_mode(1)
 	for frame in 20:
 		await RenderingServer.frame_post_draw
 	var hud_path := ProjectSettings.globalize_path("user://world_test_hud.png")
@@ -1345,13 +1434,51 @@ func _run_world_test() -> void:
 		var shot_path := ProjectSettings.globalize_path("user://world_test_%s.png" % shot[0])
 		get_viewport().get_texture().get_image().save_png(shot_path)
 		print("WORLD TEST screenshot ", shot_path)
+	# The basketball court, a hoop up close, and winding up a throw at it.
+	var court: Node3D = world.get_node("BasketballCourt")
+	var rim: Node3D = court.get_node("HoopNorth/Rim")
+	for shot in [["court", court.global_position + Vector3(-13, 8, 19), court.global_position + Vector3(0, 1, -3)],
+			["hoop", rim.global_position + Vector3(1.6, 0.5, 2.6), rim.global_position + Vector3(0, 0.1, -0.2)]]:
+		lobby_camera.position = shot[1]
+		lobby_camera.look_at(shot[2])
+		for frame in 20:
+			await RenderingServer.frame_post_draw
+		var shot_path := ProjectSettings.globalize_path("user://world_test_%s.png" % shot[0])
+		get_viewport().get_texture().get_image().save_png(shot_path)
+		print("WORLD TEST screenshot ", shot_path)
+	me.global_position = Vector3(rim.global_position.x + 0.6, 0.2, rim.global_position.z + 5.0)
+	me.cam_yaw.rotation.y = 0.0
+	me.cam_pitch.rotation.x = 0.42
+	me.camera.make_current()
+	await get_tree().create_timer(0.5).timeout
+	props.request_spawn("basketball", Transform3D(Basis(), me.camera.global_position - me.camera.global_basis.z * 1.2))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	me._interact()
+	await get_tree().create_timer(0.6).timeout
+	for view in ["ball_held", "ball_aim", "ball_aim_third", "ball_side"]:
+		if view == "ball_aim":
+			me._ball_charge = 0.0
+			await get_tree().create_timer(0.42).timeout
+		elif view == "ball_aim_third":
+			me.settings.camera_first_person = false # not saved
+			await get_tree().create_timer(0.3).timeout
+		elif view == "ball_side":
+			lobby_camera.position = me.global_position + Vector3(2.4, 1.5, -1.6)
+			lobby_camera.look_at(me.global_position + Vector3(0.0, 1.2, -0.3))
+			lobby_camera.make_current()
+		for frame in 3:
+			await RenderingServer.frame_post_draw
+		var view_path := ProjectSettings.globalize_path("user://world_test_%s.png" % view)
+		get_viewport().get_texture().get_image().save_png(view_path)
+		print("WORLD TEST screenshot ", view_path, " holding ", me.grabbing, " wind-up ", snappedf(me._ball_charge, 0.01))
 	get_tree().quit()
 
 
 # Developer test (run with  -- --test-guns, not headless): each gun at the hip, down
 # the sights, firing and reloading in first person, then held in third person.
 func _run_guns_test() -> void:
-	_host()
+	_start_offline_test_game()
 	while not pause_menu.in_game:
 		await get_tree().process_frame
 	var me = players_root.get_node("1")
@@ -1372,26 +1499,48 @@ func _run_guns_test() -> void:
 		var path := ProjectSettings.globalize_path("user://guns_test_%s.png" % name)
 		get_viewport().get_texture().get_image().save_png(path)
 		print("GUNS TEST screenshot ", path)
-	for id in ["pistol", "shotgun", "rifle"]:
+	var click := func(button: MouseButton, down: bool) -> void:
+		var event := InputEventMouseButton.new()
+		event.button_index = button
+		event.pressed = down
+		event.position = get_viewport().get_visible_rect().size / 2.0
+		Input.parse_input_event(event)
+	for id in ["pistol", "shotgun", "rifle", "sniper"]:
 		combat.grant_item(1, id)
 		me.inventory.add_tool(id)
 		await get_tree().create_timer(0.8).timeout
 		await shoot.call(id + "_hip")
+		# A scope is looked through for real (right click steps the zoom); sights are held up.
+		var scoped: bool = me.Guns.DATA[id].has("scope")
+		if scoped:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			click.call(MOUSE_BUTTON_RIGHT, true)
+			click.call(MOUSE_BUTTON_RIGHT, false)
 		for frame in 30:
-			me._aim = 1.0
+			me._aim = maxf(me._aim, 0.0 if scoped else 1.0)
 			await get_tree().process_frame
-		me._aim = 1.0
 		await shoot.call(id + "_sights")
+		if scoped:
+			click.call(MOUSE_BUTTON_RIGHT, true)
+			click.call(MOUSE_BUTTON_RIGHT, false)
+			for frame in 20:
+				await get_tree().process_frame
+			await shoot.call(id + "_zoomed")
+			print("GUNS TEST %s scope step %d, zoom %.1f, field of view %.1f" % [id, me._scope, me._scope_zoom, me.camera.fov])
 		me._fire_after = 0
 		me._try_fire()
 		for frame in 2:
-			me._aim = 1.0
+			me._aim = maxf(me._aim, 0.0 if scoped else 1.0)
 			await get_tree().process_frame
 		await shoot.call(id + "_fire")
-		for frame in 12:
-			me._aim = 1.0
+		for frame in 12 if not scoped else 40:
+			me._aim = maxf(me._aim, 0.0 if scoped else 1.0)
 			await get_tree().process_frame
 		await shoot.call(id + "_after")
+		if scoped:
+			print("GUNS TEST %s scope step after the shot: %d, aim %.2f" % [id, me._scope, me._aim])
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			me._scope = 0
 		for frame in 30:
 			await get_tree().process_frame
 		var spec: Dictionary = me.Guns.DATA[id]
@@ -1403,6 +1552,8 @@ func _run_guns_test() -> void:
 		print("GUNS TEST %s rounds after reload: %d / %d" % [id, me._ammo[id], spec.capacity])
 		# Close up in third person, from the right and from the front left.
 		settings.camera_first_person = false
+		me.cam_yaw.rotation.y = -PI / 2.0 # a real mouse may have turned the view while it was captured
+		me.cam_pitch.rotation.x = -0.05
 		for frame in 10:
 			await get_tree().process_frame
 		close_camera.fov = 40
@@ -1414,8 +1565,57 @@ func _run_guns_test() -> void:
 			await shoot.call(id + "_third_" + view[0])
 		settings.camera_first_person = true
 		me.camera.make_current()
+	# Admin Gun: hold left click on a crate, then right click for the bursting bullets.
+	combat.grant_item(1, "admin")
+	me.inventory.add_tool("admin")
+	props.request_spawn("crate", Transform3D(Basis(), me.global_position + Vector3(9.0, 0.6, 0.0)))
+	await get_tree().create_timer(1.2).timeout
+	var target_crate: Node3D = props.get_child(props.get_child_count() - 1).get_meta("bodies")[0]
+	var crate_start := target_crate.global_position
+	me.cam_pitch.rotation.x = -0.09
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	click.call(MOUSE_BUTTON_LEFT, true)
+	await get_tree().create_timer(0.4).timeout
+	await shoot.call("admin_spray")
+	click.call(MOUSE_BUTTON_LEFT, false)
+	print("GUNS TEST admin spray pushed the crate %.2f m" % target_crate.global_position.distance_to(crate_start))
+	click.call(MOUSE_BUTTON_RIGHT, true)
+	await get_tree().create_timer(0.45).timeout
+	await shoot.call("admin_blast")
+	click.call(MOUSE_BUTTON_RIGHT, false)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await get_tree().create_timer(0.5).timeout
+	print("GUNS TEST admin blasts threw the crate %.2f m, my health %d" % [
+			target_crate.global_position.distance_to(crate_start) if is_instance_valid(target_crate) else -1.0, me.health])
+	settings.camera_first_person = false
+	for frame in 10:
+		await get_tree().process_frame
+	close_camera.make_current()
+	close_camera.position = me.gun_eye() + Vector3(0.3, -0.15, 0.55)
+	close_camera.look_at(me.gun_eye() + Vector3(0.3, -0.25, 0.0))
+	await shoot.call("admin_third")
+	settings.camera_first_person = true
+	me.camera.make_current()
+	# The Multi-Tool: its screen, the menu pose with Ctrl held, and a mode change.
+	me.inventory.add_tool("tool")
+	me.cam_pitch.rotation.x = -0.05
+	await get_tree().create_timer(0.8).timeout
+	await shoot.call("tool_hip")
+	var ctrl := InputEventKey.new()
+	ctrl.keycode = KEY_CTRL
+	ctrl.physical_keycode = KEY_CTRL
+	ctrl.pressed = true
+	Input.parse_input_event(ctrl)
+	me.inventory.cycle_mode(1)
+	await get_tree().create_timer(0.6).timeout
+	await shoot.call("tool_menu")
+	print("GUNS TEST tool mode after one step: %s (held %s)" % [me.inventory.mode, me._gun])
+	ctrl = ctrl.duplicate()
+	ctrl.pressed = false
+	Input.parse_input_event(ctrl)
+	me.inventory.cycle_mode(-1)
+	await get_tree().create_timer(0.4).timeout
 	# A sandbox tool: held like a gun, and the Gravity Gun's beam leaves its emitter.
-	me.inventory.add_tool("gravity")
 	props.request_spawn("crate", Transform3D(Basis(), me.global_position + Vector3(3.0, 1.0, 0.0)))
 	await get_tree().create_timer(1.5).timeout
 	me.cam_pitch.rotation.x = -0.3

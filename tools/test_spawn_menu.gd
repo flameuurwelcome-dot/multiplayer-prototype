@@ -17,9 +17,9 @@ func run() -> void:
 	assert(menu._catalog.get_item_icon(0) is AtlasTexture)
 
 	menu._categories["Tools"].pressed.emit()
-	assert(menu._catalog.item_count == 5 and menu._catalog.get_item_text(0) == "Gravity Gun")
+	assert(menu._catalog.item_count == 1 and menu._catalog.get_item_text(0) == "Multi-Tool")
 	_search(menu, "resize cube")
-	assert(menu._catalog.item_count == 2 and menu._catalog.get_item_text(0) == "Resize Cube")
+	assert(menu._catalog.item_count == 1 and menu._catalog.get_item_text(0) == "Resize Cube")
 	var before: int = game.props.get_child_count()
 	menu._catalog.item_clicked.emit(0, Vector2.ZERO, MOUSE_BUTTON_RIGHT)
 	assert(game.props.get_child_count() == before)

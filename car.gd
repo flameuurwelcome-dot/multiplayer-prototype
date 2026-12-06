@@ -3,7 +3,25 @@ extends RefCounted
 ## Host-side suspension and tire forces on one chassis. Guests receive the chassis
 ## pose, steering, and four wheel heights through the regular prop snapshots.
 
-const SEDAN := preload("res://scenes/props/car.tscn")
+const PropEffects := preload("res://prop_effects.gd")
+const SCENES := {
+	"car": preload("res://scenes/props/car.tscn"),
+	"drift_car": preload("res://scenes/props/drift_car.tscn"),
+}
+# What differs between the cars. grip: how much of a tyre's load it can hold before it
+# slides, [front, rear]. ease: sideways acceleration (m/s^2) the steering allows at speed.
+# handbrake: Space locks only the rear wheels, which then drag with this much of their
+# load, so the tail steps out (without it Space brakes all four wheels). power: the share
+# of the rear tyres' sideways hold that full throttle takes away once the car is sliding,
+# so a slide lasts while you keep your foot down. drift: how far (radians) the tail may hang out; the front
+# wheels turn into the slide by themselves to hold it there.
+const TUNING := {
+	"car": {"engine": 7900.0, "top_speed": 37.0, "grip": [1.08, 1.13], "steer": 0.51, "ease": 8.3},
+	"drift_car": {"engine": 15000.0, "top_speed": 62.0, "grip": [1.2, 1.45], "steer": 0.64, "ease": 9.0,
+			"handbrake": 0.55, "power": 0.85, "drift": 0.62},
+}
+const HANDBRAKE_TURN := 5.0 # how hard Space + steering swings the tail round (per kg)
+const HANDBRAKE_CALM := 5.0 # and how firmly it stops swinging once it is out
 const WHEEL_NAMES := ["FL Wheel", "FR Wheel", "BL Wheel", "BR Wheel"]
 const WHEEL_RADIUS := 0.3044
 const WHEELBASE := 2.61
@@ -14,11 +32,9 @@ const BUMP_STOP := 0.09
 const SPRING := 38000.0
 const COMPRESSION_DAMPING := 5200.0
 const REBOUND_DAMPING := 6400.0
-const ENGINE_FORCE := 7900.0
-const TOP_SPEED := 37.0
 const REVERSE_SPEED := 9.0
-const MAX_STEER := 0.51
 const STEER_SPEED := 2.5
+const SKID_SPEED := 3.2 # rear tyres sliding sideways this fast (m/s) leave smoke
 const FLIP_RESET_TIME := 2.5
 
 const SEAT := Vector3(-0.39, -0.69, 0.12) # mannequin root when seated
@@ -26,8 +42,12 @@ const EXIT_SPOT := Vector3(-1.85, -0.54, 0.12)
 const SEATED_EYE_HEIGHT := 1.24
 
 
+static func is_car(kind: String) -> bool:
+	return TUNING.has(kind)
+
+
 static func build(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
-	var car := SEDAN.instantiate() as RigidBody3D
+	var car := (SCENES[prop.get_meta("kind")] as PackedScene).instantiate() as RigidBody3D
 	car.transform = where * car.transform
 	if not simulate:
 		car.contact_monitor = false
@@ -57,27 +77,42 @@ static func apply_drive(prop: Node3D, throttle: float, steer: float, brake: bool
 			return
 		car.sleeping = false
 
+	var tune: Dictionary = TUNING[prop.get_meta("kind")]
 	var velocity := car.linear_velocity
 	var forward_speed := forward_speed_of(car)
-	var brake_requested := parked or brake or throttle * forward_speed < -0.65
+	var handbrake := brake and not parked and tune.has("handbrake")
+	var brake_requested := parked or (brake and not handbrake) or throttle * forward_speed < -0.65
 	var drive_force := 0.0
-	if not brake_requested:
-		var max_speed := TOP_SPEED if throttle >= 0.0 else REVERSE_SPEED
-		var push := ENGINE_FORCE if throttle >= 0.0 else ENGINE_FORCE * 0.65
+	if not brake_requested and not handbrake:
+		var max_speed: float = tune.top_speed if throttle >= 0.0 else REVERSE_SPEED
+		var push: float = tune.engine if throttle >= 0.0 else float(tune.engine) * 0.65
 		drive_force = throttle * push * maxf(0.0, 1.0 - absf(forward_speed) / max_speed)
 	car.apply_central_force(-velocity * (19.0 + 0.84 * velocity.length()))
 
 	# Keep the full steering range for parking and limit lateral acceleration at speed.
 	var turning_speed := absf(forward_speed)
-	var steering_limit := minf(MAX_STEER, atan(WHEELBASE * 8.3 / maxf(1.0, turning_speed * turning_speed)))
-	var steering := move_toward(steering_of(prop), -steer * steering_limit, STEER_SPEED * delta)
+	var steering_limit := minf(float(tune.steer), atan(WHEELBASE * float(tune.ease) / maxf(1.0, turning_speed * turning_speed)))
+	var basis := car.global_basis.orthonormalized()
+	var steer_to := -steer * steering_limit
+	var steer_speed := STEER_SPEED
+	var slip := 0.0
+	var sliding := 0.0
+	if tune.has("drift") and forward_speed > 1.0:
+		# Sliding: how far the car's travel has swung off its nose. The wheels follow the
+		# travel (opposite lock) and steer into the turn less the wider the slide gets.
+		slip = (-basis.z).signed_angle_to(velocity.slide(basis.y), basis.y)
+		sliding = smoothstep(0.14, 0.35, absf(slip)) * clampf((velocity.length() - 3.0) / 3.0, 0.0, 1.0)
+		steer_to = -steer * lerpf(steering_limit, float(tune.steer), sliding) * (1.0 - absf(slip) / float(tune.drift))
+		steer_to = clampf(steer_to + slip * sliding, -float(tune.steer), float(tune.steer))
+		steer_speed *= 1.0 + 2.0 * sliding
+	var steering := move_toward(steering_of(prop), steer_to, steer_speed * delta)
 	prop.set_meta("steering", steering)
 
 	var space := car.get_world_3d().direct_space_state
-	var basis := car.global_basis.orthonormalized()
 	var query := PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.ZERO, car.collision_mask, [car.get_rid()])
 	var wheels: Array[MeshInstance3D] = prop.get_meta("wheels")
 	var spin: PackedFloat32Array = prop.get_meta("wheel_spin")
+	var rear_down := false
 	for i in wheels.size():
 		var wheel := wheels[i]
 		var mount := car.to_global(Vector3(wheel.position.x, MOUNT_Y, wheel.position.z))
@@ -103,20 +138,43 @@ static func apply_drive(prop: Node3D, throttle: float, steer: float, brake: bool
 			var lateral := forward.cross(normal)
 			rolling_speed = tire_velocity.dot(forward)
 			var drive := drive_force * 0.5 if i >= 2 else 0.0
-			if brake_requested:
+			var locked := brake_requested or (handbrake and i >= 2)
+			if locked:
 				drive = -rolling_speed * car.mass / (4.0 * delta)
 			elif is_zero_approx(throttle):
 				drive = -rolling_speed * 60.0
 			var slip_force := lateral * (-tire_velocity.dot(lateral) * car.mass / 0.42)
-			var grip := (forward * drive + slip_force).limit_length(load * (1.08 if i < 2 else 1.13))
+			# A tyre has one budget for pushing forward and holding sideways.
+			var budget: float = load * float(tune.grip[0 if i < 2 else 1])
+			var slide := tire_velocity.slide(normal)
+			var grip: Vector3
+			if handbrake and i >= 2 and slide.length_squared() > 1.0:
+				# A locked wheel just drags, straight against the way it is sliding: little
+				# sideways hold while the car runs straight, more as the tail comes round.
+				grip = -slide.normalized() * load * float(tune.handbrake)
+			else:
+				if tune.has("power") and not locked:
+					grip = forward * drive + slip_force.limit_length(budget * (1.0 - float(tune.power) * absf(throttle) * sliding))
+				else:
+					grip = (forward * drive + slip_force).limit_length(budget)
 			var force := normal * load + grip
 			car.apply_force(force, contact_offset)
 			if hit_body and not hit_body.freeze:
 				hit_body.apply_force(-force, ground - hit_body.global_position)
+			if handbrake and i >= 2:
+				rolling_speed = 0.0 # locked wheels don't turn
+			rear_down = rear_down or i >= 2
 		wheel.position.y = MOUNT_Y - extension
 		spin[i] = wrapf(spin[i] - rolling_speed * delta / WHEEL_RADIUS, -PI, PI)
 		_pose_wheel(wheel, i, steering, spin[i])
 	prop.set_meta("wheel_spin", spin)
+	if rear_down and steer != 0.0 and (handbrake or (throttle > 0.0 and sliding > 0.5 and slip * steer > 0.0)):
+		# Space + steering throws the tail out as far as the widest slide and holds it
+		# there. Once it is out, throttle + steering keeps it out without Space.
+		var out := slip * signf(steer) / float(tune.drift)
+		var turn := -steer * HANDBRAKE_TURN * clampf(1.0 - out, -1.5, 1.0) * clampf(forward_speed / 6.0, 0.0, 1.0)
+		var calm := -car.angular_velocity.dot(basis.y) * HANDBRAKE_CALM * clampf(out, 0.0, 1.0)
+		car.apply_torque(basis.y * (car.mass * (turn + calm)))
 
 
 static func _recover_upside_down(prop: Node3D, car: RigidBody3D, delta: float) -> bool:
@@ -147,6 +205,31 @@ static func wheel_state(prop: Node3D) -> Array:
 	for wheel: Node3D in prop.get_meta("wheels"):
 		state.append(wheel.position.y)
 	return state
+
+
+# Every computer: smoke from the rear tyres while the tail is sliding sideways. Worked out
+# from how the body moved since the last physics frame, so guests' copies smoke too.
+static func skid(prop: Node3D, delta: float) -> void:
+	var car: Node3D = prop.get_meta("bodies")[0]
+	var rear := car.to_global(Vector3(0.0, -0.55, WHEELBASE * 0.5))
+	var last: Vector3 = prop.get_meta("last_rear", rear)
+	prop.set_meta("last_rear", rear)
+	var wait: float = maxf(float(prop.get_meta("skid_wait", 0.0)) - delta, 0.0)
+	prop.set_meta("skid_wait", wait)
+	var slide := absf((rear - last).dot(car.global_basis.x.normalized())) / maxf(delta, 0.001)
+	if slide < SKID_SPEED or slide > 80.0 or wait > 0.0 or car.global_basis.y.y < 0.6:
+		return
+	var wheels: Array[MeshInstance3D] = prop.get_meta("wheels")
+	var ground := wheels[2].global_position.y - WHEEL_RADIUS
+	var query := PhysicsRayQueryParameters3D.create(rear + Vector3.UP * 0.3, rear + Vector3.DOWN * 0.5)
+	if car is CollisionObject3D:
+		query.exclude = [(car as CollisionObject3D).get_rid()]
+	if car.get_world_3d().direct_space_state.intersect_ray(query).is_empty():
+		return # in the air
+	prop.set_meta("skid_wait", 0.07)
+	for i in [2, 3]:
+		var at := Vector3(wheels[i].global_position.x, ground + 0.08, wheels[i].global_position.z)
+		PropEffects.puff(car, at, clampf(slide / 9.0, 0.5, 1.6))
 
 
 static func animate_copy(prop: Node3D, delta: float) -> void:

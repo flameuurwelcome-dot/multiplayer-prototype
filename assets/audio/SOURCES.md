@@ -11,3 +11,4 @@
 - SpringySpringo, [Gun reload sounds](https://opengameart.org/content/gun-reload-sounds), CC0. The assault rifle reload and the shotgun cock (trimmed for the dry fire click).
 - zer0_sol, [Handgun Reload Sound Effect](https://opengameart.org/content/handgun-reload-sound-effect) and [Shotgun Reload Sound effects](https://opengameart.org/content/shotgun-reload-sound-effects), CC0. The pistol reload, the pump rack and loading a shell.
 - Shell casing clinks, bullet hits and ricochets are synthesized by `tools/prepare_gun_audio.py`.
+- The sniper's shot, bolt and reload, the Admin Gun's shot, the scope click and the nuke are made from the recordings above by `tools/derive_audio.py`, which also synthesizes the basketball net swish.

@@ -3,11 +3,12 @@ extends SkeletonModifier3D
 const Motion := preload("res://player_motion.gd")
 const Limits := preload("res://player_joint_limits.gd")
 const SOLE_HEIGHT := 0.018
-const MAX_FOOT_REACH := 0.19
-const MAX_PELVIS_DROP := 0.075
+const MAX_FOOT_REACH := 0.31 # a foot can be put on a tread as tall as the player can climb
+const STEP_AHEAD := 0.2 # a swinging foot lifts for a step this far in front of it
+const MAX_PELVIS_DROP := 0.13
 const MIN_KNEE_FLEXION := deg_to_rad(5.0)
 const MAX_KNEE_FLEXION := deg_to_rad(140.0)
-const MAX_HIP_CORRECTION := deg_to_rad(35.0)
+const MAX_HIP_CORRECTION := deg_to_rad(55.0)
 const ANKLE_MIN := Vector3(-55.0, -25.0, -22.0) * PI / 180.0
 const ANKLE_MAX := Vector3(24.0, 25.0, 22.0) * PI / 180.0
 
@@ -139,6 +140,12 @@ func _process_modification_with_delta(delta: float) -> void:
 			var hit := _ground_contact(sole)
 			if _locked[foot] and (hit.is_empty() or hit.rid != _surface[foot]):
 				_locked[foot] = false
+			if not lock_wanted and motion.moving > 0.25:
+				# Swinging toward a step: lift over its edge before the foot gets there.
+				var next := _ground_contact(sole + gait_forward * STEP_AHEAD)
+				if not next.is_empty() and (hit.is_empty() or next.position.y > hit.position.y + 0.04):
+					next.position = Vector3(sole.x, next.position.y, sole.z)
+					hit = next
 			if not hit.is_empty():
 				var support: Vector3 = hit.position + Vector3.UP * SOLE_HEIGHT
 				# Clear the floor on a low swing without pinning a swinging foot.
@@ -229,7 +236,7 @@ func _fit_seated_pose(skeleton: Skeleton3D) -> void:
 
 
 func _ground_contact(point: Vector3) -> Dictionary:
-	var ray := PhysicsRayQueryParameters3D.create(point + Vector3.UP * 0.29, point - Vector3.UP * 0.24,
+	var ray := PhysicsRayQueryParameters3D.create(point + Vector3.UP * 0.36, point - Vector3.UP * 0.31,
 		body.collision_mask, [body.get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
 	return hit if not hit.is_empty() and hit.normal.y >= cos(body.floor_max_angle) else {}

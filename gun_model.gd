@@ -41,7 +41,11 @@ var _shell: MeshInstance3D
 var _dot: MeshInstance3D
 var _left_offset := Vector3.ZERO # left hand away from its usual spot (reloading)
 var _left_loading := 0.0
+var _right_working := 0.0 # the right hand is off the grip, working the bolt
+var _racked := false # this reload has already worked the bolt
 var _mag_bottom := Vector3.ZERO # bottom of the magazine at rest, in the gun's space
+var _glow: MeshInstance3D
+var _screen: MeshInstance3D
 
 
 func setup(gun_id: String, data: Dictionary, scene: Node3D, material: Material) -> void:
@@ -52,11 +56,10 @@ func setup(gun_id: String, data: Dictionary, scene: Node3D, material: Material) 
 	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		mesh.material_override = material
 	for node: Node3D in model.find_children("*", "Node3D", true, false):
-		if node.name in ["Muzzle", "Sight", "Eject", "Support", "Dot"]:
+		if node.name in ["Muzzle", "Sight", "Eject", "Support", "Dot", "Screen"]:
 			_markers[String(node.name)] = node
 		elif node.name == "Glow" and node is MeshInstance3D:
-			var tools: Dictionary = load("res://items.gd").TOOLS # loaded here: items.gd preloads guns.gd
-			(node as MeshInstance3D).material_override = Guns.glow_material(tools[gun_id].color)
+			_glow = node
 		elif node.name in ["Slide", "Bolt", "Pump", "Magazine", "Trigger"]:
 			_parts[String(node.name)] = node
 			_rest[String(node.name)] = node.transform
@@ -72,6 +75,18 @@ func setup(gun_id: String, data: Dictionary, scene: Node3D, material: Material) 
 		glass.roughness = 0.04
 		glass.metallic_specular = 1.0
 		lens.material_override = glass
+	for pane: MeshInstance3D in model.find_children("Glass*", "MeshInstance3D", true, false):
+		pane.material_override = _scope_glass()
+	if _markers.has("Screen"):
+		_screen = MeshInstance3D.new()
+		var face := QuadMesh.new()
+		face.size = Vector2(0.045, 0.035)
+		_screen.mesh = face
+		_screen.transform = Transform3D(Basis(Vector3.RIGHT, -0.4845), Vector3.ZERO)
+		_screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_markers.Screen.add_child(_screen)
+	if _glow:
+		set_mode(gun_id)
 	if _markers.has("Dot"):
 		_dot = MeshInstance3D.new()
 		var sphere := SphereMesh.new()
@@ -90,6 +105,28 @@ func setup(gun_id: String, data: Dictionary, scene: Node3D, material: Material) 
 	_build_flash()
 
 
+# The Multi-Tool changed mode: its lights take the new colour and the screen shows the menu.
+func set_mode(mode: String) -> void:
+	id = mode
+	var modes: Dictionary = load("res://items.gd").MODES # loaded here: items.gd preloads guns.gd
+	if not modes.has(mode):
+		return
+	var glow: Material = Guns.glow_material(modes[mode].color)
+	var screen: Material = Guns.screen_material(mode)
+	if _glow:
+		_glow.material_override = Viewmodel.material(glow) if first_person else glow
+	if _screen:
+		_screen.material_override = Viewmodel.material(screen) if first_person else screen
+
+
+static func _scope_glass() -> StandardMaterial3D:
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.012, 0.018, 0.03)
+	glass.roughness = 0.04
+	glass.metallic_specular = 1.0
+	return glass
+
+
 # Palm contact in gun space. The rig supplies its own wrist and finger offsets.
 func palm_frame(hand: int, support_slide := 0.0) -> Transform3D:
 	var held: Array = spec.hands[hand]
@@ -97,6 +134,13 @@ func palm_frame(hand: int, support_slide := 0.0) -> Transform3D:
 	var fingers := (held[1] as Vector3).normalized()
 	var back := (held[2] as Vector3).slide(fingers).normalized()
 	var palm := Basis(back, fingers, back.cross(fingers))
+	if hand == 0 and _right_working > 0.001 and _parts.has("Bolt"):
+		# Off the grip and onto the bolt knob, wherever the bolt is in its stroke.
+		var reach := (Vector3(0.75, 0.6, 0.25)).normalized()
+		var over := Vector3(-0.35, 0.3, -0.89).slide(reach).normalized()
+		var knob: Vector3 = (_parts.Bolt as Node3D).transform * (spec.bolt_knob as Vector3)
+		point = point.lerp(knob + reach * 0.014, _right_working)
+		palm = palm.slerp(Basis(reach, over, reach.cross(over)), _right_working)
 	if hand == 1:
 		point += marker("Support") + _left_offset
 		point.z += support_slide * (1.0 - _left_loading)
@@ -162,30 +206,32 @@ func reloading() -> bool:
 	return _reload_time >= 0.0 or _shell_time >= 0.0
 
 
-func fire(empty_now: bool) -> void:
+# `spray` is one tick of a gun that fires several rounds per tick: it flashes every
+# time but only now and then throws a case or a wisp of smoke.
+func fire(empty_now: bool, spray := false) -> void:
 	kick = 1.0
 	_cycle = 0.0
 	_trigger = 1.0
-	locked_open = empty_now and spec.action != "Pump"
+	locked_open = empty_now and not Guns.manual(spec)
 	_flash_left = 0.045
 	_flash.visible = true
 	_flash.rotation.z = randf() * TAU
 	_flash.scale = Vector3.ONE * randf_range(0.8, 1.25)
 	_light.visible = true
-	if spec.action == "Pump":
+	if Guns.manual(spec):
 		_pump_time = -float(spec.pump_delay)
 		_pump_ejects = true
-	else:
+	elif not spray or randf() < 0.3:
 		_eject_case()
-	if randf() < (0.35 if spec.auto else 1.0):
+	if randf() < (0.06 if spray else 0.35 if spec.auto else 1.0):
 		Guns.muzzle_smoke(self, effect_point("Muzzle") - global_basis.z * 0.03, float(spec.flash))
 
 
-# Work the shotgun's pump (after a shot, or to chamber a round after loading an empty gun).
+# Work the pump or bolt (after a shot, or to chamber a round after loading an empty gun).
 func pump(eject := false) -> void:
 	_pump_time = 0.0
 	_pump_ejects = eject
-	Sfx.play(self, "shotgun_pump", global_position, 0.8)
+	Sfx.play(self, spec.get("pump_sound", "shotgun_pump"), global_position, 0.8)
 
 
 func play_reload(length: float, empty: bool) -> void:
@@ -193,6 +239,7 @@ func play_reload(length: float, empty: bool) -> void:
 	_reload_time = 0.0
 	_reload_empty = empty
 	_mag_dropped = false
+	_racked = false
 	Sfx.play(self, spec.reload_sound, global_position, 0.8)
 
 
@@ -231,15 +278,22 @@ func _process(delta: float) -> void:
 	_cycle = minf(_cycle + delta / float(spec.cycle), 1.0)
 
 	var travel := 0.0 # how far the slide/bolt/pump is back, 0..1
-	if spec.action == "Pump":
+	var lift := 0.0 # a bolt handle turned up out of its notch, 0..1
+	var working := false
+	if Guns.manual(spec):
 		if _pump_time > -100.0:
 			var before := _pump_time
 			_pump_time += delta
 			if before < 0.0 and _pump_time >= 0.0:
-				Sfx.play(self, "shotgun_pump", global_position, 0.8)
+				Sfx.play(self, spec.get("pump_sound", "shotgun_pump"), global_position, 0.8)
+			working = _pump_time > -float(spec.pump_delay) * 0.85 and _pump_time < float(spec.pump_time) * 0.94
 			if _pump_time >= 0.0:
-				var t := _pump_time / float(spec.pump_time)
-				travel = sin(clampf(t, 0.0, 1.0) * PI)
+				var t := clampf(_pump_time / float(spec.pump_time), 0.0, 1.0)
+				if spec.has("bolt_lift"): # up, back, forward, down
+					lift = smoothstep(0.0, 0.2, t) * (1.0 - smoothstep(0.8, 1.0, t))
+					travel = smoothstep(0.18, 0.44, t) * (1.0 - smoothstep(0.52, 0.8, t))
+				else:
+					travel = sin(t * PI)
 				if _pump_ejects and t >= 0.45:
 					_pump_ejects = false
 					_eject_case()
@@ -260,7 +314,11 @@ func _process(delta: float) -> void:
 		var mag := _animate_magazine(t)
 		left_goal = _reload_hand(t, mag) - support
 		loading = smoothstep(0.0, 0.20, t) * (1.0 - smoothstep(0.75, 1.0, t))
-		if t >= float(spec.rack) and t < float(spec.rack) + 0.16:
+		if Guns.manual(spec):
+			if t >= float(spec.rack) and not _racked: # magazine is in: chamber a round
+				_racked = true
+				pump(false)
+		elif t >= float(spec.rack) and t < float(spec.rack) + 0.16:
 			locked_open = false
 			var r := (t - float(spec.rack)) / 0.16
 			travel = maxf(travel, sin(r * PI) if r < 0.5 else 1.0 - smoothstep(0.5, 1.0, r))
@@ -286,11 +344,14 @@ func _process(delta: float) -> void:
 	else:
 		_left_offset = _left_offset.lerp(Vector3.ZERO, 1.0 - exp(-10.0 * delta))
 	_left_loading = lerpf(_left_loading, loading, 1.0 - exp(-28.0 * delta))
+	_right_working = lerpf(_right_working, 1.0 if working and spec.has("bolt_knob") else 0.0, 1.0 - exp(-16.0 * delta))
 
 	var action: String = spec.action
 	if _parts.has(action):
 		var part: Node3D = _parts[action]
 		part.transform = _rest[action].translated_local(Vector3(0.0, 0.0, float(spec.travel) * travel))
+		if lift > 0.0:
+			part.transform = part.transform.rotated_local(Vector3.BACK, float(spec.bolt_lift) * lift)
 	if _parts.has("Trigger"):
 		_parts.Trigger.transform = _rest.Trigger.rotated_local(Vector3.RIGHT, -0.28 * _trigger)
 

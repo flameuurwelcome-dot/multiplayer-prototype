@@ -1,6 +1,8 @@
 extends RefCounted
 
 const PlumeShader := preload("res://blast_plume.gdshader")
+const CloudShader := preload("res://nuke_cloud.gdshader")
+const WaveShader := preload("res://nuke_wave.gdshader")
 
 static var _plume_noise: NoiseTexture2D
 static var _hot_plume: QuadMesh
@@ -8,9 +10,27 @@ static var _smoke_plume: QuadMesh
 static var _soft_quad: QuadMesh
 
 
-static func blast(parent: Node, where: Vector3, size: float) -> void:
+# `minor`: one of a stream of small bursts (the Admin Gun). Those skip the long smoke, and
+# past a dozen at once they are not drawn at all.
+static func blast(parent: Node, where: Vector3, size: float, minor := false) -> void:
 	var camera := parent.get_viewport().get_camera_3d()
 	if camera and camera.global_position.distance_squared_to(where) > 160.0 * 160.0:
+		return
+	if minor:
+		if parent.get_tree().get_node_count_in_group(&"minor_blast") >= 12:
+			return
+		var burst_effect := _effect_at(parent, where)
+		burst_effect.add_to_group(&"minor_blast")
+		var spark := _emit(burst_effect, 7, 0.14, 52.0, Vector2(2.5, 6.0), Vector3.ZERO,
+				Vector2(0.9, 2.6), [Color("#fff4c8"), Color("#ffb55dd0"), Color("#ff7b2d00")], 7.0, 0.25)
+		spark.draw_pass_1 = _plume_quad(true)
+		var flame := _emit(burst_effect, 14, 0.5, 88.0, Vector2(5.0, 14.0), Vector3.UP * 0.8,
+				Vector2(0.85, 2.85), [Color.WHITE, Color("#ffffffe6"), Color("#ffffff00")], 11.0, 0.48)
+		flame.draw_pass_1 = _plume_quad(true)
+		spark.local_coords = true
+		flame.local_coords = true
+		burst_effect.scale = Vector3.ONE * size
+		burst_effect.create_tween().tween_interval(0.7).finished.connect(burst_effect.queue_free)
 		return
 	var effect := _effect_at(parent, where)
 	effect.name = "BombBlast"
@@ -46,6 +66,175 @@ static func blast(parent: Node, where: Vector3, size: float) -> void:
 	fade.tween_callback(light.queue_free)
 	fade.tween_interval(3.1)
 	fade.tween_callback(effect.queue_free)
+
+
+# Points floating up from a basketball hoop.
+static func score(parent: Node, where: Vector3, text: String) -> void:
+	var label := Label3D.new()
+	label.text = text
+	label.font_size = 110
+	label.outline_size = 18
+	label.pixel_size = 0.006
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.modulate = Color(1.0, 0.82, 0.35)
+	parent.get_parent().add_child(label)
+	label.global_position = where
+	var rise := label.create_tween().set_parallel()
+	rise.tween_property(label, "position:y", label.position.y + 1.1, 1.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	rise.tween_property(label, "modulate:a", 0.0, 1.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	rise.chain().tween_callback(label.queue_free)
+
+
+# Tyre smoke: a low grey-white puff that hangs for a moment.
+static func puff(parent: Node, where: Vector3, size: float) -> void:
+	var camera := parent.get_viewport().get_camera_3d()
+	if camera and camera.global_position.distance_squared_to(where) > 90.0 * 90.0:
+		return
+	if parent.get_tree().get_node_count_in_group(&"minor_prop_effect") >= 28:
+		return
+	var effect := _effect_at(parent, where)
+	effect.add_to_group(&"minor_prop_effect")
+	_emit(effect, 3, 1.1, 60.0, Vector2(0.3, 1.2), Vector3.UP * 0.5, Vector2(0.7, 1.5) * size,
+			[Color(0.92, 0.92, 0.92, 0.0), Color(0.88, 0.88, 0.88, 0.34), Color(0.8, 0.8, 0.8, 0.0)], 1.6, 0.15)
+	effect.create_tween().tween_interval(1.3).finished.connect(effect.queue_free)
+
+
+# A nuclear blast: the screen goes white, a fireball swells and climbs into a mushroom
+# cloud on a column of smoke, and a ring of dust races out along the ground with the
+# shockwave (`wave_speed` m/s out to `reach` m).
+static func nuke(parent: Node, where: Vector3, wave_speed: float, reach: float) -> void:
+	var effect := _effect_at(parent, where)
+	effect.name = "NukeBlast"
+	var camera := parent.get_viewport().get_camera_3d()
+	var distance := camera.global_position.distance_to(where) if camera else 0.0
+
+	# Whiteout, then the picture burns back in.
+	var layer := CanvasLayer.new()
+	layer.layer = 40
+	var white := ColorRect.new()
+	white.color = Color(1.0, 0.98, 0.93, clampf(1.6 - distance / 450.0, 0.4, 1.0))
+	white.set_anchors_preset(Control.PRESET_FULL_RECT)
+	white.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(white)
+	effect.add_child(layer)
+	var glare := effect.create_tween()
+	glare.tween_interval(0.3)
+	glare.tween_property(white, "color:a", 0.0, 3.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	glare.tween_callback(layer.queue_free)
+
+	var light := OmniLight3D.new()
+	light.light_color = Color("#ffd9a0")
+	light.light_energy = 60.0
+	light.omni_range = 520.0
+	light.omni_attenuation = 0.6
+	light.position = Vector3.UP * 26.0
+	effect.add_child(light)
+	var dim := effect.create_tween()
+	dim.tween_property(light, "light_energy", 6.0, 1.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	dim.tween_property(light, "light_energy", 0.0, 7.0)
+	dim.tween_callback(light.queue_free)
+
+	# The fireball swells where the bomb was, climbs, and cools into the mushroom's cap.
+	var ball := SphereMesh.new()
+	ball.radius = 1.0
+	ball.height = 2.0
+	ball.radial_segments = 48
+	ball.rings = 24
+	var column := CylinderMesh.new()
+	column.top_radius = 0.8
+	column.bottom_radius = 1.3
+	column.height = 1.0
+	column.radial_segments = 32
+	column.rings = 20
+	column.cap_top = false
+	column.cap_bottom = false
+	var cap := _lump(effect, ball, 0.3, Vector3.ONE * 2.3, Vector3(0.0, 0.1, 0.0))
+	var stem := _lump(effect, column, 0.3, Vector3(2.3, 11.0, 2.3), Vector3(0.0, -0.9, 0.0))
+	var ground := _lump(effect, ball, 0.28, Vector3(2.6, 1.0, 2.6), Vector3(0.0, 0.05, 0.0))
+	var lift := func(height: float) -> void:
+		cap.position.y = height
+		stem.position.y = height * 0.5
+		stem.scale.y = height
+	cap.scale = Vector3.ONE * 3.0
+	stem.scale = Vector3(2.0, 1.0, 2.0)
+	ground.scale = Vector3(6.0, 2.0, 6.0)
+	ground.position = Vector3.UP * 2.0
+	lift.call(4.0)
+	var climb := effect.create_tween()
+	climb.tween_method(lift, 4.0, 22.0, 1.1).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	climb.tween_method(lift, 22.0, 108.0, 15.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	var swell := effect.create_tween()
+	swell.tween_property(cap, "scale", Vector3.ONE * 30.0, 1.1).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	swell.tween_property(cap, "scale", Vector3(47.0, 24.0, 47.0), 9.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	var cool := effect.create_tween()
+	cool.tween_interval(1.0)
+	cool.tween_property(cap.material_override, "shader_parameter/heat", 0.5, 2.5)
+	cool.tween_property(cap.material_override, "shader_parameter/heat", 0.0, 6.0)
+	var rest := effect.create_tween().set_parallel()
+	rest.tween_property(stem, "scale:x", 11.0, 4.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	rest.tween_property(stem, "scale:z", 11.0, 4.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	rest.tween_property(ground, "scale", Vector3(50.0, 10.0, 50.0), 4.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	rest.tween_property(stem.material_override, "shader_parameter/heat", 0.0, 4.0).set_delay(0.6)
+	rest.tween_property(ground.material_override, "shader_parameter/heat", 0.0, 2.6).set_delay(0.3)
+	for lump: MeshInstance3D in [cap, stem, ground]:
+		rest.tween_property(lump.material_override, "shader_parameter/thin", 1.0, 11.0).set_delay(15.0)
+
+	# The shockwave: a faint dome and a wall of dust along the ground, racing outward.
+	var dome_mesh := SphereMesh.new()
+	dome_mesh.radius = 1.0
+	dome_mesh.height = 1.0
+	dome_mesh.is_hemisphere = true
+	dome_mesh.radial_segments = 64
+	dome_mesh.rings = 16
+	var wall_mesh := CylinderMesh.new()
+	wall_mesh.top_radius = 1.0
+	wall_mesh.bottom_radius = 1.0
+	wall_mesh.height = 1.0
+	wall_mesh.radial_segments = 64
+	wall_mesh.rings = 1
+	wall_mesh.cap_top = false
+	wall_mesh.cap_bottom = false
+	var travel := reach / wave_speed
+	var spread := effect.create_tween().set_parallel()
+	for wave: Array in [[dome_mesh, 0.0, Color(1.0, 0.98, 0.94, 0.5), 1.0], [wall_mesh, 1.0, Color(0.78, 0.72, 0.62, 0.75), 9.0]]:
+		var front := MeshInstance3D.new()
+		front.mesh = wave[0]
+		var look := ShaderMaterial.new()
+		look.shader = WaveShader
+		look.set_shader_parameter("wall", wave[1])
+		look.set_shader_parameter("tint", wave[2])
+		front.material_override = look
+		front.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var tall: float = wave[3]
+		front.scale = Vector3(6.0, tall if wave[1] > 0.5 else 6.0, 6.0)
+		front.position = Vector3.UP * (tall * 0.5 if wave[1] > 0.5 else 0.0)
+		effect.add_child(front)
+		spread.tween_property(front, "scale", Vector3(reach, tall if wave[1] > 0.5 else reach, reach), travel)
+		var tint: Color = wave[2]
+		spread.tween_method(func(alpha: float) -> void: look.set_shader_parameter("tint", Color(tint, alpha)),
+				tint.a, 0.0, travel).set_ease(Tween.EASE_IN)
+		spread.tween_callback(front.queue_free).set_delay(travel)
+
+	effect.create_tween().tween_interval(27.0).finished.connect(effect.queue_free)
+
+
+# One boiling lump of the nuke's cloud.
+static func _lump(parent: Node3D, mesh: Mesh, lumps: float, grain: Vector3, drift: Vector3) -> MeshInstance3D:
+	var lump := MeshInstance3D.new()
+	lump.mesh = mesh
+	var look := ShaderMaterial.new()
+	look.shader = CloudShader
+	look.set_shader_parameter("heat", 1.0)
+	look.set_shader_parameter("thin", 0.0)
+	look.set_shader_parameter("lumps", lumps)
+	look.set_shader_parameter("grain", grain)
+	look.set_shader_parameter("drift", drift)
+	lump.material_override = look
+	lump.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lump.extra_cull_margin = 60.0
+	parent.add_child(lump)
+	return lump
 
 
 static func _plume_quad(hot: bool) -> QuadMesh:

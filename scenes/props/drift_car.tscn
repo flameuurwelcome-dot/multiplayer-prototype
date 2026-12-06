@@ -1,0 +1,56 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/props/car.tscn" id="1_car"]
+[ext_resource type="Shader" path="res://assets/vehicles/paint.gdshader" id="2_paint"]
+[ext_resource type="Texture2D" path="res://assets/vehicles/sedan_original_body.png" id="3_body"]
+
+[sub_resource type="ShaderMaterial" id="paint"]
+shader = ExtResource("2_paint")
+shader_parameter/body = ExtResource("3_body")
+shader_parameter/paint = Color(0.03, 0.2, 0.95, 1)
+shader_parameter/gloss = 0.03
+
+[sub_resource type="StandardMaterial3D" id="carbon"]
+albedo_color = Color(0.03, 0.03, 0.035, 1)
+metallic = 0.4
+roughness = 0.28
+
+[sub_resource type="BoxMesh" id="wing_mesh"]
+size = Vector3(1.5, 0.03, 0.3)
+
+[sub_resource type="BoxMesh" id="post_mesh"]
+size = Vector3(0.04, 0.24, 0.16)
+
+[sub_resource type="BoxMesh" id="plate_mesh"]
+size = Vector3(0.03, 0.16, 0.34)
+
+[node name="chassis" instance=ExtResource("1_car")]
+mass = 1280.0
+
+[node name="Sedan" parent="sedan" index="0"]
+surface_material_override/1 = SubResource("paint")
+
+[node name="Wing" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.9902681, 0.13917311, 0, -0.13917311, 0.9902681, 0, 0.5, 1.93)
+material_override = SubResource("carbon")
+mesh = SubResource("wing_mesh")
+
+[node name="PostLeft" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 0.385, 1.93)
+material_override = SubResource("carbon")
+mesh = SubResource("post_mesh")
+
+[node name="PostRight" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0.385, 1.93)
+material_override = SubResource("carbon")
+mesh = SubResource("post_mesh")
+
+[node name="PlateLeft" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.76, 0.51, 1.93)
+material_override = SubResource("carbon")
+mesh = SubResource("plate_mesh")
+
+[node name="PlateRight" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.76, 0.51, 1.93)
+material_override = SubResource("carbon")
+mesh = SubResource("plate_mesh")

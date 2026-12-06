@@ -14,8 +14,10 @@ extends Node3D
 
 const Meadow := preload("res://meadow.gd")
 const IndustrialYard := preload("res://industrial_yard.gd")
+const Winter := preload("res://winter.gd")
 const INDUSTRIAL_LOTS := [IndustrialYard.YARD, IndustrialYard.ACCESS]
 
+const WINTER := true # Christmas on the Range: snow, a light snowfall and decorations (winter.gd)
 const SEED := 20261203
 const PLAY_HALF_SIZE := 330.0
 
@@ -65,6 +67,12 @@ func _ready() -> void:
 		meadow.name = "Meadow"
 		meadow.terrain = _terrain
 		add_child(meadow)
+		if WINTER:
+			meadow.frost()
+	if WINTER:
+		var winter := Winter.new()
+		winter.name = "Winter"
+		add_child(winter)
 
 
 func _process(_delta: float) -> void:

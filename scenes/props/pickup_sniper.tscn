@@ -1,0 +1,65 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://assets/guns/sniper.glb" id="1_sep77"]
+[ext_resource type="Texture2D" path="res://assets/guns/sniper_albedo.png" id="2_g5mku"]
+[ext_resource type="Texture2D" path="res://assets/guns/sniper_normal.png" id="3_p0cvo"]
+[ext_resource type="Texture2D" path="res://assets/guns/sniper_orm.png" id="4_vdnwh"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_i370m"]
+size = Vector3(0.088300005, 0.2313424, 1.2379118)
+
+[sub_resource type="ORMMaterial3D" id="ORMMaterial3D_bs5ji"]
+albedo_texture = ExtResource("2_g5mku")
+orm_texture = ExtResource("4_vdnwh")
+normal_enabled = true
+normal_texture = ExtResource("3_p0cvo")
+texture_filter = 5
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_kp0dv"]
+albedo_color = Color(0.02, 0.03, 0.05, 1)
+metallic = 0.6
+roughness = 0.08
+
+[node name="body" type="RigidBody3D" unique_id=1493439203]
+transform = Transform3D(-4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 0, 0, 1, 0, 0.15, 0)
+mass = 4.5
+gravity_scale = 1.28
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+
+[node name="Collision" type="CollisionShape3D" parent="." unique_id=2008458433]
+shape = SubResource("BoxShape3D_i370m")
+
+[node name="sniper" parent="." unique_id=822361392 instance=ExtResource("1_sep77")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.01015, -0.0733288, 0.23644412)
+
+[node name="Bolt" parent="sniper" index="0" unique_id=954645392]
+material_override = SubResource("ORMMaterial3D_bs5ji")
+
+[node name="Glass" parent="sniper" index="2" unique_id=137037345]
+material_override = SubResource("StandardMaterial3D_kp0dv")
+
+[node name="Lower" parent="sniper" index="3" unique_id=1765917286]
+material_override = SubResource("ORMMaterial3D_bs5ji")
+
+[node name="Magazine" parent="sniper" index="4" unique_id=48672002]
+material_override = SubResource("ORMMaterial3D_bs5ji")
+
+[node name="Trigger" parent="sniper" index="8" unique_id=1601108445]
+material_override = SubResource("ORMMaterial3D_bs5ji")
+
+[node name="Upper" parent="sniper" index="9" unique_id=168959934]
+material_override = SubResource("ORMMaterial3D_bs5ji")
+
+[node name="PickupPrompt" type="Label3D" parent="." unique_id=944831449]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 0, 0)
+visibility_range_end = 8.0
+pixel_size = 0.004
+billboard = 1
+text = "Sniper
+[E] pick up"
+font_size = 40
+outline_size = 10
+
+[editable path="sniper"]

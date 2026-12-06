@@ -6,6 +6,8 @@ uniform vec2 reach = vec2(21.0, 43.0);
 uniform vec3 root_tone : source_color = vec3(0.163, 0.209, 0.098);
 uniform vec3 green_tone : source_color = vec3(0.345, 0.453, 0.187);
 uniform vec3 dry_tone : source_color = vec3(0.545, 0.526, 0.267);
+uniform float height = 1.0;
+uniform float thin = 1.0; // below 1, fewer blades come up
 varying float dryness;
 varying float stem;
 
@@ -16,7 +18,7 @@ void vertex() {
 	float mid = smoothstep(reach.x * 0.34, reach.x * 0.83, distance_to_eye);
 	mid *= 1.0 - smoothstep(reach.y * 0.61, reach.y, distance_to_eye);
 	float coverage = mix(edge, mid, INSTANCE_CUSTOM.w);
-	if (coverage < 0.025 || INSTANCE_CUSTOM.z > coverage * 1.16) {
+	if (coverage < 0.025 || INSTANCE_CUSTOM.z > coverage * 1.16 * thin) {
 		VERTEX = vec3(0.0);
 	} else {
 		float upper = UV.y * UV.y;
@@ -24,7 +26,7 @@ void vertex() {
 			+ sin(dot(root.xz, vec2(0.12, -0.34)) - TIME * 1.14 + UV2.x) * 0.45;
 		vec3 flex = transpose(mat3(MODEL_MATRIX)) * vec3(0.052, 0.0, 0.028);
 		VERTEX += flex * gust * upper;
-		VERTEX.y *= 0.65 + coverage * 0.35;
+		VERTEX.y *= (0.65 + coverage * 0.35) * height;
 	}
 	dryness = smoothstep(0.25, 0.91,
 		dot(vec3(INSTANCE_CUSTOM.x, INSTANCE_CUSTOM.y, UV2.x), vec3(0.43, 0.26, 0.31)));

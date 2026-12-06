@@ -2,7 +2,7 @@ extends RefCounted
 
 const BLAST_BUS := &"Bomb Blasts"
 const GUN_BUS := &"Gunfire"
-const GUN_SHOTS := ["pistol_shot", "shotgun_shot", "rifle_shot"]
+const GUN_SHOTS := ["pistol_shot", "shotgun_shot", "rifle_shot", "sniper_shot", "admin_shot"]
 
 const STREAMS := {
 	"impact": preload("res://assets/audio/prop-impact.wav"),
@@ -25,6 +25,13 @@ const STREAMS := {
 	"casing_3": preload("res://assets/audio/guns/casing_3.wav"),
 	"bullet_hit": preload("res://assets/audio/guns/bullet_hit.wav"),
 	"ricochet": preload("res://assets/audio/guns/ricochet.wav"),
+	"sniper_shot": preload("res://assets/audio/guns/sniper_shot.wav"),
+	"sniper_bolt": preload("res://assets/audio/guns/sniper_bolt.wav"),
+	"sniper_reload": preload("res://assets/audio/guns/sniper_reload.wav"),
+	"admin_shot": preload("res://assets/audio/guns/admin_shot.wav"),
+	"scope": preload("res://assets/audio/guns/scope.wav"),
+	"nuke": preload("res://assets/audio/nuke.wav"),
+	"swish": preload("res://assets/audio/swish.wav"),
 }
 
 static func play(parent: Node, sound: String, where: Vector3, strength := 1.0) -> void:
@@ -43,7 +50,7 @@ static func play(parent: Node, sound: String, where: Vector3, strength := 1.0) -
 		player.attenuation_filter_cutoff_hz = 2600.0
 		player.attenuation_filter_db = -18.0
 		player.max_polyphony = 1
-	elif sound == "boom":
+	elif sound == "boom" or sound == "nuke":
 		_prepare_blast_bus()
 		player.bus = BLAST_BUS
 		player.volume_db = linear_to_db(clampf(strength, 0.05, 1.0))
@@ -51,6 +58,10 @@ static func play(parent: Node, sound: String, where: Vector3, strength := 1.0) -
 		player.unit_size = 32.0
 		player.attenuation_filter_db = 0.0
 		player.max_distance = 250.0
+		if sound == "nuke": # heard across the whole map
+			player.max_db = 3.0
+			player.unit_size = 260.0
+			player.max_distance = 2000.0
 	else:
 		player.volume_db = (-14.0 if sound == "impact" else -10.0) + linear_to_db(clampf(strength, 0.05, 1.0))
 		player.unit_size = 5.0

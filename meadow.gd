@@ -64,6 +64,15 @@ func _ready() -> void:
 	_apply_ranges()
 
 
+# Winter: sparse, short, pale blades that poke through the snow.
+func frost() -> void:
+	_leaf.set_shader_parameter("root_tone", Color(0.46, 0.48, 0.43))
+	_leaf.set_shader_parameter("green_tone", Color(0.76, 0.8, 0.77))
+	_leaf.set_shader_parameter("dry_tone", Color(0.78, 0.72, 0.55))
+	_leaf.set_shader_parameter("height", 0.6)
+	_leaf.set_shader_parameter("thin", 0.4)
+
+
 func set_detail(detail: int) -> void:
 	if detail != _detail:
 		_detail = detail

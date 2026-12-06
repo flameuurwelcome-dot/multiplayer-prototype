@@ -367,7 +367,7 @@ text = "E"
 
 [node name="PickUpATool_SitOrStand_EnterOrExitACar" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=147924935]
 layout_mode = 2
-text = "Pick up a tool / sit or stand / enter or exit a car"
+text = "Pick up a tool or ball / sit or stand / use a car"
 
 [node name="E_Space" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=1827073292]
 layout_mode = 2
@@ -449,7 +449,7 @@ text = "Left click"
 
 [node name="UseTool" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=1351322924]
 layout_mode = 2
-text = "Use tool"
+text = "Use tool / hold, then let go, to throw a ball"
 
 [node name="RightClick" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=1634826159]
 layout_mode = 2
@@ -458,7 +458,7 @@ text = "Right click"
 
 [node name="Freeze(gravityGun)_Hold(launcher)" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=368603608]
 layout_mode = 2
-text = "Freeze (Gravity Gun) / hold (Launcher)"
+text = "Freeze (Gravity Gun) / hold (Launcher) / unweld"
 
 [node name="HoldR" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=1104178864]
 layout_mode = 2
@@ -472,11 +472,11 @@ text = "Turn what you're holding (+Ctrl snaps)"
 [node name="Welder" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=458739829]
 layout_mode = 2
 theme_type_variation = &"KeyLabel"
-text = "Welder"
+text = "Ctrl + Scroll"
 
 [node name="ClickTwoPropsToWeld_RightClickToUnweld" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=115107691]
 layout_mode = 2
-text = "Click two props to weld. Right click to unweld."
+text = "Pick the Multi-Tool's mode on its screen"
 
 [node name="Scroll" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer/GridContainer" unique_id=923147632]
 layout_mode = 2
@@ -507,7 +507,7 @@ text = "Left click"
 
 [node name="Shoot(holdForTheRifle)" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer2/GridContainer" unique_id=1451662535]
 layout_mode = 2
-text = "Shoot (hold for the rifle)"
+text = "Shoot (hold for the rifle and the Admin Gun)"
 
 [node name="RightClick" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer2/GridContainer" unique_id=1721052111]
 layout_mode = 2
@@ -516,7 +516,7 @@ text = "Right click"
 
 [node name="AimDownTheSights" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer2/GridContainer" unique_id=11537998]
 layout_mode = 2
-text = "Aim down the sights"
+text = "Aim / sniper scope and zoom / Admin Gun blasts"
 
 [node name="R" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer2/GridContainer" unique_id=925904191]
 layout_mode = 2
@@ -565,7 +565,7 @@ text = "Space"
 
 [node name="Brake" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=379013284]
 layout_mode = 2
-text = "Brake"
+text = "Brake (drift car: rear handbrake, for sliding)"
 
 [node name="E" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=1944739517]
 layout_mode = 2

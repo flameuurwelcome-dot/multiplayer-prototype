@@ -112,6 +112,9 @@ const INTERACT_RANGE := 3.5 # how close you must be to press E on something
 var weld_selection := ""
 var jump_held := false
 var step_camera_offset := 0.0
+var _on_step := false # this frame _step_up is carrying the body up over a step's edge
+var _stepping_down := false # walked off a tread with the next one just below: still walking
+var _stood_at := 0.0 # height of the last floor stood on
 var footstep_skeleton: Skeleton3D
 var footstep_bones := Vector2i(-1, -1)
 var fall_speed := 0.0
@@ -119,7 +122,7 @@ var inventory # tool slots and HUD (inventory.gd), only on your own player
 var seated_prop := ""
 var leaving_seat := "" # Ignore the old seat while the host catches up to a respawn.
 var chair_seat := {}
-var grab_mode := "" # "gravity" or "launcher": which gun is holding the prop
+var grab_mode := "" # "gravity" or "launcher": which gun is holding the prop. "ball": a basketball in your hands
 var grab_line: MeshInstance3D
 var grab_line_material: ShaderMaterial
 var grab_body: Node3D
@@ -163,11 +166,24 @@ var _reload_pose := 0.0
 var _kick := Vector2.ZERO # recoil spring: x back, y up
 var _kick_speed := Vector2.ZERO
 var _shove := 0.0 # seconds left of the bare-hands shove animation
+var _ball_charge := -1.0 # winding up a basketball throw: 0 to 1, or -1 when not
+var _ball_arc: MultiMeshInstance3D # dots along the path the throw would take
 var _sway := Vector2.ZERO
 var _sway_input := Vector2.ZERO
 var _bob_phase := 0.0
 var _bob := Vector2.ZERO
 var _climb := 0.0 # how much recoil lifted the view, eased back after you stop
+var _scope := 0 # which zoom step a scoped gun is on (0 = not looking through it)
+var _scope_zoom := 1.0
+var _unscoped_until := 0 # working the bolt: back on the scope at this time (msec)
+var _scope_view := false # scoped in third person: the camera sits at the eye
+var _scope_overlay: CanvasLayer
+var _spray_charge := 0.0 # rounds the Admin Gun still owes this tick
+var _spray_count := 0
+var _menu_pose := 0.0 # Ctrl held with the Multi-Tool: it comes up so you can read its screen
+var _head_bone := -1
+var _shake := 0.0 # the camera trembles after a huge blast
+var _shake_fade := 1.0
 
 
 func _ready() -> void:
@@ -213,21 +229,39 @@ func _process(delta: float) -> void:
 	var look: Vector2
 	if is_multiplayer_authority():
 		_update_gun_motion(delta)
-		var zoom: float = Guns.held(_gun).get("zoom", 1.0)
-		camera.fov = settings.fov / lerpf(1.0, zoom, smoothstep(0.0, 1.0, _aim))
+		var held_spec: Dictionary = Guns.held(_gun)
+		var zoom: float = held_spec.get("zoom", 1.0)
+		var eased_aim := smoothstep(0.0, 1.0, _aim)
+		if held_spec.has("scope"):
+			# A scope snaps between its zoom steps instead of easing in with the gun.
+			var step: float = held_spec.scope[_scope - 1] if _scope > 0 and _aim > 0.5 else 1.0
+			_scope_zoom = lerpf(_scope_zoom, step, 1.0 - exp(-26.0 * delta))
+			camera.fov = settings.fov / _scope_zoom
+		else:
+			_scope_zoom = 1.0
+			camera.fov = settings.fov / lerpf(1.0, zoom, eased_aim)
+		var scope_view := held_spec.has("scope") and _aim > 0.5 and not first_person
+		if scope_view != _scope_view:
+			_scope_view = scope_view
+			_update_body_visibility()
+		_show_scope(_scoped())
 		if not first_person:
-			var offset := _third_person_offset.lerp(SHOULDER_OFFSET, smoothstep(0.0, 1.0, _aim))
+			var offset := _third_person_offset.lerp(Vector3.ZERO if held_spec.has("scope") else SHOULDER_OFFSET, eased_aim)
 			if clip_follow_camera:
 				var origin := cam_pitch.global_position
 				var end := cam_pitch.to_global(offset)
 				# The garage ceiling can cut across the normal shoulder camera on ramps.
 				var ray := PhysicsRayQueryParameters3D.create(origin, end, collision_mask, [get_rid()])
 				var hit := get_world_3d().direct_space_state.intersect_ray(ray)
-				var space := 1.0 if hit.is_empty() else clampf((origin.distance_to(hit.position) - 0.24) / offset.length(), 0.08, 1.0)
+				var space := 1.0 if hit.is_empty() else clampf((origin.distance_to(hit.position) - 0.24) / maxf(offset.length(), 0.01), 0.08, 1.0)
 				_follow_distance = minf(space, _follow_distance + 2.8 * delta)
 				offset *= _follow_distance
 			camera.position = offset
 		camera.far = settings.view_distance
+		if _shake > 0.0:
+			_shake = maxf(_shake - delta * _shake_fade, 0.0)
+			camera.h_offset = randf_range(-1.0, 1.0) * _shake * 0.09
+			camera.v_offset = randf_range(-1.0, 1.0) * _shake * 0.09
 		var eye_height := CROUCH_EYE_HEIGHT if crouched else EYE_HEIGHT
 		if not seated_prop.is_empty():
 			eye_height = Car.SEATED_EYE_HEIGHT if chair_seat.is_empty() else float(chair_seat.seat.y) + 0.74
@@ -259,6 +293,7 @@ func _process(delta: float) -> void:
 				_equip = 0.0 # drawn again when it comes back out
 		if armed:
 			_place_gun(look, delta)
+			_gun_model.model.visible = not _scoped() # looking through the scope, not at it
 		else:
 			_body_weapon_pose.weapon = null
 			if _avatar_weapon_pose:
@@ -269,6 +304,7 @@ func _process(delta: float) -> void:
 		grab_pose.influence = 0.0 if posing else reach.influence
 	if view_arms:
 		var showing := health > 0 and first_person and not photo_view and not posing and (grabbing or (not _gun.is_empty() and seated_prop.is_empty()))
+		showing = showing and not _scoped()
 		view_arms.visible = showing and not avatar_arms
 		if avatar_arms:
 			avatar_arms.visible = showing
@@ -355,8 +391,11 @@ func _physics_process(delta: float) -> void:
 				or current_anim not in [PlayerMotion.State.GROUND, PlayerMotion.State.FLY]):
 			motion.static_pose = &""
 		_update_grab()
+		_update_ball_aim(delta)
 		_update_reload()
-		if _fire_held and Guns.DATA.has(_gun) and Guns.DATA[_gun].auto:
+		if Guns.DATA.has(_gun) and Guns.DATA[_gun].has("rate"):
+			_update_spray(delta)
+		elif _fire_held and Guns.DATA.has(_gun) and Guns.DATA[_gun].auto:
 			if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 				_try_fire()
 			else:
@@ -492,6 +531,13 @@ func _respawn_at_spawn() -> void:
 	inventory.reset_loadout()
 
 
+# The ground shakes: `strength` 0..1, gone after `seconds`.
+func shake(strength: float, seconds: float) -> void:
+	if is_multiplayer_authority() and strength > _shake:
+		_shake = strength
+		_shake_fade = strength / maxf(seconds, 0.1)
+
+
 func apply_blast_kick(kick: Vector3) -> void:
 	if not is_multiplayer_authority() or health == 0 or vclip or not seated_prop.is_empty() or not kick.is_finite():
 		return
@@ -523,7 +569,7 @@ func _move_from_keyboard(delta: float) -> void:
 	if kicked_velocity.is_finite():
 		velocity = kicked_velocity
 	blast_kick = Vector3.ZERO
-	if not is_on_floor():
+	if not is_on_floor() and not _on_step:
 		velocity.y -= gravity * delta
 
 	# Physical keys = the WASD positions, even on non-QWERTY layouts.
@@ -551,13 +597,15 @@ func _move_from_keyboard(delta: float) -> void:
 		speed = CROUCH_SPEED
 	elif not settings.menu_open and Input.is_key_pressed(KEY_SHIFT):
 		speed = SPRINT_SPEED
+	# A long rifle slows you down, most of all while you look through its scope.
+	speed *= float(Guns.held(_gun).get("scoped_walk" if _scope > 0 and _aim > 0.5 else "walk", 1.0))
 
 	# Make "forward" mean the way the camera is looking.
 	var direction := cam_yaw.global_transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)
 	direction.y = 0.0
 	direction = direction.normalized()
 
-	var grounded := is_on_floor() and not launched
+	var grounded := _stands() and not launched
 	var jumping := jump and grounded
 	var horizontal_velocity := Vector3(velocity.x, 0.0, velocity.z)
 	if grounded and not jumping:
@@ -577,42 +625,107 @@ func _move_from_keyboard(delta: float) -> void:
 	if jumping:
 		velocity.y = JUMP_VELOCITY
 		takeoff_timer = 0.18
+	elif _stepping_down:
+		velocity.y = minf(velocity.y, -horizontal_velocity.length()) # keep to the stairs
 
 	if grounded and not jumping:
 		_step_up(horizontal_velocity * delta)
+	else:
+		_on_step = false
 	fall_speed = maxf(-velocity.y, 0.0)
+	var height_before := global_position.y
 	move_and_slide()
+	# Walking down stairs the floor snap drops you a tread at a time: ease the camera down.
+	var dropped := height_before - global_position.y
+	if grounded and not jumping and is_on_floor() and dropped > horizontal_velocity.length() * delta * 1.2 + 0.02:
+		step_camera_offset += minf(dropped, STEP_HEIGHT * 1.3)
+	if is_on_floor() or _on_step:
+		_stood_at = global_position.y
+	_stepping_down = (grounded and not jumping and not is_on_floor() and velocity.y <= 0.0
+			and _stood_at - global_position.y < STEP_HEIGHT + 0.06 and _tread_below())
 
 	# Walked off the edge of the world? Put them back in the middle.
 	if position.y < -30.0:
 		respawn()
 
 
+# Walking into a step no taller than STEP_HEIGHT carries you up over its edge, along the
+# curve the capsule's round bottom would roll over it, so stairs are climbed without
+# leaving the ground or slowing down. The step is found by looking ahead, before the body
+# touches it: on stairs with treads narrower than the capsule the body is still coming over
+# one edge when it meets the next, and bumping into that one stopped it on every step.
 func _step_up(motion: Vector3) -> void:
-	if motion.length_squared() < 0.0001:
+	_on_step = false
+	if motion.length_squared() < 0.000001:
 		return
-	var hit := KinematicCollision3D.new()
-	if not test_move(global_transform, motion, hit) or hit.get_normal().y >= cos(floor_max_angle):
-		return
-	if not hit.get_collider() is StaticBody3D:
-		return
-	var lift := Vector3.UP * STEP_HEIGHT
-	if test_move(global_transform, lift):
-		return
-	var raised := global_transform.translated(lift)
-	if test_move(raised, motion):
-		return
+	var radius := standing_capsule.radius
+	var along := motion.normalized()
+	var space := get_world_3d().direct_space_state
+	# Resting on an edge, the round bottom hangs a little below the tread it is on.
+	var ray := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 0.05,
+		global_position + Vector3.DOWN * radius * 0.2, collision_mask, [get_rid()])
+	var under := space.intersect_ray(ray)
+	var hang: float = radius * 0.2 if under.is_empty() else maxf(global_position.y - under.position.y, 0.0)
+	var reach := STEP_HEIGHT + hang
 	# Probe beyond the rounded capsule so its contact with a square edge doesn't look like a ramp.
-	var probe := raised.origin + motion + motion.normalized() * standing_capsule.radius
-	var ray := PhysicsRayQueryParameters3D.create(probe, probe - lift, collision_mask, [get_rid()])
-	var landing := get_world_3d().direct_space_state.intersect_ray(ray)
-	if landing.is_empty() or landing.collider != hit.get_collider() or landing.normal.y < cos(floor_max_angle):
+	var probe := global_position + Vector3.UP * reach + motion + along * radius
+	ray.from = probe
+	ray.to = probe + Vector3.DOWN * reach
+	var landing := space.intersect_ray(ray)
+	if landing.is_empty() or not landing.collider is StaticBody3D or landing.normal.y < cos(floor_max_angle):
 		return
 	var rise: float = landing.position.y - global_position.y
 	if rise <= 0.025:
 		return
-	global_position.y += rise + safe_margin * 2.0
-	step_camera_offset -= rise
+	# How far the step's front face will be from the middle of the capsule after this
+	# move: the nearer it is, the higher over the edge the round bottom has rolled.
+	var level := Vector3(global_position.x, landing.position.y - 0.02, global_position.z)
+	ray.from = level
+	ray.to = level + along * (radius * 1.5 + motion.length())
+	var face := space.intersect_ray(ray)
+	var sink := 0.0
+	if not face.is_empty() and face.normal.y < cos(floor_max_angle):
+		var away: float = clampf((level - face.position).dot(face.normal) + motion.dot(face.normal), 0.0, radius)
+		sink = radius - sqrt(radius * radius - away * away)
+	elif not _walled(motion):
+		return # a slope, or nothing in the way
+	var height: float = landing.position.y - sink + safe_margin * 2.0
+	if height <= global_position.y:
+		return # not at the edge yet
+	var lift := Vector3.UP * (rise + safe_margin * 2.0)
+	if test_move(global_transform, lift) or test_move(global_transform.translated(lift), motion):
+		return # no room above the step
+	step_camera_offset -= height - global_position.y
+	global_position.y = height
+	velocity.y = 0.0
+	_on_step = true
+
+
+# Something too steep to walk up stops this move.
+func _walled(motion: Vector3) -> bool:
+	var hit := KinematicCollision3D.new()
+	if not test_move(global_transform, motion, hit, safe_margin, false, 4):
+		return false
+	for i in hit.get_collision_count():
+		var normal := hit.get_normal(i)
+		if hit.get_collider(i) is StaticBody3D and normal.y > -0.1 and normal.y < cos(floor_max_angle):
+			return true
+	return false
+
+
+# Standing on something: on the floor, or being carried up over a step's edge.
+# Coming off a tread's edge the capsule leaves the floor for a moment before it reaches the
+# next tread. That is still walking: the legs keep stepping and the body keeps to the
+# stairs (at walking speed a free fall would sail over the next few treads).
+func _tread_below() -> bool:
+	var ray := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 0.1,
+		global_position + Vector3.DOWN * (STEP_HEIGHT * 2.0 + 0.06), collision_mask, [get_rid()])
+	var tread := get_world_3d().direct_space_state.intersect_ray(ray)
+	return not tread.is_empty() and tread.normal.y >= cos(floor_max_angle)
+
+
+func _stands() -> bool:
+	return is_on_floor() or _on_step or _stepping_down
 
 
 func _set_crouched(value: bool) -> void:
@@ -654,7 +767,7 @@ func _choose_animation(delta: float) -> int:
 		return PlayerMotion.State.SEATED
 	if vclip:
 		return PlayerMotion.State.FLY
-	var on_floor := is_on_floor()
+	var on_floor := _stands()
 	if on_floor and not was_on_floor:
 		land_timer = 0.20 if fall_speed > 3.2 else 0.13
 		if fall_speed > 2.0:
@@ -730,7 +843,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif click.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			wheel = -1
 		if wheel != 0:
-			if grabbing and grab_mode == "launcher":
+			if Input.is_key_pressed(KEY_CTRL) and inventory.selected == "tool" and not grabbing:
+				inventory.cycle_mode(-wheel) # Ctrl + scroll: the Multi-Tool's menu
+			elif grabbing and grab_mode == "launcher":
 				pass # the Launcher holds things at a fixed distance
 			elif grabbing: # mouse wheel pulls/pushes whatever you're holding
 				grab_distance = maxf(grab_distance + wheel * 0.5, GRAB_MIN_DISTANCE)
@@ -816,6 +931,12 @@ const LAUNCHER_PICKUP_RANGE := 10.0
 const LAUNCHER_HOLD_DISTANCE := 2.5
 const REMOVE_RANGE := 60.0
 const WELD_RANGE := 20.0
+const BALL_HOLD := Vector3(0.18, -0.42, -0.78) # a held basketball, from your eyes along where you look
+const BALL_CHARGE_TIME := 1.1 # seconds of holding the button for the hardest throw
+const BALL_SPEED := Vector2(4.5, 13.5) # a tap, a full wind-up (m/s)
+const BALL_LOFT := 0.42 # how far above the crosshair a throw leaves
+const BALL_ARC_DOTS := 40
+const BALL_ARC_STEP := 0.045 # seconds of flight between dots
 
 
 # Left mouse button pressed (or let go).
@@ -824,6 +945,13 @@ func _use_tool(pressed: bool) -> void:
 		return
 	if pressed and motion:
 		motion.static_pose = &""
+	if grabbing and grab_mode == "ball":
+		# Basketball: hold to wind up, let go to throw.
+		if pressed:
+			_ball_charge = 0.0
+		elif _ball_charge >= 0.0:
+			_throw_ball()
+		return
 	var tool_id: String = inventory.current_tool()
 	if Guns.DATA.has(tool_id):
 		_fire_held = pressed
@@ -863,7 +991,7 @@ func _use_tool(pressed: bool) -> void:
 				return
 			var hit := _aim_at_prop(LAUNCH_RANGE)
 			if not hit.is_empty():
-				var speed := LAUNCH_SPEED * (0.3 if props.kind_of(hit.collider.get_meta("prop_name")) == "car" else 1.0)
+				var speed := LAUNCH_SPEED * (0.3 if Car.is_car(props.kind_of(hit.collider.get_meta("prop_name"))) else 1.0)
 				props.request_push(hit.collider.get_meta("prop_name"), direction * speed)
 				_flash_beam(hit.position)
 				_kick_speed += Vector2(1.1, 2.8)
@@ -883,6 +1011,13 @@ func _use_tool_secondary() -> void:
 		return
 	if motion:
 		motion.static_pose = &""
+	var scope: Array = Guns.held(_gun).get("scope", [])
+	if not scope.is_empty():
+		# Right click steps through the scope: in, closer, out.
+		if _reload_until == 0 and health > 0 and not vclip:
+			_scope = (_scope + 1) % (scope.size() + 1)
+			Sfx.play(self, "scope", camera.global_position, 0.5)
+		return
 	match inventory.current_tool():
 		"welder":
 			_use_welder(true)
@@ -931,6 +1066,9 @@ func _interact() -> void:
 	if seated_prop != "":
 		props.request_exit_seat()
 		return
+	if grabbing and grab_mode == "ball":
+		_release_grab() # put the ball down
+		return
 	var hit := _aim_ray(INTERACT_RANGE + (5.0 if not first_person else 0.0)) # third-person camera sits back
 	if hit.is_empty() or hit.position.distance_to(global_position + Vector3.UP) > INTERACT_RANGE:
 		return
@@ -941,8 +1079,13 @@ func _interact() -> void:
 		return
 	var prop_name: String = hit.collider.get_meta("prop_name")
 	var kind: String = props.kind_of(prop_name)
-	if kind == "car" or Furniture.ITEMS.has(kind):
+	if Car.is_car(kind) or Furniture.ITEMS.has(kind):
 		props.request_enter_seat(prop_name)
+		return
+	if kind == "basketball":
+		# Pick it up in your bare hands: click (hold for power) throws it.
+		inventory.select_slot(Items.TOOLS.hands.slot)
+		_try_grab("ball", INTERACT_RANGE + (5.0 if not first_person else 0.0))
 		return
 	var tool_id := Items.tool_of_pickup(kind)
 	if tool_id != "" and not inventory.has_tool(tool_id):
@@ -956,7 +1099,7 @@ func _on_tool_received(tool_id: String) -> void:
 
 # G: drop the tool you're holding (not your Hands) in front of you.
 func _drop_tool() -> void:
-	var tool_id: String = inventory.current_tool()
+	var tool_id: String = inventory.selected
 	if tool_id != "hands" and seated_prop.is_empty():
 		if Guns.DATA.has(tool_id):
 			_cancel_reload()
@@ -1061,7 +1204,15 @@ func _on_tool_changed(tool: String) -> void:
 func set_gun(id: String) -> void:
 	if id == _gun:
 		return
+	if id in Guns.TOOL_IDS and _gun in Guns.TOOL_IDS and is_instance_valid(_gun_model):
+		_gun = id # the Multi-Tool changed mode: same device, new colour and screen
+		_gun_model.set_mode(id)
+		Sfx.play(self, "pop", _gun_model.global_position, 0.35)
+		return
 	_gun = id
+	_scope = 0
+	_unscoped_until = 0
+	_spray_charge = 0.0
 	if is_instance_valid(_gun_model):
 		_gun_model.get_parent().remove_child(_gun_model)
 		_gun_model.queue_free()
@@ -1087,13 +1238,20 @@ func set_gun(id: String) -> void:
 	if is_multiplayer_authority() and Guns.DATA.has(id):
 		if not _ammo.has(id):
 			_ammo[id] = int(Guns.DATA[id].capacity)
-		_gun_model.locked_open = _ammo[id] == 0 and Guns.DATA[id].action != "Pump"
+		_gun_model.locked_open = _ammo[id] == 0 and not Guns.manual(Guns.DATA[id]) and not Guns.DATA[id].has("rate")
 		Sfx.play(self, "casing_2", global_position + Vector3.UP, 0.25)
 	_refresh_ammo()
 
 
 func gun_eye() -> Vector3:
 	return global_position + Vector3.UP * (CROUCH_EYE_HEIGHT if crouched else EYE_HEIGHT)
+
+
+# The middle of the head, for headshots (combat.gd).
+func head_point() -> Vector3:
+	if footstep_skeleton and _head_bone >= 0:
+		return footstep_skeleton.to_global(footstep_skeleton.get_bone_global_pose(_head_bone).origin) + Vector3.UP * 0.08
+	return gun_eye() + Vector3.UP * 0.05
 
 
 func gun_muzzle(fallback: Vector3) -> Vector3:
@@ -1107,8 +1265,11 @@ func show_remote_shot(id: String) -> void:
 	if not is_instance_valid(_gun_model) or _gun != id:
 		return
 	_gun_model.carrier_velocity = (target_position - position) * REMOTE_SMOOTHING
-	_gun_model.fire(false)
-	Sfx.play(self, Guns.DATA[id].sound, _gun_model.marker_global("Muzzle"))
+	var spraying: bool = Guns.DATA[id].has("rate")
+	_gun_model.fire(false, spraying)
+	_spray_count += 1
+	if not spraying or _spray_count % 3 == 0:
+		Sfx.play(self, Guns.DATA[id].sound, _gun_model.marker_global("Muzzle"))
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -1127,8 +1288,13 @@ func _show_pump() -> void:
 		_gun_model.pump(false)
 
 
-const VIEW_SHOULDERS := Vector3(0.0, -0.30, -0.20)
-const VIEW_BLADE := 0.6 # the first-person shoulders turn, left one forward like a shooter's stance, so the support arm reaches
+# First-person shoulders, in camera space. A long gun's butt sits in the right shoulder, and the
+# shoulders turn left one forward like a shooter's stance, so the support arm reaches. The values
+# are the ones that leave both wrists nearest to straight from the hip and on the sights.
+const VIEW_SHOULDERS := Vector3(0.04, -0.05, 0.06)
+const VIEW_BLADE := 0.3
+const VIEW_STOCK := Vector3(-0.06, 0.24, 0.13) # from the butt of the stock to the right shoulder
+const VIEW_STOCK_BLADE := 0.7
 
 
 # In first person the gun is a child of the camera; otherwise the body carries it.
@@ -1162,10 +1328,19 @@ func _place_gun(look: Vector2, delta: float) -> void:
 		# Whatever the body's animation does to the torso (also when looking up or down), the view
 		# shoulders keep one level stance, so both grips stay within reach.
 		arms.basis = Basis(Vector3.RIGHT, look.y) * arms.basis
-		var line := (arms.basis * _view_weapon_pose.shoulder_line()).normalized()
-		var stance := Vector3(cos(VIEW_BLADE), 0.0, sin(VIEW_BLADE))
-		arms.basis = Basis(Quaternion(line, stance)) * arms.basis
-		arms.position += VIEW_SHOULDERS - arms.transform * _view_weapon_pose.shoulder_center()
+		var stocked := spec.has("stock_contact")
+		var blade := VIEW_STOCK_BLADE if stocked else VIEW_BLADE
+		var line := arms.basis * _view_weapon_pose.shoulder_line()
+		var half := Vector3(cos(blade), 0.0, sin(blade)) * line.length() * 0.5
+		arms.basis = Basis(Quaternion(line.normalized(), half.normalized())) * arms.basis
+		var center := VIEW_SHOULDERS
+		if stocked:
+			center = _gun_view_rest(spec) * (spec.stock_contact as Vector3) + VIEW_STOCK - half
+		# Neither shoulder may rise into what the camera sees.
+		var right := center + half
+		var left := center - half
+		center.y -= maxf(maxf(right.y + maxf(-right.z, 0.0) * 0.55, left.y + maxf(-left.z, 0.0) * 0.55) + 0.12, 0.0)
+		arms.position += center - arms.transform * _view_weapon_pose.shoulder_center()
 		_view_weapon_pose.weapon = _gun_model
 		_view_weapon_pose.placement = camera.global_transform * view
 		_view_weapon_pose.hold()
@@ -1207,13 +1382,19 @@ func _third_person_gun(spec: Dictionary, look: Vector2) -> Transform3D:
 	return Transform3D(heading * turn, heading * place)
 
 
+# Where the gun settles in camera space, between the hip and the sights.
+func _gun_view_rest(spec: Dictionary) -> Transform3D:
+	var aim := smoothstep(0.0, 1.0, _aim)
+	var sights: Vector3 = Vector3(0.0, -float(spec.get("eye_lift", 0.0)), -float(spec.ads_depth)) - _gun_model.marker("Sight")
+	return Transform3D(Basis(Vector3.UP, 0.06 * (1.0 - aim)), (spec.hip as Vector3).lerp(sights, aim))
+
+
 # Where the gun sits in camera space: grip, sights, reloads, walking bob and recoil.
 func _gun_view_transform(spec: Dictionary) -> Transform3D:
 	var aim := smoothstep(0.0, 1.0, _aim)
-	var hip: Vector3 = spec.hip
-	var sights: Vector3 = Vector3(0.0, -float(spec.get("eye_lift", 0.0)), -float(spec.ads_depth)) - _gun_model.marker("Sight")
-	var place := hip.lerp(sights, aim)
-	var turn := Basis(Vector3.UP, 0.06 * (1.0 - aim))
+	var rest := _gun_view_rest(spec)
+	var place := rest.origin
+	var turn := rest.basis
 	var low := smoothstep(0.0, 1.0, _lowered) * (1.0 - aim)
 	place += Vector3(-0.06, -0.07, 0.05) * low
 	turn = turn * Basis.from_euler(Vector3(-0.5 * low, 0.6 * low, 0.35 * low))
@@ -1223,6 +1404,9 @@ func _gun_view_transform(spec: Dictionary) -> Transform3D:
 	var away := 1.0 - smoothstep(0.0, 1.0, _equip)
 	place += Vector3(0.0, -0.24, 0.05) * away
 	turn = turn * Basis(Vector3.RIGHT, -0.75 * away)
+	var menu := smoothstep(0.0, 1.0, _menu_pose)
+	place += Vector3(-0.05, 0.04, 0.13) * menu
+	turn = turn * Basis.from_euler(Vector3(-0.1, 0.12, 0.0) * menu)
 	var steady := lerpf(1.0, 0.18, aim)
 	place += Vector3(_bob.x + _sway.x, _bob.y + _sway.y, 0.0) * steady
 	turn = turn * Basis.from_euler(Vector3(_sway.y * 2.2, -_sway.x * 2.2, _sway.x * 1.6) * steady)
@@ -1246,10 +1430,20 @@ func _update_gun_motion(delta: float) -> void:
 		if not wall.is_empty():
 			blocked = clampf((0.75 - camera.global_position.distance_to(wall.position)) / 0.35, 0.0, 1.0)
 	_lowered = move_toward(_lowered, blocked, delta * 5.0)
-	var wants_aim: bool = Guns.DATA.has(_gun) and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
+	var spec: Dictionary = Guns.held(_gun)
+	var can_aim: bool = Guns.DATA.has(_gun) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not spec.has("rate") \
 			and not settings.menu_open and not settings.spawn_menu_open and not busy and _lowered < 0.5 and seated_prop.is_empty() and not vclip
-	_aim = move_toward(_aim, 1.0 if wants_aim else 0.0, delta / 0.2)
-	settings.aiming = _aim > 0.6 and first_person
+	var wants_aim := can_aim and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	if spec.has("scope"):
+		if busy or not seated_prop.is_empty() or vclip:
+			_scope = 0 # reloading takes your eye off the scope
+		wants_aim = can_aim and _scope > 0 and now >= _unscoped_until
+	_aim = move_toward(_aim, 1.0 if wants_aim else 0.0, delta / (0.16 if spec.has("scope") else 0.2))
+	# A scoped rifle has no crosshair from the hip.
+	settings.aiming = (_aim > 0.6 and first_person) or spec.has("scope")
+	var reading: bool = _gun in Guns.TOOL_IDS and Input.is_key_pressed(KEY_CTRL) and not grabbing and first_person \
+			and not settings.menu_open and not settings.spawn_menu_open
+	_menu_pose = move_toward(_menu_pose, 1.0 if reading else 0.0, delta * 5.0)
 	_equip = move_toward(_equip, 1.0, delta / 0.42)
 	_reload_pose = move_toward(_reload_pose, 1.0 if busy else 0.0, delta * 4.0)
 
@@ -1282,11 +1476,30 @@ func _update_gun_motion(delta: float) -> void:
 		_gun_model.carrier_velocity = velocity
 
 
+# Where a shot starts and which way it goes: out of the muzzle, toward the spot the barrel
+# is pointing at. Recoil that has lifted the gun lifts the shot with it.
+func _shot_line(distance: float) -> Array:
+	var forward := -(camera.global_basis * Basis(Vector3.RIGHT, maxf(_kick.y, 0.0))).z
+	var from := camera.global_position
+	distance = Guns.reach(from, forward, distance)
+	var query := PhysicsRayQueryParameters3D.create(from, from + forward * distance)
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var target: Vector3 = hit.get("position", from + forward * distance)
+	var muzzle := _gun_model.marker_global("Muzzle")
+	var travel := target - muzzle
+	if travel.dot(forward) < 0.5: # something is nearer than the muzzle: shoot from the eye
+		return [gun_eye(), forward]
+	return [muzzle, travel.normalized()]
+
+
 func _try_fire() -> void:
 	var now := Time.get_ticks_msec()
 	if not Guns.DATA.has(_gun) or now < _fire_after or health == 0 or vclip or not seated_prop.is_empty() or settings.menu_open or settings.spawn_menu_open:
 		return
 	var spec: Dictionary = Guns.DATA[_gun]
+	if spec.has("rate"):
+		return # sprayed every physics tick instead (_update_spray)
 	if _shells_to_load > 0: # stop loading the shotgun to shoot
 		_shells_to_load = 0
 		_gun_model.cancel_reload()
@@ -1303,14 +1516,11 @@ func _try_fire() -> void:
 		Sfx.play(self, "dry_fire", camera.global_position, 0.5)
 		_start_reload()
 		return
-	var hit := _aim_ray(spec.distance)
-	var end: Vector3 = hit.get("position", camera.global_position - camera.global_basis.z * float(spec.distance))
-	var aim := (end - gun_eye()).normalized()
-	if aim.is_zero_approx():
-		return
+	var line := _shot_line(float(spec.distance))
+	var aim: Vector3 = line[1]
 	var speed := Vector2(velocity.x, velocity.z).length()
 	var spread := lerpf(float(spec.hip_spread), float(spec.ads_spread), smoothstep(0.0, 1.0, _aim))
-	spread += float(spec.move_spread) * clampf(speed / 6.0, 0.0, 1.0) + (0.035 if not is_on_floor() else 0.0)
+	spread += float(spec.move_spread) * clampf(speed / 6.0, 0.0, 1.0) + (float(spec.get("air_spread", 0.035)) if not is_on_floor() else 0.0)
 	var side := aim.cross(Vector3.UP).normalized() if absf(aim.y) < 0.99 else Vector3.RIGHT
 	var error := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * spread
 	aim = (aim + side * error.x + side.cross(aim).normalized() * error.y).normalized()
@@ -1331,10 +1541,38 @@ func _try_fire() -> void:
 	_gun_model.carrier_velocity = velocity
 	_gun_model.fire(_ammo[_gun] == 0)
 	Sfx.play(self, spec.sound, _gun_model.marker_global("Muzzle"))
-	combat.fire(aim)
+	combat.fire(line[0], aim)
 	_refresh_ammo()
-	if _ammo[_gun] == 0 and spec.action != "Pump":
+	if spec.has("scope") and _scope > 0: # eye off the scope while the bolt is worked
+		_unscoped_until = now + int((float(spec.pump_delay) + float(spec.pump_time) * 0.9) * 1000.0)
+	if _ammo[_gun] == 0 and not Guns.manual(spec):
 		_fire_held = false
+
+
+# The Admin Gun: as long as a button is held, every physics tick sends the bullets that
+# tick owes (200 a second) as one volley. Right click makes the volleys burst.
+func _update_spray(delta: float) -> void:
+	var spec: Dictionary = Guns.DATA[_gun]
+	var free: bool = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not settings.menu_open and not settings.spawn_menu_open
+	var explosive := free and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	var firing := free and (explosive or (_fire_held and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)))
+	if not firing or health == 0 or vclip or not seated_prop.is_empty() or _equip < 0.7 or not is_instance_valid(_gun_model):
+		_spray_charge = 0.0
+		return
+	_spray_charge += float(spec.rate) * delta
+	var rounds := mini(int(_spray_charge), 8)
+	if rounds == 0:
+		return
+	_spray_charge -= rounds
+	_last_shot = Time.get_ticks_msec()
+	var line := _shot_line(float(spec.distance))
+	_kick_speed += Vector2(float(spec.push), float(spec.lift)) * rounds * randf_range(0.7, 1.3)
+	_gun_model.carrier_velocity = velocity
+	_gun_model.fire(false, true)
+	_spray_count += 1
+	if _spray_count % 3 == 0:
+		Sfx.play(self, spec.sound, _gun_model.marker_global("Muzzle"))
+	combat.spray(line[0], line[1], rounds, explosive)
 
 
 # R, or pulling the trigger on an empty gun.
@@ -1347,7 +1585,8 @@ func _start_reload() -> void:
 		return
 	var now := Time.get_ticks_msec()
 	_fire_held = false
-	if spec.action == "Pump":
+	_scope = 0
+	if not spec.has("mag_in"): # no magazine: shells go in one at a time
 		_shells_to_load = int(spec.capacity) - rounds
 		_pump_needed = rounds == 0
 		_next_shell = now + 260
@@ -1404,6 +1643,32 @@ func _refresh_ammo() -> void:
 	combat.show_ammo(spec.name, int(_ammo.get(_gun, spec.capacity)), int(spec.capacity), _reload_until > 0 or _shells_to_load > 0)
 
 
+# Looking through a scope: the gun and arms are hidden and the scope picture is drawn.
+func _scoped() -> bool:
+	return is_multiplayer_authority() and health > 0 and _aim > 0.85 and Guns.held(_gun).has("scope") and not photo_view
+
+
+func _show_scope(on: bool) -> void:
+	if not on:
+		if _scope_overlay:
+			_scope_overlay.visible = false
+		return
+	if not _scope_overlay:
+		_scope_overlay = CanvasLayer.new()
+		_scope_overlay.layer = -1 # under the HUD
+		var glass := ColorRect.new()
+		glass.set_anchors_preset(Control.PRESET_FULL_RECT)
+		glass.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var picture := ShaderMaterial.new()
+		picture.shader = preload("res://scope.gdshader")
+		glass.material = picture
+		_scope_overlay.add_child(glass)
+		add_child(_scope_overlay)
+	_scope_overlay.visible = true
+	var size := get_viewport().get_visible_rect().size
+	((_scope_overlay.get_child(0) as ColorRect).material as ShaderMaterial).set_shader_parameter("aspect", size.x / maxf(size.y, 1.0))
+
+
 func _aim_at_prop(max_distance: float) -> Dictionary:
 	var hit := _aim_ray(max_distance)
 	if hit.is_empty() or not hit.collider.has_meta("prop_name"):
@@ -1446,13 +1711,16 @@ func _try_grab(mode: String, max_range: float) -> void:
 	var hit := _aim_ray(max_range)
 	if hit.is_empty() or not hit.collider.has_meta("prop_name"):
 		return
-	if mode == "launcher" and props.kind_of(hit.collider.get_meta("prop_name")) == "car":
+	if mode == "launcher" and Car.is_car(props.kind_of(hit.collider.get_meta("prop_name"))):
 		return # too heavy to carry
 	grab_mode = mode
 	grab_body = hit.collider
 	grab_prop = grab_body.get_meta("prop_name")
 	grab_part = grab_body.get_meta("part")
-	if mode == "launcher":
+	if mode == "ball":
+		grab_local_point = Vector3.ZERO
+		_ball_charge = -1.0
+	elif mode == "launcher":
 		# Hold it by its middle, a short way in front of you.
 		grab_local_point = Vector3.ZERO
 		grab_distance = LAUNCHER_HOLD_DISTANCE
@@ -1464,6 +1732,8 @@ func _try_grab(mode: String, max_range: float) -> void:
 	grabbing = true
 	props.begin_grab(grab_prop, grab_part, grab_local_point, _grab_target())
 	grab_rotation_goal = Quaternion(0, 0, 0, 0)
+	if mode == "ball":
+		return # no beam or outline: it is in your hands
 	if mode == "launcher":
 		_set_beam_colors(LAUNCH_BEAM[0], LAUNCH_BEAM[1])
 	else:
@@ -1504,7 +1774,77 @@ func _update_grab() -> void:
 
 
 func _grab_target() -> Vector3:
+	if grab_mode == "ball":
+		var eye := global_position + Vector3.UP * (CROUCH_EYE_HEIGHT if crouched else EYE_HEIGHT)
+		return eye + Basis.from_euler(Vector3(cam_pitch.rotation.x, cam_yaw.rotation.y, 0.0)) * BALL_HOLD
 	return camera.global_position - camera.global_basis.z * grab_distance
+
+
+# How a basketball leaves your hands: a little above the crosshair, harder the longer
+# the button was held.
+func _ball_velocity() -> Vector3:
+	var aim := (-camera.global_basis.z + Vector3.UP * BALL_LOFT).normalized()
+	return aim * lerpf(BALL_SPEED.x, BALL_SPEED.y, clampf(_ball_charge, 0.0, 1.0))
+
+
+func _throw_ball() -> void:
+	var held := grab_prop
+	var velocity := _ball_velocity()
+	_release_grab()
+	props.request_push(held, velocity)
+	_shove = SHOVE_TIME # the arms follow through
+
+
+# While winding up: dots along the path the ball would take if let go now.
+func _update_ball_aim(delta: float) -> void:
+	var aiming := grabbing and grab_mode == "ball" and _ball_charge >= 0.0 and is_instance_valid(grab_body)
+	if is_instance_valid(_ball_arc):
+		_ball_arc.visible = aiming
+	if not aiming:
+		_ball_charge = -1.0
+		return
+	_ball_charge = minf(_ball_charge + delta / BALL_CHARGE_TIME, 1.0)
+	if not is_instance_valid(_ball_arc):
+		var dot := SphereMesh.new()
+		dot.radius = 0.045
+		dot.height = 0.09
+		dot.radial_segments = 8
+		dot.rings = 4
+		var glow := StandardMaterial3D.new()
+		glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		glow.albedo_color = Color(1.0, 0.78, 0.35)
+		dot.material = glow
+		var dots := MultiMesh.new()
+		dots.transform_format = MultiMesh.TRANSFORM_3D
+		dots.mesh = dot
+		dots.instance_count = BALL_ARC_DOTS
+		_ball_arc = MultiMeshInstance3D.new()
+		_ball_arc.multimesh = dots
+		_ball_arc.top_level = true
+		_ball_arc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_ball_arc)
+		_ball_arc.global_transform = Transform3D.IDENTITY
+	var at := grab_body.global_position
+	var velocity := _ball_velocity()
+	var fall := Vector3.DOWN * float(ProjectSettings.get_setting("physics/3d/default_gravity"))
+	var drag := 1.0 - BALL_ARC_STEP * (float(ProjectSettings.get_setting("physics/3d/default_linear_damp"))
+			+ (grab_body as RigidBody3D).linear_damp)
+	var query := PhysicsRayQueryParameters3D.create(at, at)
+	query.exclude = [get_rid(), (grab_body as CollisionObject3D).get_rid()]
+	var space := get_world_3d().direct_space_state
+	var shown := 0
+	for i in BALL_ARC_DOTS:
+		velocity = (velocity + fall * BALL_ARC_STEP) * drag
+		var next := at + velocity * BALL_ARC_STEP
+		query.from = at
+		query.to = next
+		var hit := space.intersect_ray(query)
+		_ball_arc.multimesh.set_instance_transform(i, Transform3D(Basis(), hit.position if hit else next))
+		shown += 1
+		if hit:
+			break
+		at = next
+	_ball_arc.multimesh.visible_instance_count = shown
 
 
 func _wants_grab_rotation() -> bool:
@@ -1534,8 +1874,8 @@ func _update_grab_visuals(grip: Vector3) -> void:
 		return
 	if not camera and not is_instance_valid(grab_body):
 		grab_body = props.get_prop_body(grab_prop, grab_part)
-	if not is_instance_valid(grab_body) or not grab_body.is_inside_tree():
-		grab_line.hide()
+	if not is_instance_valid(grab_body) or not grab_body.is_inside_tree() or grab_body.get_meta("prop_kind", "") == "basketball":
+		grab_line.hide() # nothing to tether, or a ball in the hands
 		return
 
 	var render_offset := get_global_transform_interpolated().origin - global_position
@@ -1613,7 +1953,7 @@ func _set_first_person(on: bool) -> void:
 
 
 func _update_body_visibility() -> void:
-	var shadow_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if first_person and not photo_view else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var shadow_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if (first_person or _scope_view) and not photo_view else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	var gi_mode := GeometryInstance3D.GI_MODE_DYNAMIC if use_baked_light_probes else GeometryInstance3D.GI_MODE_DISABLED
 	for mesh in model_meshes:
 		mesh.visible = avatar == null
@@ -1752,6 +2092,7 @@ func _setup_body() -> void:
 	if skeleton:
 		footstep_skeleton = skeleton
 		footstep_bones = Vector2i(skeleton.find_bone("DEF-toe.L"), skeleton.find_bone("DEF-toe.R"))
+		_head_bone = skeleton.find_bone("DEF-head")
 		stride = PlayerStride.new()
 		stride.motion = motion
 		stride.body = self

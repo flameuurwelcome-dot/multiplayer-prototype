@@ -27,7 +27,8 @@ and grab them. Keep this file current: when something here stops being true, fix
   This folder is a clone of https://github.com/flameuurwelcome-dot/multiplayer-prototype
   tracking `origin/main`, with the repo-local git identity set to `flameuurwelcome-dot`.
   No push has been made from this PC yet, so the first push will ask the owner to sign
-  in to GitHub. Never delete `builds/` (it holds exported games and is gitignored).
+  in to GitHub. Never delete the `builds` folder next to the project folder (`..\builds`): the
+  export presets write the games there, and the owner plays from it.
 - Godot editor: `%USERPROFILE%\Documents\Godot\Godot_v4.7.2-stable_win64.exe`
   (`..._win64_console.exe` next to it prints logs; use that for command-line runs).
 - Export templates for Windows x86_64 and Linux x86_64 are installed.
@@ -42,7 +43,9 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `boot.tscn` / `boot.gd` | Main scene. The auto-updater; changes to `main.tscn` when done |
 | `main.tscn`, `scenes/ui/` | Editable title screen, HUD, pause and graphics panels, spawn catalog, import dialogs and consoles |
 | `main.gd` | Session setup, hosting, joining and player lifecycles |
-| `scenes/maps/range.scn`, `world.gd` | Editable Range scene with terrain, test grid, bowl, spawn platform and industrial yard |
+| `scenes/maps/range.scn`, `world.gd` | Editable Range scene with terrain, test grid, bowl, spawn platform, industrial yard and basketball court. `WINTER` in `world.gd` switches the Christmas look on |
+| `winter.gd`, `assets/winter/`, `scenes/maps/winter_decor.tscn`, `tools/build_winter.gd` | The Christmas Range: snow on the ground and trees, a light snowfall around the camera, and the decorations (tree, presents, snowmen, candy canes, bulbs). The builder script writes the decoration scene |
+| `scenes/maps/basketball_court.tscn`, `tools/build_court.gd`, `basketball.gdshader`, `hoop_net.gdshader` | The court on the test grid, built by the script: two hoops (group `hoop`), ball spots (group `ball_spawn`) and score labels |
 | `assets/range/terrain.tscn`, `range_terrain.gd` | Terrain3D regions and native loading for older exports |
 | `meadow.gd`, `meadow_particles.gdshader`, `meadow.gdshader` | GPU-planted curved grass. Terrain3D paint layers and slopes control placement |
 | `scenes/maps/market_world.scn`, `scenes/maps/studio.tscn` | Editable Wide Awake Market and Studio, including their fixtures and environment |
@@ -51,19 +54,19 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `host_setup.gd`, `session_rules.gd`, `sandbox_console.gd` | Map and server setup, validated join rules, and the backtick console |
 | `atmosphere.gd`, `atmosphere.gdshader`, `clouds.gdshader` | Sun and moon clock, analytic atmospheric scattering, stars, and an animated, depth-tested cloud layer |
 | `forest.gd`, `tools/generate_trees.py` | Chunked Sapling firs with custom branch LODs, shadow meshes, and eight-view impostors baked by `tools/bake_tree_lods.gd` |
-| `player.gd` | Movement, camera (F5 first/third person), animations, tools, VClip flight |
+| `player.gd` | Movement (stairs included), camera (F5 first/third person), animations, tools, guns, the sniper scope (`scope.gdshader`), throwing a basketball, VClip flight |
 | `player_stride.gd` | Holds the walking toes in place during contact and adjusts knee and pelvis poses for reach |
 | `inventory.gd` | Hotbar inventory (tools you own, keys 1–9 / scroll) and its HUD at the bottom center; local player only |
-| `combat.gd`, `sparring_bot.gd` | Host-owned health, recovery and gun fire (hitscan, pellets, impacts), and bots that collapse into physics ragdolls |
-| `guns.gd`, `gun_model.gd` | Gun data (pistol, pump shotgun, rifle, plus `TOOL_SPEC` for the held sandbox tool), tracers, smoke, holes, casings; the held model with slide/bolt/pump/magazine animation, reloads and where each hand grips |
+| `combat.gd`, `sparring_bot.gd` | Host-owned health, recovery and gun fire (hitscan from the muzzle, pellets, head and leg hits, the Admin Gun's volleys), and bots that collapse into physics ragdolls |
+| `guns.gd`, `gun_model.gd` | Gun data (pistol, pump shotgun, rifle, bolt-action sniper, Admin Gun, plus `TOOL_SPEC` for the Multi-Tool), tracers, smoke, holes, casings; the held model with slide/bolt/pump/magazine animation, reloads, the Multi-Tool's screen and where each hand grips |
 | `player_weapon_pose.gd` | Poses both arms around the weapon's palm contacts using the visible rig's arm lengths and finger joints |
 | `viewmodel.gd` | Draws first-person guns and arms with their own 52 degree FOV and in front of the world; `apparent()` moves effects to where the gun is drawn |
-| `tools/build_guns.py`, `tools/prepare_gun_audio.py` | Blender scripts that model and bake the guns and tool (`assets/guns/`) and trim the gun sounds (`assets/audio/guns/`) |
+| `tools/build_guns.py`, `tools/prepare_gun_audio.py`, `tools/derive_audio.py`, `tools/build_pickups.gd` | Blender scripts that model and bake the guns and tool (`assets/guns/`), trim the gun sounds (`assets/audio/guns/`) and derive the sniper, Admin Gun, nuke and net sounds from them; the last one rebuilds the `pickup_<item>` scenes after a gun is added |
 | `avatar_import_menu.gd`, `avatar_converter.gd`, `avatar_model.gd`, `avatar_rig.gd` | Player model picker and preview, Blender/SourceIO conversion, and animation retargeting for shared GLBs |
 | `avatar_workshop.gd`, `avatar_tools.gd` | Steam Workshop lookup, collections, required addons, and portable Blender/SteamCMD tools |
-| `items.gd` | Tool list (names, slots, colors) and the tool pickup props you press E on |
-| `car.gd` | Sedan, host-side four-wheel suspension and tire forces, guest wheel animation and self-righting |
-| `props.gd` | Spawned physics props (ragdoll, crate, ball, car, bomb, tool pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, pickups, bomb blasts |
+| `items.gd` | Hotbar items (Hands, the Multi-Tool and its modes, the guns) and the pickup props you press E on |
+| `car.gd` | Sedan and drift car (`TUNING`), host-side four-wheel suspension and tire forces, the rear handbrake, tyre smoke, guest wheel animation and self-righting |
+| `props.gd`, `prop_effects.gd` | Spawned physics props (ragdoll, crate, ball, basketball, cars, bomb, nuke, pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, pickups, hoops and scores, bomb blasts and the nuke's shockwave; the explosion, mushroom cloud (`nuke_cloud.gdshader`, `nuke_wave.gdshader`) and smoke effects |
 | `furniture_props.gd` | Furniture catalog entries, GLB models and compound collision shapes for each prop |
 | `prop_models.gd`, `tools/build_props.py` | Scanned Poly Haven props (wooden crate, cardboard box, barrel, propane tank, trash can, tyre, football, road barrier, floor sign, table, sofa): weight, collision shape and which ones explode. The Blender script downloads and converts them into `assets/props/`. Also builds the framed plain crate. |
 | `ragdoll_skin.gd`, `mannequin_look.gd` | Draws a ragdoll as the mannequin by moving its bones onto the eleven physics bodies each frame, and starts one in a character's current pose. The shell and joint materials shared by players, bots and ragdolls. |
@@ -120,8 +123,23 @@ Static layouts live in scenes. Scripts handle session state, input, animation an
   it, plays `_play_explosion` everywhere and sets the velocity of every prop within
   `BLAST_RADIUS` (each part of a prop the same, so ragdolls fly whole). Other bombs in
   range go off 0.12 s later. Players are not knocked back.
-- The full hotbar is granted on spawn and respawn. G asks the host to drop the equipped
-  item as a `pickup_<tool>` prop, and E asks the host to pick one up. The host tracks
+- Nuke (kind `nuke`): set off like a bomb. The host spreads a shockwave from it at
+  `NUKE_WAVE_SPEED` out to `NUKE_RADIUS` (`_spread_shockwaves`): each prop, bot and player is
+  thrown outward once as the front reaches it, and players inside `NUKE_LETHAL` are knocked out.
+  Everyone plays the flash, mushroom cloud and dust ring (`PropEffects.nuke`).
+- Guns: the shooter sends where the muzzle is and where the barrel points, so a gun kicked
+  upward shoots higher. The host uses that muzzle if it is near the shooter's eye with nothing
+  solid between (`_muzzle_as_host`), does the hitscan and tells everyone what to draw. The
+  Admin Gun sends one volley of up to 8 rounds per tick instead of 200 messages a second, and
+  its impacts are shown about twenty times a second.
+- Ragdolls are kept in one piece by the host (`_steady_ragdolls`): limb speed and spin are
+  capped, a joint pulled apart is put back, and a ragdoll whose physics blows up goes back to
+  its last calm pose.
+- Basketball (kind `basketball`): held and thrown like any grabbed prop; the host scores a
+  ball that drops through a ring (2 points, 3 from beyond 6.75 m) and tells everyone the score.
+- The loadout (Hands, Multi-Tool, pistol, shotgun, rifle, sniper) is granted on spawn and
+  respawn; the Admin Gun comes from the Q menu. G asks the host to drop the equipped
+  item as a `pickup_<item>` prop, and E asks the host to pick one up. The host tracks
   ownership and confirms both changes. The optional starter props are a car and a donut.
 - The Range ships the same editable Terrain3D regions to every peer. Trees are seeded
   and use that terrain for placement. Commit terrain edits with the update ZIP so peer
@@ -138,6 +156,12 @@ by adding it to the `garage_shadow_fixture` group. After saving edits, run
 `godot --headless --script res://tools/compile_garage.gd` from the project folder.
 Open `garage_compiled.scn`, select **LightmapGI**, click **Bake Lightmaps**, and save.
 Host the map to preview gameplay.
+
+The court and the Christmas decorations are ordinary scenes written by builder scripts
+(`tools/build_court.gd`, `tools/build_winter.gd`): edit them in the editor, or change the
+script and run it again (that overwrites editor changes). Run `build_winter.gd` without
+`--headless`: a headless run saves the bulbs and ornaments without their places.
+To end Christmas, set `WINTER` to `false` in `world.gd`.
 
 
 ## How updates reach players (read before publishing)
@@ -194,8 +218,16 @@ has in memory, not what's on disk.
 - `--test-items` (guest; host with plain `--host` and a long `--quit-after`, e.g. 4000, or
   the host quits first and the guest's props vanish): checks the loadout, drops and picks up a tool, uses the
   Launcher, then drives the starting car with real key presses and gets out with E.
-- `--test-guns` (not headless, same as `--test-world`): shoots, aims, fires and reloads each gun, then holds the
-  Gravity Gun on a crate; prints rounds after each reload and saves `guns_test_*.png` (first and third person).
+- `--test-guns` (not headless, same as `--test-world`; plays offline): shoots, aims, fires and reloads each gun,
+  steps the sniper's scope, sprays the Admin Gun both ways, then uses the Multi-Tool on a crate; prints rounds
+  after each reload and saves `guns_test_*.png` (first and third person).
+- `tools/test_court.gd` (headless): balls on the court, a ball dropped through a ring, and throws from the
+  free-throw line and from beyond the arc. `tools/test_weapon_pose.gd` (headless): the hands stay on every grip.
+  `tools/test_player_motion.gd` (headless): walking, stairs and the grab wrist.
+- The tests that take pictures use the saved settings (camera, player model). Headless tests set what they need.
+- Full builds can be exported from the command line with the editor closed:
+  `--headless --path . --export-release "Windows Desktop"` and `"Linux"`. The Terrain3D export plugin prints one
+  harmless `SCRIPT ERROR ... get_version` line.
 - `--test-world` (not headless, e.g. `--path . --resolution 1280x720 -- --test-world`)
   checks ground collision and saves screenshots of the map and the tool HUD as
   `world_test_*.png` in `%APPDATA%\Godot\app_userdata\Multiplayer Prototype\`.
@@ -210,17 +242,23 @@ has in memory, not what's on disk.
 WASD move (Shift sprint, Ctrl crouch), Space jump, click to capture the mouse, Q spawn
 menu, V VClip flight along your aim (Space up, Ctrl down, Shift doubles speed),
 F5 camera, Esc pause menu.
-Hotbar: you spawn with all tools and guns. E picks up a tool lying in the world, and
-G drops the equipped item. 1–9 or scroll switches. 1 Hands (click shoves, with a strike animation others can see), 2 Gravity Gun (hold click to drag, scroll for
-distance, hold R to rotate, R + Ctrl snaps 45 degrees, right click freezes it in place;
-grabbing again unfreezes), 3 Launcher (right click picks a prop up and holds it in front of
-you, click fires it; click without holding punts what you aim at), 4 Remover (click
-deletes a prop), 5 Cube Resizer, 6 Welder (click two props to link them; right click to
-clear a selection or unlink the aimed prop). Tools 2–6 are one modelled handheld tool, tinted per tool and held in
-both hands; beams start at its emitter.
-Guns (Q menu > Guns, slots 7–9): pistol, pump shotgun, rifle. Click shoots (hold for the rifle), right click aims
-down the sights, R reloads (the shotgun loads shell by shell and pumps). Guns and tools are hidden while driving
-or knocked out.
+Hotbar: you spawn with Hands, the Multi-Tool and four guns. E picks up an item lying in the world, and
+G drops the equipped item. 1–9 or scroll switches. 1 Hands (click shoves, with a strike animation others can see).
+2 Multi-Tool: one handheld device with a small screen that lists its modes; hold Ctrl and scroll to pick one.
+Gravity Gun (hold click to drag, scroll for distance, hold R to rotate, R + Ctrl snaps 45 degrees, right click
+freezes it in place; grabbing again unfreezes), Launcher (right click picks a prop up and holds it in front of
+you, click fires it; click without holding punts what you aim at), Remover (click deletes a prop), Cube Resizer,
+Welder (click two props to link them; right click to clear a selection or unlink the aimed prop). Its lights
+take the mode's color and beams start at its emitter.
+Guns (also in Q menu > Guns): 3 pistol, 4 pump shotgun, 5 rifle, 6 sniper, 7 Admin Gun (Q menu only). Click
+shoots (hold for the rifle), right click aims down the sights, R reloads (the shotgun loads shell by shell and
+pumps). Bullets leave the barrel, so recoil that lifts the gun lifts the shots. Head shots do more damage.
+Sniper: bolt action, five rounds; right click steps the scope in, to a closer zoom, and out again (a toggle,
+not a hold). It is only accurate standing still and scoped, and a body shot knocks a player out.
+Admin Gun: a red pistol with a dragon on it. Hold left click for 200 rounds a second; hold right click for the
+same stream with a small explosion where it lands. It never runs dry.
+Basketball: E picks a ball up, hold click to wind up (a dotted arc shows the throw), let go to throw.
+Guns and tools are hidden while driving or knocked out.
 The Q menu opens Import OBJ. Choose a file, adjust dimensions and physics, then spawn
 it for everyone. Drag to spin the preview and scroll to zoom. The lobby background also
 orbits when dragged. Session models in the Q menu respawn imports with their saved physics.
@@ -233,9 +271,13 @@ the clock, give themselves tools, clear props, or spawn named props.
 Car: E to get in or out. W/S throttle and reverse (S brakes first when rolling forward),
 A/D steer (less at speed), Space brake. A car with nobody in it keeps its handbrake on. A
 car stuck on its roof flips back onto its wheels after 2.5 s.
+Drift Car (Q menu > Vehicles): nearly twice the power. Space is a rear handbrake: hold it and steer to swing the
+tail out, then keep the throttle down to hold the slide. The rear tyres smoke while they slide.
 Explosive Barrel and Propane Tank (Q menu > Explosives): shoot one and it blows up; a blast sets off the others nearby.
 Bomb (Q menu): smack it into something (drop it, slam it with the Gravity Gun, launch it at
 a wall) and it blows everything nearby away.
+Nuke (Q menu > Explosives): goes off the same way, with a white flash, a mushroom cloud and a shockwave that
+throws props, bots and players back out to 170 m. Players within 48 m do not survive.
 
 Map: a concrete spawn platform (10 x 4 m, 2 m high, stairs at both ends, `spawn_pad.gd`) at the center of a grassy clearing; the grey test grid (150 x 150 m, with
 ramps, stairs, cubes, a wall and a 20 m tower) is about 75 m east. Drive straight across
@@ -244,6 +286,8 @@ edge and invisible walls stop walkers 330 m out. The industrial yard is northwes
 and contains two warehouses, a workshop and a site office. The photo the owner sent (`assets/sky_face.png`)
 hangs 500 m above the spawn at 4.5% opacity on purpose (`world.gd`); it is meant to be
 barely visible. The host spawns one donut near the spawn box with the starting items.
+A basketball court with two hoops and two balls is on the test grid (southwest part, at x 96, z 44).
+While `WINTER` is on the Range is snowed in, with a decorated tree 20 m north of the spawn platform.
 
 ## Gotchas
 
@@ -260,7 +304,11 @@ barely visible. The host spawns one donut near the spawn box with the starting i
   `garage_compiled.lmbake` and EXR atlas beside the compiled scene. Garage structure uses
   visual layer 19 so the local shadow lights can track moving casters separately.
 - On-foot movement uses ground acceleration and friction, directional air acceleration,
-  and a 0.28 m step height for static geometry.
+  and a 0.28 m step height for static geometry. On stairs the body rides up over each edge
+  (`_step_up`, which finds the next step with rays before the body touches it: bumping into
+  it first stopped the player on every step of narrow stairs) and keeps walking down them
+  (`_stepping_down`) instead of falling from tread to tread; `_stands()` is what the animation
+  and the feet treat as standing.
 - Fullscreen is a borderless window the size of the screen (`settings.apply_display`), not
   Godot's fullscreen modes. On the owner's PC both Godot fullscreen modes (even in an empty
   project) dropped to ~250 FPS with a 50 ms freeze every second while the window had focus.
@@ -269,8 +317,10 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 
 - Each hand in a gun's `hands` (`guns.gd`) is [palm point, finger direction, back of the hand, thumb direction] in
   gun space; `HAND_CURLS` (picked by `right_curl` / `left_curl`) bends the fingers, and the thumb is swung along the
-  weapon. First-person arms keep one shooter's stance at every look angle (`VIEW_SHOULDERS`, `VIEW_BLADE` in `player.gd`) and are drawn
-  from the shoulders down.
+  weapon. The hand directions and the first-person shoulders were fitted so both wrists stay close to straight;
+  `player_weapon_pose.gd` also swings each elbow to where the wrist and forearm are least twisted.
+  First-person arms keep one shooter's stance at every look angle and are drawn from the shoulders down: a long
+  gun's butt sits in the right shoulder (`VIEW_STOCK`), other items hang off `VIEW_SHOULDERS`.
 - Guns and held tools use the mannequin's or imported model's own arm lengths, including in first person.
   Third-person carry and aim poses blend independently from locomotion. The weapon and support
   shoulder move together as the player aims up or down.
@@ -278,3 +328,6 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 - Seen once, not reproduced: a player's mannequin frozen in one pose.
 - A knocked-out player's ragdoll is always the mannequin, also when they wear an imported model.
 - Hands shove in first person has no visible arms; the strike animation shows in third person and to others.
+- A model imported as your player has shorter first-person arms than the mannequin, so its arms reach
+  further across the screen when aiming a long gun.
+- The Admin Gun, the nuke and the drift car have only been tried on one PC, not with a guest over the internet.

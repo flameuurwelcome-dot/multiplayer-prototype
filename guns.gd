@@ -1,6 +1,7 @@
 extends RefCounted
 
-## The guns: a 9 mm pistol, a 12-gauge pump shotgun and a 5.56 mm carbine.
+## The guns: a 9 mm pistol, a 12-gauge pump shotgun, a 5.56 mm carbine, a bolt-action
+## sniper rifle and the Admin Gun (a red dragon pistol that sprays 200 rounds a second).
 ## Models and baked textures come from tools/build_guns.py, sounds from
 ## tools/prepare_gun_audio.py. This file holds the numbers for each gun and the
 ## effects every computer draws (tracers, impacts, bullet holes, shell casings).
@@ -11,10 +12,15 @@ const Effects := preload("res://prop_effects.gd")
 const GunModel := preload("res://gun_model.gd")
 const Sfx := preload("res://sfx.gd")
 
-const IDS := ["pistol", "shotgun", "rifle"]
+const IDS := ["pistol", "shotgun", "rifle", "sniper", "admin"]
 
 # wait: ms between shots. spread: radians (hip, aiming). kick: view climb per shot
-# (pitch, random yaw). push: how far the gun jumps back in your hands.
+# (pitch, random yaw). push: how far the gun jumps back in your hands. lift: how far the
+# muzzle rises; bullets leave the barrel, so they climb with it.
+# head / legs: damage multipliers for where a shot lands (legs default to 1).
+# pump_delay / pump_time: the action is worked by hand after every shot (pump or bolt).
+# scope: right click steps through these zoom levels instead of holding to aim.
+# rate: rounds per second for a gun that fires several bullets every physics tick.
 # hip: where the grip sits in front of the camera. ads_depth: eye to rear sight.
 # third / carry: aimed and relaxed third-person positions, relative to the shoulders.
 # Reload times are in seconds; mag_out/mag_in/rack are fractions of the reload.
@@ -24,44 +30,44 @@ const IDS := ["pistol", "shotgun", "rifle"]
 const DATA := {
 	"pistol": {
 		"name": "Pistol", "scene": preload("res://assets/guns/pistol.glb"),
-		"auto": false, "wait": 125, "damage": 24, "pellets": 1, "choke": 0.0,
+		"auto": false, "wait": 125, "damage": 24, "head": 2.0, "pellets": 1, "choke": 0.0,
 		"hip_spread": 0.014, "ads_spread": 0.0025, "move_spread": 0.02, "distance": 150.0, "force": 3.5,
 		"capacity": 17, "reload": 1.45, "mag_out": 0.1, "mag_in": 0.42, "rack": 0.7,
-		"kick": Vector2(0.026, 0.008), "push": 0.9, "lift": 1.0,
+		"kick": Vector2(0.016, 0.005), "push": 0.75, "lift": 0.5,
 		"hip": Vector3(0.12, -0.14, -0.44), "ads_depth": 0.47, "zoom": 1.12,
 		"action": "Slide", "travel": 0.022, "cycle": 0.075,
 		"casing": "pistol", "flash": 0.09, "tracer": 0.45,
 		"mag_drop": Vector3(0.0, -0.94, 0.34), "sound": "pistol_shot", "reload_sound": "pistol_reload",
 		"third": Vector3(0.035, -0.045, -0.49), "carry": Vector3(0.075, -0.19, -0.34),
 		"twist": 0.10, "rack_at": Vector3(-0.004, 0.09, 0.025),
-		"hands": [[Vector3(0.013, 0.003, 0.018), Vector3(-0.24, -0.20, -1.0), Vector3(1.0, 0.32, 0.0), Vector3(-0.3, 0.17, -0.94)],
-				[Vector3(-0.027, -0.005, -0.009), Vector3(0.5, -0.64, -0.65), Vector3(-1.0, -0.1, 0.0), Vector3(0.27, 0.07, -0.96)]],
+		"hands": [[Vector3(0.013, 0.003, 0.018), Vector3(-0.37, -0.04, -0.93), Vector3(0.9, 0.23, -0.37), Vector3(-0.3, 0.17, -0.94)],
+				[Vector3(-0.027, -0.005, -0.009), Vector3(0.62, -0.24, -0.75), Vector3(-0.78, -0.35, -0.52), Vector3(0.27, 0.07, -0.96)]],
 		"left_curl": "wrap",
 		"right_curl": "pistol",
 	},
 	"shotgun": {
 		"name": "Shotgun", "scene": preload("res://assets/guns/shotgun.glb"),
-		"auto": false, "wait": 880, "damage": 11, "pellets": 9, "choke": 0.042,
+		"auto": false, "wait": 880, "damage": 11, "head": 1.5, "pellets": 9, "choke": 0.042,
 		"hip_spread": 0.02, "ads_spread": 0.006, "move_spread": 0.02, "distance": 70.0, "force": 2.6,
 		"capacity": 6, "reload": 0.55, "pump_delay": 0.2, "pump_time": 0.42,
-		"kick": Vector2(0.075, 0.018), "push": 1.6, "lift": 1.6,
+		"kick": Vector2(0.048, 0.012), "push": 1.35, "lift": 1.0,
 		"hip": Vector3(0.15, -0.135, -0.36), "ads_depth": 0.4, "eye_lift": 0.045, "zoom": 1.1,
 		"action": "Pump", "travel": 0.085, "cycle": 0.42,
 		"casing": "shotgun", "flash": 0.17, "tracer": 0.22,
 		"sound": "shotgun_shot", "reload_sound": "shotgun_shell",
 		"third": Vector3(-0.051, -0.04, -0.09), "carry": Vector3(-0.035, -0.125, -0.15),
 		"stock_contact": Vector3(0.0, -0.062, 0.260), "support_slide": 0.082, "twist": 0.24,
-		"hands": [[Vector3(0.0, -0.024, 0.02), Vector3(0.0, -0.36, -0.93), Vector3(1.0, 0.05, 0.0), Vector3(-0.18, -0.3, -0.94)],
-				[Vector3(-0.018, 0.002, 0.0), Vector3(0.8, -0.45, -0.3), Vector3(-0.5, -0.86, 0.0), Vector3(0.28, -0.3, -0.9)]],
+		"hands": [[Vector3(0.0, -0.024, 0.02), Vector3(-0.3, -0.02, -0.95), Vector3(0.95, -0.02, -0.3), Vector3(-0.18, -0.3, -0.94)],
+				[Vector3(-0.018, 0.002, 0.0), Vector3(0.7, -0.27, -0.66), Vector3(-0.41, -0.91, -0.06), Vector3(0.28, -0.3, -0.9)]],
 		"left_curl": "under",
 		"right_curl": "stock",
 	},
 	"rifle": {
 		"name": "Rifle", "scene": preload("res://assets/guns/rifle.glb"),
-		"auto": true, "wait": 86, "damage": 16, "pellets": 1, "choke": 0.0,
+		"auto": true, "wait": 86, "damage": 16, "head": 2.5, "pellets": 1, "choke": 0.0,
 		"hip_spread": 0.02, "ads_spread": 0.0012, "move_spread": 0.025, "distance": 250.0, "force": 4.0,
 		"capacity": 30, "reload": 1.6, "mag_out": 0.08, "mag_in": 0.5, "rack": 0.62,
-		"kick": Vector2(0.012, 0.0055), "push": 0.45, "lift": 0.55,
+		"kick": Vector2(0.0075, 0.0035), "push": 0.38, "lift": 0.2,
 		"hip": Vector3(0.17, -0.14, -0.38), "ads_depth": 0.19, "zoom": 1.35,
 		"action": "Bolt", "travel": 0.03, "cycle": 0.06,
 		"casing": "rifle", "flash": 0.12, "tracer": 0.6,
@@ -69,21 +75,63 @@ const DATA := {
 		"third": Vector3(-0.055, -0.037, -0.09), "carry": Vector3(-0.04, -0.12, -0.15),
 		"stock_contact": Vector3(0.0, 0.042, 0.289), "support_slide": 0.05, "twist": 0.26,
 		"rack_at": Vector3(-0.03, 0.07, -0.085),
-		"hands": [[Vector3(-0.006, 0.020, 0.028), Vector3(0.0, -0.36, -0.93), Vector3(1.0, 0.1, 0.0), Vector3(-0.22, -0.22, -0.95)],
-				[Vector3(-0.016, 0.022, 0.0), Vector3(0.8, -0.45, -0.3), Vector3(-0.5, -0.86, 0.0), Vector3(0.28, -0.3, -0.9)]],
+		"hands": [[Vector3(-0.006, 0.020, 0.028), Vector3(-0.28, -0.02, -0.96), Vector3(0.96, 0.09, -0.28), Vector3(-0.22, -0.22, -0.95)],
+				[Vector3(-0.016, 0.022, 0.0), Vector3(0.77, -0.19, -0.61), Vector3(-0.36, -0.92, -0.17), Vector3(0.28, -0.3, -0.9)]],
 		"left_curl": "under",
+	},
+	# One shot stops a player unless it lands on a leg. Hopeless from the hip or on the
+	# move: stand still and look through the scope.
+	"sniper": {
+		"name": "Sniper", "scene": preload("res://assets/guns/sniper.glb"),
+		"auto": false, "wait": 1450, "damage": 115, "head": 4.0, "legs": 0.74, "pellets": 1, "choke": 0.0,
+		"hip_spread": 0.085, "ads_spread": 0.0002, "move_spread": 0.11, "air_spread": 0.2, "distance": 600.0, "force": 9.0,
+		"capacity": 5, "reload": 2.9, "mag_out": 0.08, "mag_in": 0.42, "rack": 0.62,
+		"pump_delay": 0.28, "pump_time": 0.95, "pump_sound": "sniper_bolt", "bolt_lift": 1.05,
+		"bolt_knob": Vector3(0.0445, -0.0178, 0.0527),
+		"kick": Vector2(0.045, 0.01), "push": 1.5, "lift": 1.1,
+		"hip": Vector3(0.15, -0.19, -0.34), "ads_depth": 0.085, "zoom": 2.5, "scope": [2.5, 8.0],
+		"walk": 0.84, "scoped_walk": 0.42,
+		"action": "Bolt", "travel": 0.085, "cycle": 0.95,
+		"casing": "rifle", "flash": 0.2, "tracer": 1.0,
+		"mag_drop": Vector3(0.0, -1.0, 0.0), "sound": "sniper_shot", "reload_sound": "sniper_reload",
+		"third": Vector3(-0.055, -0.028, -0.182), "carry": Vector3(-0.04, -0.111, -0.242),
+		"stock_contact": Vector3(0.0, 0.033, 0.381), "support_slide": 0.0, "twist": 0.26,
+		"hands": [[Vector3(-0.006, 0.020, 0.028), Vector3(-0.23, -0.09, -0.97), Vector3(0.97, 0.03, -0.23), Vector3(-0.22, -0.22, -0.95)],
+				[Vector3(-0.016, 0.004, 0.09), Vector3(0.7, -0.27, -0.66), Vector3(-0.41, -0.91, -0.06), Vector3(0.28, -0.3, -0.9)]],
+		"left_curl": "under",
+	},
+	# The pistol in a red dragon paint job. Left click sprays bullets; right click sprays
+	# the same stream, and each volley bursts like a small bomb where it lands.
+	"admin": {
+		"name": "Admin Gun", "scene": preload("res://assets/guns/pistol.glb"), "model": "pistol", "skin": "admin",
+		"auto": true, "wait": 12, "rate": 200.0, "damage": 9, "head": 2.0, "pellets": 1, "choke": 0.0,
+		"hip_spread": 0.014, "ads_spread": 0.014, "move_spread": 0.008, "distance": 300.0, "force": 1.4,
+		"capacity": 0, "reload": 1.0, "blast": Vector2(5.5, 24.0), "blast_wait": 90,
+		"kick": Vector2.ZERO, "push": 0.05, "lift": 0.02,
+		"hip": Vector3(0.12, -0.14, -0.44), "ads_depth": 0.47, "zoom": 1.0,
+		"action": "Slide", "travel": 0.022, "cycle": 0.03,
+		"casing": "pistol", "flash": 0.11, "tracer": 0.4,
+		"sound": "admin_shot", "reload_sound": "pistol_reload",
+		"third": Vector3(0.035, -0.045, -0.49), "carry": Vector3(0.075, -0.19, -0.34),
+		"twist": 0.10,
+		"hands": [[Vector3(0.013, 0.003, 0.018), Vector3(-0.37, -0.04, -0.93), Vector3(0.9, 0.23, -0.37), Vector3(-0.3, 0.17, -0.94)],
+				[Vector3(-0.027, -0.005, -0.009), Vector3(0.62, -0.24, -0.75), Vector3(-0.78, -0.35, -0.52), Vector3(0.27, 0.07, -0.96)]],
+		"left_curl": "wrap",
+		"right_curl": "pistol",
 	},
 }
 
-# The sandbox tools are held the same way: one device (tools/build_guns.py "toolgun")
-# whose light strips take the tool's colour (items.gd). They never fire or aim.
+# The Multi-Tool is held the same way: one device (tools/build_guns.py "toolgun") whose
+# light strips take its mode's colour and whose little screen lists the modes (items.gd).
+# It never fires or aims.
+const MAP_EDGE := 500.0
 const TOOL_SPEC := {
 	"scene": preload("res://assets/guns/toolgun.glb"), "model": "toolgun",
 	"hip": Vector3(0.12, -0.135, -0.42), "third": Vector3(0.07, -0.12, -0.43),
 	"carry": Vector3(0.11, -0.205, -0.31), "twist": 0.08, "zoom": 1.0,
 	"ads_depth": 0.3, "action": "", "cycle": 1.0, "travel": 0.0, "flash": 0.0, "reload": 1.0,
-	"hands": [[Vector3(0.0, 0.008, 0.019), Vector3(-0.2, -0.2, -1.0), Vector3(1.0, 0.3, 0.0), Vector3(-0.27, -0.12, -0.95)],
-			[Vector3(0.0, 0.0, 0.0), Vector3(0.2, -0.2, -1.0), Vector3(-1.0, 0.3, 0.0), Vector3(0.23, -0.5, -0.84)]],
+	"hands": [[Vector3(0.0, 0.008, 0.019), Vector3(-0.27, -0.11, -0.96), Vector3(0.94, 0.2, -0.29), Vector3(-0.27, -0.12, -0.95)],
+			[Vector3(0.0, 0.0, 0.0), Vector3(0.27, -0.11, -0.96), Vector3(-0.94, 0.2, -0.29), Vector3(0.23, -0.5, -0.84)]],
 	"left_curl": "fore", "right_curl": "pistol",
 }
 const TOOL_IDS := ["gravity", "launcher", "remover", "resizer", "welder"]
@@ -106,6 +154,8 @@ const MAX_CASINGS := 40
 
 static var _materials := {}
 static var _glows := {}
+static var _screens := {}
+static var _screen_holder: Node
 static var _bounds := {}
 static var _hole_texture: Texture2D
 static var _flash_material: StandardMaterial3D
@@ -123,11 +173,83 @@ static func held(id: String) -> Dictionary:
 	return TOOL_SPEC if id in TOOL_IDS else {}
 
 
+# How far a shot from here can go before it leaves the map. The terrain's collision ends
+# just past this, and the engine complains about rays that run off it.
+static func reach(from: Vector3, direction: Vector3, distance: float) -> float:
+	for axis: int in [Vector3.AXIS_X, Vector3.AXIS_Z]:
+		if absf(direction[axis]) > 0.0001:
+			distance = minf(distance, maxf((MAP_EDGE * signf(direction[axis]) - from[axis]) / direction[axis], 1.0))
+	return distance
+
+
+# True when the action is worked by hand after each shot (pump or bolt).
+static func manual(spec: Dictionary) -> bool:
+	return spec.has("pump_time")
+
+
 static func model_for(id: String) -> GunModel:
 	var spec := held(id)
 	var gun := GunModel.new()
-	gun.setup(id, spec, spec.scene.instantiate(), material_for(spec.get("model", id)))
+	gun.setup(id, spec, spec.scene.instantiate(), material_for(id))
 	return gun
+
+
+# The Multi-Tool's screen for one mode: the list of modes with that one lit. Drawn once
+# into a small viewport that everybody's tool shares.
+static func screen_material(mode: String) -> StandardMaterial3D:
+	if _screens.has(mode):
+		return _screens[mode]
+	var items: Script = load("res://items.gd") # loaded here: items.gd preloads this file
+	var tree := Engine.get_main_loop() as SceneTree
+	if not is_instance_valid(_screen_holder):
+		_screen_holder = Node.new()
+		_screen_holder.name = "ToolScreens"
+		tree.root.add_child.call_deferred(_screen_holder)
+	var view := SubViewport.new()
+	view.size = Vector2i(288, 224)
+	view.disable_3d = true
+	view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var back := ColorRect.new()
+	back.color = Color("#070b0f")
+	back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	view.add_child(back)
+	var accent: Color = items.MODES[mode].color
+	var title := _screen_label("MULTI-TOOL", 17, Color("#8fa3b3"))
+	title.position = Vector2(14, 6)
+	view.add_child(title)
+	var row := 0
+	for id: String in items.MODE_IDS:
+		var chosen := id == mode
+		var top := 34.0 + row * 31.0
+		if chosen:
+			var bar := ColorRect.new()
+			bar.color = accent
+			bar.position = Vector2(8, top)
+			bar.size = Vector2(272, 29)
+			view.add_child(bar)
+		var label := _screen_label(("> " if chosen else "  ") + String(items.MODES[id].name), 22,
+				Color("#05070a") if chosen else Color("#c7d2da"))
+		label.position = Vector2(12, top - 1.0)
+		view.add_child(label)
+		row += 1
+	var hint := _screen_label(String(items.MODES[mode].hint), 15, accent.lightened(0.25))
+	hint.position = Vector2(14, 196)
+	view.add_child(hint)
+	_screen_holder.add_child.call_deferred(view)
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_texture = view.get_texture()
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_screens[mode] = material
+	return material
+
+
+static func _screen_label(text: String, size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", color)
+	return label
 
 
 # The tool's light strips and emitter: glowing in its colour.
@@ -143,16 +265,21 @@ static func glow_material(color: Color) -> StandardMaterial3D:
 	return _glows[color]
 
 
+# The baked textures for a gun, a tool mode or a model name. A repaint ("skin") swaps
+# only the colour map and keeps its model's surface detail.
 static func material_for(id: String) -> Material:
-	if not _materials.has(id):
+	var spec := held(id)
+	var base: String = spec.get("model", id)
+	var skin: String = spec.get("skin", base)
+	if not _materials.has(skin):
 		var material := ORMMaterial3D.new()
-		material.albedo_texture = load("res://assets/guns/%s_albedo.png" % id)
-		material.orm_texture = load("res://assets/guns/%s_orm.png" % id)
+		material.albedo_texture = load("res://assets/guns/%s_albedo.png" % skin)
+		material.orm_texture = load("res://assets/guns/%s_orm.png" % base)
 		material.normal_enabled = true
-		material.normal_texture = load("res://assets/guns/%s_normal.png" % id)
+		material.normal_texture = load("res://assets/guns/%s_normal.png" % base)
 		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-		_materials[id] = material
-	return _materials[id]
+		_materials[skin] = material
+	return _materials[skin]
 
 
 # The model's box (centre and size), measured once, for the pickup's collision shape.
@@ -232,6 +359,8 @@ static func impact(parent: Node, where: Vector3, normal: Vector3, surface: int, 
 	var camera := parent.get_viewport().get_camera_3d()
 	if camera and camera.global_position.distance_squared_to(where) > 140.0 * 140.0:
 		return
+	if not first_of_volley and parent.get_tree().get_node_count_in_group(&"minor_prop_effect") >= 20:
+		return # a spray of bullets: the first puff of each volley is enough
 	match surface:
 		Surface.GROUND:
 			Effects.burst(parent, where + normal * 0.03, 7, [Color(0.62, 0.56, 0.47, 0.75), Color(0.5, 0.45, 0.38, 0.45), Color(0.45, 0.42, 0.36, 0.0)], true)

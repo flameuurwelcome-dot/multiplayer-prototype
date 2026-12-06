@@ -25,6 +25,8 @@ var _has_pose := false
 var _side := 1.0
 @onready var _model: Node3D = $Mannequin
 var _shell: StandardMaterial3D
+var _skeleton: Skeleton3D
+var _head_bone := -1
 @onready var _motion: Motion = $Motion
 @onready var _tag: Label3D = $NameTag
 
@@ -39,6 +41,8 @@ func _ready() -> void:
 	var animator := _model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	_motion.setup(animator)
 	var skeleton := _model.find_child("Skeleton3D", true, false) as Skeleton3D
+	_skeleton = skeleton
+	_head_bone = skeleton.find_bone("DEF-head")
 	var placement := FootPlacement.new()
 	placement.motion = _motion
 	placement.body = self
@@ -134,6 +138,13 @@ func _has_line_to(player: CharacterBody3D) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 1.15,
 			player.global_position + Vector3.UP * (0.67 if player.crouched else 1.06), collision_mask, [get_rid()])
 	return get_world_3d().direct_space_state.intersect_ray(ray).get("collider") == player
+
+
+# The middle of the head, for headshots (combat.gd).
+func head_point() -> Vector3:
+	if _skeleton and _head_bone >= 0:
+		return _skeleton.to_global(_skeleton.get_bone_global_pose(_head_bone).origin) + Vector3.UP * 0.08
+	return global_position + Vector3.UP * 1.62
 
 
 func take_hit(amount: int, kick: Vector3) -> bool:

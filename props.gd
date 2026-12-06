@@ -45,7 +45,7 @@ const MODEL_IDLE_TIMEOUT := 30000
 ## (20 times a second). When a guest spawns or grabs something, their game asks
 ## the host to do it. That way both screens always agree.
 
-const KINDS := ["ragdoll", "crate", "ball", "resize_cube", "donut", "bomb", "sparring_bot"]
+const KINDS := ["ragdoll", "crate", "ball", "basketball", "resize_cube", "donut", "bomb", "nuke", "sparring_bot"]
 const INJURY_SPEED := 6.5
 const PROP_GRAVITY_SCALE := 1.28
 const IMPACT_SPEED := 3.0 # sudden speed loss (m/s in one physics frame) that makes a thud
@@ -54,6 +54,18 @@ const BOMB_TRIGGER := 7.0 # sudden speed change (m/s in one physics frame) that 
 const BOMB_ARM_TIME := 1000 # ms after spawning before a bomb can go off
 const BLAST_RADIUS := 12.0
 const BLAST_SPEED := 40.0 # how fast things right next to a bomb get thrown (m/s); less farther out
+const RAGDOLL_BLAST := 0.6 # ragdolls take this share of a blast's speed, so their joints hold
+const RAGDOLL_MAX_SPIN := 20.0 # rad/s a ragdoll part may turn at
+const RAGDOLL_MAX_LIMB_SPEED := 9.0 # m/s a ragdoll part may move at relative to the whole body
+const RAGDOLL_INERTIA := 2.0 # how much harder than real a ragdoll part is to turn
+const RAGDOLL_WILD := Vector2(45.0, 150.0) # limb speed (m/s) and spin (rad/s) no real hit causes
+const RAGDOLL_MAX_GAP := 0.14 # m a ragdoll joint may be pulled apart before it is put back
+const HOOP_RADIUS := 0.18 # a basketball this close to the middle of a ring has gone in
+const THREE_POINTS := 6.75 # shots from farther away than this score three
+const NUKE_RADIUS := 170.0 # how far the nuke's shockwave reaches
+const NUKE_WAVE_SPEED := 115.0 # m/s: the wave takes a moment to arrive
+const NUKE_SPEED := 62.0 # how fast things at the centre are thrown
+const NUKE_LETHAL := 48.0 # nobody inside this survives
 const SYNC_INTERVAL := 1.0 / 20.0
 const POSE_REFRESH_FRAMES := 20
 const POSE_PACKET_BYTES := 1180
@@ -92,6 +104,9 @@ var _grab_serial := 0
 var _targets := {} # (guests only) body -> [position, rotation] received from the host
 var _occupants := {} # seat prop name -> peer ID, kept on every computer
 var _drive_inputs := {} # (host only) car prop name -> [throttle, steer, brake, age]
+var _shockwaves: Array[Dictionary] = [] # (host only) nuke blasts still spreading
+var _hoop_scores := {} # (host only) path of a hoop's ring -> points scored in it
+var _last_minor_boom := 0
 
 
 func _ready() -> void:
@@ -113,7 +128,7 @@ func _ready() -> void:
 
 
 func _is_known_kind(kind: String) -> bool:
-	return (KINDS.has(kind) or kind in ["car", "bot_ragdoll"] or Furniture.ITEMS.has(kind) or PropModels.DATA.has(kind)
+	return (KINDS.has(kind) or Car.is_car(kind) or kind == "bot_ragdoll" or Furniture.ITEMS.has(kind) or PropModels.DATA.has(kind)
 			or Items.pickup_kinds().has(kind)
 			or (kind.begins_with(CORPSE_PREFIX) and kind.trim_prefix(CORPSE_PREFIX).is_valid_int()))
 
@@ -181,7 +196,8 @@ func _enter_seat_as_host(peer_id: int, seat: String) -> void:
 	if not _valid_prop_name(seat) or _occupants.has(seat) or seat_of_player(peer_id) != "":
 		return
 	var kind := kind_of(seat)
-	if kind != "car" and not Furniture.ITEMS.has(kind):
+	var car := Car.is_car(kind)
+	if not car and not Furniture.ITEMS.has(kind):
 		return
 	var player = get_node_or_null("../Players/%d" % peer_id)
 	var body := get_prop_body(seat, 0)
@@ -189,9 +205,9 @@ func _enter_seat_as_host(peer_id: int, seat: String) -> void:
 		return
 	var distance := body.global_position.distance_to(player.global_position + Vector3.UP)
 	# The player's ray can hit the bumper well before it reaches the chassis center.
-	if not is_finite(distance) or distance > player.INTERACT_RANGE + (2.5 if kind == "car" else 0.75):
+	if not is_finite(distance) or distance > player.INTERACT_RANGE + (2.5 if car else 0.75):
 		return
-	if kind != "car" and body.global_basis.y.dot(Vector3.UP) < 0.65:
+	if not car and body.global_basis.y.dot(Vector3.UP) < 0.65:
 		return
 	_grabs.erase(peer_id)
 	_set_seat_as_host(seat, peer_id)
@@ -209,7 +225,7 @@ func release_player(peer_id: int) -> void:
 
 
 func _set_drive_input(peer_id: int, car: String, throttle: float, steer: float, brake: bool) -> void:
-	if _occupants.get(car, 0) != peer_id or kind_of(car) != "car" or not is_finite(throttle) or not is_finite(steer):
+	if _occupants.get(car, 0) != peer_id or not Car.is_car(kind_of(car)) or not is_finite(throttle) or not is_finite(steer):
 		return
 	_drive_inputs[car] = [clampf(throttle, -1.0, 1.0), clampf(steer, -1.0, 1.0), brake, 0.0]
 
@@ -230,7 +246,7 @@ func _set_seat_occupant(seat: String, peer_id: int) -> void:
 # Host only: run every car's motors. Nobody driving = handbrake on.
 func _drive_cars(delta: float) -> void:
 	for prop in get_children():
-		if prop.get_meta("kind", "") != "car":
+		if not Car.is_car(prop.get_meta("kind", "")):
 			continue
 		var input: Array = _drive_inputs.get(prop.name, [0.0, 0.0, true, 0.0])
 		input[3] += delta
@@ -278,6 +294,13 @@ func _pickup_as_host(peer_id: int, prop_name: String) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _give_tool(tool_id: String) -> void:
 	tool_received.emit(tool_id)
+
+
+# Host only, when a game starts: a basketball on every spot a court marks for one.
+# Nobody made them, so Undo leaves them alone.
+func spawn_court_balls() -> void:
+	for spot: Node3D in get_tree().get_nodes_in_group(&"ball_spawn"):
+		_spawn_prop("basketball", Transform3D(Basis(), spot.global_position), 0)
 
 
 # Host only, when a game starts.
@@ -828,7 +851,7 @@ func request_remove(prop_name: String) -> void:
 # Hands / Launcher: change how fast a prop is moving (every part of it, so ragdolls fly whole).
 func request_push(prop_name: String, velocity_change: Vector3) -> void:
 	if multiplayer.is_server():
-		_push_as_host(prop_name, velocity_change)
+		_push_as_host(prop_name, velocity_change, 1)
 	else:
 		_ask_host_to_push.rpc_id(1, prop_name, velocity_change)
 
@@ -850,7 +873,7 @@ func _ask_host_to_remove(prop_name: String) -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _ask_host_to_push(prop_name: String, velocity_change: Vector3) -> void:
 	if multiplayer.is_server():
-		_push_as_host(prop_name, velocity_change)
+		_push_as_host(prop_name, velocity_change, multiplayer.get_remote_sender_id())
 
 
 func _remove_as_host(prop_name: String) -> void:
@@ -862,15 +885,23 @@ func _remove_as_host(prop_name: String) -> void:
 	_remove_copy.rpc(prop_name)
 
 
-func _push_as_host(prop_name: String, velocity_change: Vector3) -> void:
+func _push_as_host(prop_name: String, velocity_change: Vector3, pusher := 1) -> void:
 	var prop := get_node_or_null(prop_name)
-	if prop == null:
+	if prop == null or not velocity_change.is_finite():
 		return
 	if prop.get_meta("kind", "") == "sparring_bot":
 		prop.get_node("Bot").stagger(velocity_change)
 		return
 	_set_frozen_as_host(prop_name, false)
 	velocity_change = velocity_change.limit_length(MAX_PUSH_SPEED)
+	if prop.get_meta("kind", "") == "basketball":
+		# A thrown ball leaves at exactly the speed asked for (the aiming arc shows where
+		# that goes), with backspin. Remember where from: far shots score three.
+		var ball: RigidBody3D = _bodies_of(prop)[0]
+		_grabs.erase(pusher)
+		prop.set_meta("shot", [pusher, ball.global_position])
+		ball.linear_velocity = Vector3.ZERO
+		ball.angular_velocity = velocity_change.cross(Vector3.UP).normalized() * 9.0
 	_sound_as_host("whoosh", prop, velocity_change.length() / MAX_PUSH_SPEED)
 	prop.set_meta("pushed_until", Time.get_ticks_msec() + 150) # a bomb goes off when it lands, not when thrown
 	for body in _bodies_of(prop):
@@ -979,6 +1010,8 @@ func send_everything_to(peer_id: int) -> void:
 		_set_seat_occupant.rpc_id(peer_id, seat, _occupants[seat])
 	for pair: Array in _welds:
 		_set_copy_weld.rpc_id(peer_id, pair[0], pair[1], true)
+	for hoop: String in _hoop_scores:
+		_show_basket.rpc_id(peer_id, hoop, _hoop_scores[hoop], 0)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -1017,6 +1050,7 @@ func clear_local() -> void:
 	model_cache_cleared.emit()
 	_remove_all()
 	_grabs.clear()
+	_hoop_scores.clear()
 
 
 func _remove_all() -> void:
@@ -1229,6 +1263,9 @@ func _physics_process(delta: float) -> void:
 		_drive_cars(delta)
 		_remove_fallen()
 		_detect_impacts()
+		_steady_ragdolls()
+		_spread_shockwaves(delta)
+		_check_hoops()
 		_sync_timer -= delta
 		if _sync_timer <= 0.0 and get_child_count() > 0:
 			_sync_timer = SYNC_INTERVAL
@@ -1243,8 +1280,10 @@ func _physics_process(delta: float) -> void:
 			body.global_position = body.global_position.lerp(goal[0], t)
 			body.quaternion = body.quaternion.slerp(goal[1], t)
 		for prop in get_children():
-			if prop.get_meta("kind", "") == "car":
+			if Car.is_car(prop.get_meta("kind", "")):
 				Car.animate_copy(prop, delta)
+	for prop in get_tree().get_nodes_in_group(&"drift_car_props"):
+		Car.skid(prop, delta)
 	_send_model_chunks()
 
 
@@ -1257,7 +1296,7 @@ func _capture_prop_pose(prop: Node) -> Array:
 		pose.append(body.global_basis.get_rotation_quaternion())
 	if prop.get_meta("kind", "") == "resize_cube":
 		pose.append(_cube_size(_bodies_of(prop)[0]))
-	elif prop.get_meta("kind", "") == "car":
+	elif Car.is_car(prop.get_meta("kind", "")):
 		pose.append(Car.wheel_state(prop))
 	return pose
 
@@ -1308,7 +1347,7 @@ func _update_prop_pose(prop: Node, pose: Array) -> void:
 	var resized: bool = prop.get_meta("kind", "") == "resize_cube" and pose.size() == 3 and _cube_size(bodies[0]) != pose[2]
 	if resized:
 		_set_cube_size(bodies[0], pose[2])
-	if prop.get_meta("kind", "") == "car" and pose.size() == 3 and pose[2] is Array:
+	if Car.is_car(prop.get_meta("kind", "")) and pose.size() == 3 and pose[2] is Array:
 		prop.set_meta("wheel_state", pose[2])
 	for i in mini(bodies.size(), pose.size() >> 1):
 		var body: RigidBody3D = bodies[i]
@@ -1356,10 +1395,11 @@ func _detect_impacts() -> void:
 			# Bombs: a hard smack against something sets them off (not just waving one around
 			# on the Gravity Gun, and not the Launcher/Hands push itself). A blast nearby sets
 			# them off a moment later.
-			if kind != "bomb" and now >= int(prop.get_meta("blast_fuse", 1 << 62)):
+			var bomb := kind == "bomb" or kind == "nuke"
+			if not bomb and now >= int(prop.get_meta("blast_fuse", 1 << 62)):
 				_explode_as_host(prop) # a barrel or gas tank that was shot or caught in a blast
 				break
-			if kind == "bomb" and now >= int(prop.get_meta("armed_at", 0)):
+			if bomb and now >= int(prop.get_meta("armed_at", 0)):
 				# Held on the Gravity Gun, only a sudden stop counts (yanking it up doesn't).
 				var stopped := before.length() - velocity.length() > BOMB_TRIGGER * 0.8
 				var smacked := (body.get_contact_count() > 0 or tunneled) and now >= int(prop.get_meta("pushed_until", 0)) \
@@ -1371,7 +1411,7 @@ func _detect_impacts() -> void:
 				continue
 			if velocity.length() >= before.length() - 0.5 or body.get_contact_count() == 0:
 				continue
-			var is_ball := kind == "ball"
+			var is_ball := kind == "ball" or kind == "basketball"
 			prop.set_meta("next_sound", now + (120 if is_ball else 200))
 			_play_sound.rpc("ball_impact" if is_ball else "impact", body.global_position, clampf(hit / 12.0, 0.15, 1.0))
 
@@ -1387,6 +1427,16 @@ func _catch_tunneling(body: RigidBody3D, ground: Node) -> bool:
 		return false
 	if spot.y > floor_height - 0.05 or not body.has_meta("above_ground"):
 		return false
+	var parts: Array = body.get_parent().get_meta("bodies", [])
+	if parts.size() > 1:
+		# One part of a ragdoll: moving it alone would wrench it away from the parts it is
+		# jointed to. Lift the whole body by as much and stop it sinking.
+		var lift := Vector3.UP * (floor_height + 0.04 - spot.y)
+		for part: RigidBody3D in parts:
+			part.global_position += lift
+			var falling := part.linear_velocity
+			part.linear_velocity = Vector3(falling.x * 0.9, maxf(falling.y, 0.0), falling.z * 0.9)
+		return true
 	body.global_position = body.get_meta("above_ground")
 	var velocity := body.linear_velocity
 	body.linear_velocity = Vector3(velocity.x * 0.6, absf(velocity.y) * 0.25, velocity.z * 0.6)
@@ -1422,7 +1472,7 @@ func _damage_from_contacts(prop: Node, body: RigidBody3D, before: Vector3, spin:
 
 func is_explosive(prop: Node) -> bool:
 	var kind: String = prop.get_meta("kind", "")
-	return kind == "bomb" or PropModels.DATA.get(kind, {}).has("blast")
+	return kind == "bomb" or kind == "nuke" or PropModels.DATA.get(kind, {}).has("blast")
 
 
 # Host only: a bullet hit this prop. Bombs, barrels and gas tanks go off.
@@ -1443,27 +1493,28 @@ func _is_held(prop_name: StringName) -> bool:
 # Host only: the bomb goes, and everything nearby is thrown away from it
 # (harder the closer it is). Other bombs caught in it go off too, a frame later.
 func _explode_as_host(bomb: Node) -> void:
+	var kind: String = bomb.get_meta("kind", "")
 	var blast: Vector2 = bomb.get_meta("bomb_settings", Vector2(BLAST_RADIUS, BLAST_SPEED))
 	var center: Vector3 = _bodies_of(bomb)[0].global_position
 	_remove(bomb)
 	_remove_copy.rpc(bomb.name)
-	_play_explosion.rpc(center, clampf(sqrt(blast.x / BLAST_RADIUS), 0.65, 2.75))
+	if kind == "nuke":
+		_shockwaves.append({"center": center, "reach": 0.0, "hit": {}})
+		_play_nuke.rpc(center)
+		return
+	blast_as_host(center, blast, clampf(sqrt(blast.x / BLAST_RADIUS), 0.65, 2.75))
+
+
+# Host only: a blast at `center`. blast = (radius, speed right at the centre). `immune`
+# is a player who is thrown by it but not hurt (the Admin Gun's owner).
+func blast_as_host(center: Vector3, blast: Vector2, effect_scale: float, immune := 0) -> void:
+	_play_explosion.rpc(center, effect_scale, immune != 0)
 	for child in get_node("../Players").get_children():
 		var player := child as CharacterBody3D
-		var offset := player.global_position + Vector3.UP * 0.8 - center
-		var distance := offset.length()
-		if distance >= blast.x:
-			continue
-		var speed := blast.y * 0.62 * (1.0 - distance / blast.x)
-		var direction := offset.normalized()
-		direction.y = maxf(direction.y, 0.32)
-		var kick := direction.normalized() * speed
-		combat.damage(player, roundi(speed * 1.6))
-		var owner := player.get_multiplayer_authority()
-		if owner == 1:
-			player.apply_blast_kick(kick)
-		else:
-			_receive_player_blast.rpc_id(owner, kick)
+		var distance := (player.global_position + Vector3.UP * 0.8 - center).length()
+		if distance < blast.x:
+			var speed := blast.y * 0.62 * (1.0 - distance / blast.x)
+			_blast_player(player, center, speed, 0 if player.get_multiplayer_authority() == immune else roundi(speed * 1.6))
 	for prop in get_children():
 		var bot := prop.get_node_or_null("Bot") as CharacterBody3D if prop.get_meta("kind", "") == "sparring_bot" else null
 		if bot:
@@ -1471,27 +1522,229 @@ func _explode_as_host(bomb: Node) -> void:
 			var bot_speed := blast.y * (1.0 - bot_offset.length() / maxf(blast.x, 0.01))
 			if bot_speed > 0.0:
 				combat.damage(bot, roundi(bot_speed * 1.6), (bot_offset.normalized() + Vector3.UP * 0.3) * bot_speed)
-		var near := _bodies_of(prop).filter(func(body: RigidBody3D) -> bool:
-			return body.global_position.distance_to(center) < blast.x)
-		if near.is_empty():
 			continue
-		if is_explosive(prop) and not prop.has_meta("blast_fuse"):
-			prop.set_meta("blast_fuse", Time.get_ticks_msec() + 120) # chain reaction
-		_set_frozen_as_host(prop.name, false) # frozen things get blown loose too
-		# Every part of a prop gets the same kick, so ragdolls fly whole instead of being torn apart.
+		var bodies := _bodies_of(prop)
+		if bodies.is_empty() or _just_blasted(prop):
+			continue
 		var middle := Vector3.ZERO
-		for body: RigidBody3D in near:
-			middle += body.global_position / near.size()
-		var offset := middle - center
-		var strength := blast.y * (1.0 - offset.length() / blast.x)
-		var direction := ((offset.normalized() if offset.length() > 0.05 else Vector3.UP) + Vector3.UP * 0.35).normalized()
-		var spin := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * minf(strength, 90.0) * 0.15
-		for body: RigidBody3D in _bodies_of(prop):
-			body.sleeping = false
-			var launched := body.linear_velocity + direction * strength
-			if launched.is_finite():
-				body.linear_velocity = launched
-			body.angular_velocity += spin
+		var nearest := INF
+		for body: RigidBody3D in bodies:
+			middle += body.global_position / bodies.size()
+			nearest = minf(nearest, body.global_position.distance_to(center))
+		if nearest >= blast.x:
+			continue
+		_throw_prop(prop, center, middle, blast.y * (1.0 - minf((middle - center).length(), nearest) / blast.x), 120)
+
+
+# Throws a player away from a blast and hurts them. A player it knocks out leaves a
+# ragdoll that flies the way they were thrown; that ragdoll is marked so the same blast
+# doesn't throw it a second time.
+func _blast_player(player: CharacterBody3D, center: Vector3, speed: float, harm: int) -> void:
+	var offset := player.global_position + Vector3.UP * 0.8 - center
+	var direction := offset.normalized() if offset.length() > 0.05 else Vector3.UP
+	direction.y = maxf(direction.y, 0.32)
+	var kick := direction.normalized() * speed
+	var owner := player.get_multiplayer_authority()
+	if harm >= int(combat.health.get(owner, combat.FULL_HEALTH)) and player.health > 0 and not player.vclip:
+		combat.damage(player, harm, kick / 2.5) # the body is thrown at `kick` (combat.gd scales it back up)
+		var fallen := player_body(owner)
+		if fallen:
+			fallen.set_meta("blast_at", Time.get_ticks_msec())
+		return
+	combat.damage(player, harm)
+	if owner == 1:
+		player.apply_blast_kick(kick)
+	else:
+		_receive_player_blast.rpc_id(owner, kick)
+
+
+# A body a player dropped in the blast that is going off right now: it already has its speed.
+func _just_blasted(prop: Node) -> bool:
+	return Time.get_ticks_msec() - int(prop.get_meta("blast_at", -1000)) < 60
+
+
+# Sends a whole prop flying from a blast. Every part gets the same push plus one shared
+# tumble about the prop's middle, so a ragdoll flies in one piece instead of each limb
+# spinning on its own and wrenching the joints.
+func _throw_prop(prop: Node, center: Vector3, middle: Vector3, strength: float, fuse: int) -> void:
+	if strength <= 0.0:
+		return
+	if is_explosive(prop) and not prop.has_meta("blast_fuse"):
+		prop.set_meta("blast_fuse", Time.get_ticks_msec() + fuse) # chain reaction
+	_set_frozen_as_host(prop.name, false) # frozen things get blown loose too
+	var bodies := _bodies_of(prop)
+	var jointed := bodies.size() > 1
+	if jointed:
+		strength *= RAGDOLL_BLAST
+	var offset := middle - center
+	var direction := ((offset.normalized() if offset.length() > 0.05 else Vector3.UP) + Vector3.UP * 0.35).normalized()
+	var spin := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * minf(strength, 90.0) * (0.05 if jointed else 0.15)
+	for body: RigidBody3D in bodies:
+		body.sleeping = false
+		var launched := body.linear_velocity + direction * strength
+		if jointed:
+			launched += spin.cross(body.global_position - middle)
+		if launched.is_finite():
+			body.linear_velocity = launched
+		body.angular_velocity += spin
+
+
+# A thin limb takes almost nothing to spin about its own length, and the joint limits
+# then whip it round hundreds of times a second. Every part resists turning in any
+# direction as much as it does end over end, and no less than a forearm would.
+func _steady_inertia(body: RigidBody3D) -> float:
+	var shape := (body.get_node("Collision") as CollisionShape3D).shape
+	var size := 0.1
+	if shape is CapsuleShape3D:
+		size = (3.0 * shape.radius * shape.radius + shape.height * shape.height) / 12.0
+	elif shape is BoxShape3D:
+		size = (shape.size.length_squared() - minf(shape.size.x, minf(shape.size.y, shape.size.z)) ** 2) / 12.0
+	elif shape is SphereShape3D:
+		size = 0.4 * shape.radius * shape.radius
+	return maxf(body.mass * size * RAGDOLL_INERTIA, 0.06)
+
+
+# Host only: a ragdoll that lands hard gets its limbs whipped faster than the joints can
+# hold, and then it thrashes about or stretches. No part may spin, or move against the
+# rest of the body, faster than a body really could.
+func _steady_ragdolls() -> void:
+	for prop in get_tree().get_nodes_in_group(&"ragdoll_props"):
+		var bodies := _bodies_of(prop)
+		if bodies.size() != RAGDOLL_PARTS.size() or bodies[0].sleeping or bodies[0].freeze:
+			continue
+		var drift := Vector3.ZERO
+		var mass := 0.0
+		for body: RigidBody3D in bodies:
+			drift += body.linear_velocity * body.mass
+			mass += body.mass
+		drift /= mass
+		# When the physics blows up in a single step (a limb wedged in a corner), go back to
+		# where everything was a moment ago and carry on as one calm body.
+		var pose: Array = prop.get_meta("steady_pose", [])
+		var wild := false
+		for body: RigidBody3D in bodies:
+			wild = wild or body.angular_velocity.length_squared() > RAGDOLL_WILD.y * RAGDOLL_WILD.y 					or (body.linear_velocity - drift).length_squared() > RAGDOLL_WILD.x * RAGDOLL_WILD.x
+		if wild and pose.size() == bodies.size():
+			for i in bodies.size():
+				bodies[i].global_transform = pose[i]
+				bodies[i].linear_velocity = drift.limit_length(RAGDOLL_WILD.x * 0.75)
+				bodies[i].angular_velocity = Vector3.ZERO
+			continue
+		pose.resize(bodies.size())
+		for i in bodies.size():
+			pose[i] = bodies[i].global_transform
+		prop.set_meta("steady_pose", pose)
+		for body: RigidBody3D in bodies:
+			if body.angular_velocity.length_squared() > RAGDOLL_MAX_SPIN * RAGDOLL_MAX_SPIN:
+				body.angular_velocity = body.angular_velocity.limit_length(RAGDOLL_MAX_SPIN)
+			var own := body.linear_velocity - drift
+			if own.length_squared() > RAGDOLL_MAX_LIMB_SPEED * RAGDOLL_MAX_LIMB_SPEED:
+				body.linear_velocity = drift + own.limit_length(RAGDOLL_MAX_LIMB_SPEED)
+		# A joint pulled apart is put back together, working outward from the hips.
+		for link: Array in prop.get_meta("links", []):
+			var base: RigidBody3D = bodies[link[0]]
+			var limb: RigidBody3D = bodies[link[1]]
+			var gap: Vector3 = base.to_global(link[2]) - limb.to_global(link[3])
+			if gap.length_squared() > RAGDOLL_MAX_GAP * RAGDOLL_MAX_GAP:
+				limb.global_position += gap
+				limb.linear_velocity = base.linear_velocity
+				limb.angular_velocity = base.angular_velocity
+
+
+# Host only: a basketball that drops through a ring scores.
+func _check_hoops() -> void:
+	var rims: Array[Node] = []
+	for prop in get_tree().get_nodes_in_group(&"basketball_props"):
+		var now: Vector3 = _bodies_of(prop)[0].global_position
+		var before: Vector3 = prop.get_meta("hoop_last", now)
+		prop.set_meta("hoop_last", now)
+		if now.y >= before.y:
+			continue
+		if rims.is_empty():
+			rims = get_tree().get_nodes_in_group(&"hoop")
+		for rim: Node3D in rims:
+			var ring := rim.global_position
+			if before.y <= ring.y or now.y > ring.y or Vector2(now.x - ring.x, now.z - ring.z).length() > HOOP_RADIUS:
+				continue
+			var shot: Array = prop.get_meta("shot", [])
+			var far: bool = not shot.is_empty() and Vector2(shot[1].x - ring.x, shot[1].z - ring.z).length() > THREE_POINTS
+			var hoop := str(rim.get_path())
+			_hoop_scores[hoop] = int(_hoop_scores.get(hoop, 0)) + (3 if far else 2)
+			_show_basket.rpc(hoop, _hoop_scores[hoop], 3 if far else 2)
+
+
+# Everyone: a hoop's score, and (points > 0) the basket that just made it.
+@rpc("authority", "call_local", "reliable")
+func _show_basket(hoop: String, total: int, points: int) -> void:
+	var rim := get_node_or_null(hoop) as Node3D
+	if not rim or not rim.is_in_group(&"hoop"):
+		return
+	var board := rim.get_node_or_null("../Score") as Label3D
+	if board:
+		board.text = str(total)
+	if points > 0:
+		Sfx.play(self, "swish", rim.global_position, 1.0)
+		PropEffects.score(self, rim.global_position + Vector3.UP * 0.6, "+%d" % points)
+
+
+# Host only: each nuke's shockwave spreads out from its centre. Whatever the front
+# reaches is thrown outward (and players inside the lethal radius are knocked out).
+func _spread_shockwaves(delta: float) -> void:
+	if _shockwaves.is_empty():
+		return
+	for wave: Dictionary in _shockwaves.duplicate():
+		var before: float = wave.reach
+		wave.reach = before + NUKE_WAVE_SPEED * delta
+		var center: Vector3 = wave.center
+		var hit: Dictionary = wave.hit
+		for child in get_node("../Players").get_children():
+			var player := child as CharacterBody3D
+			var distance := (player.global_position + Vector3.UP * 0.8 - center).length()
+			if distance > wave.reach or distance > NUKE_RADIUS or hit.has(player.get_instance_id()):
+				continue
+			hit[player.get_instance_id()] = true
+			var falloff := 1.0 - distance / NUKE_RADIUS
+			var harm := 500 if distance < NUKE_LETHAL else roundi(95.0 * falloff * falloff)
+			_blast_player(player, center, lerpf(9.0, 30.0, falloff), harm)
+		for prop in get_children():
+			if hit.has(prop.get_instance_id()):
+				continue
+			var bot := prop.get_node_or_null("Bot") as CharacterBody3D if prop.get_meta("kind", "") == "sparring_bot" else null
+			var bodies := _bodies_of(prop)
+			if bot == null and bodies.is_empty():
+				continue
+			var middle := bot.global_position + Vector3.UP * 0.9 if bot else Vector3.ZERO
+			for body: RigidBody3D in bodies:
+				middle += body.global_position / bodies.size()
+			var distance := middle.distance_to(center)
+			if distance > wave.reach or distance > NUKE_RADIUS:
+				continue
+			hit[prop.get_instance_id()] = true
+			var falloff := 1.0 - distance / NUKE_RADIUS
+			if bot:
+				combat.damage(bot, 500 if distance < NUKE_LETHAL else roundi(95.0 * falloff * falloff),
+						((middle - center).normalized() + Vector3.UP * 0.4) * lerpf(6.0, 14.0, falloff))
+			elif not _just_blasted(prop):
+				_throw_prop(prop, center, middle, lerpf(7.0, NUKE_SPEED, falloff * falloff), 60)
+		if wave.reach >= NUKE_RADIUS:
+			_shockwaves.erase(wave)
+
+
+@rpc("authority", "call_local", "reliable")
+func _play_nuke(where: Vector3) -> void:
+	if not where.is_finite():
+		return
+	PropEffects.nuke(self, where, NUKE_WAVE_SPEED, NUKE_RADIUS)
+	var me := get_node_or_null("../Players/%d" % multiplayer.get_unique_id())
+	var distance: float = me.global_position.distance_to(where) if me else 0.0
+	# The flash is instant. The bang and the shaking arrive with the shockwave.
+	await get_tree().create_timer(minf(distance / NUKE_WAVE_SPEED, 3.0)).timeout
+	if not is_inside_tree():
+		return
+	Sfx.play(self, "nuke", where, 1.0)
+	me = get_node_or_null("../Players/%d" % multiplayer.get_unique_id())
+	if me and me.has_method("shake"):
+		me.shake(clampf(1.4 - distance / NUKE_RADIUS, 0.25, 1.0), 2.6)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -1501,10 +1754,17 @@ func _receive_player_blast(kick: Vector3) -> void:
 		player.apply_blast_kick(kick)
 
 
+# `minor` is one of a stream of small bursts (the Admin Gun): quieter, and no long smoke.
 @rpc("authority", "call_local", "reliable")
-func _play_explosion(where: Vector3, effect_scale: float) -> void:
-	Sfx.play(self, "boom", where, 1.0)
-	PropEffects.blast(self, where, effect_scale)
+func _play_explosion(where: Vector3, effect_scale: float, minor := false) -> void:
+	if minor:
+		var now := Time.get_ticks_msec()
+		if now - _last_minor_boom >= 85:
+			_last_minor_boom = now
+			Sfx.play(self, "boom", where, 0.4)
+	else:
+		Sfx.play(self, "boom", where, 1.0)
+	PropEffects.blast(self, where, effect_scale, minor)
 
 func _sound_as_host(sound: String, prop: Node, strength: float) -> void:
 	var bodies := _bodies_of(prop)
@@ -1546,8 +1806,15 @@ func player_body(peer_id: int) -> Node3D:
 func drop_player_body(peer_id: int, where: Transform3D, kick: Vector3, stance: Array[Transform3D]) -> void:
 	remove_player_body(peer_id)
 	var fallen := _spawn_prop(CORPSE_PREFIX + str(peer_id), where, 0, Vector2.ZERO, stance)
-	if fallen and kick.is_finite():
-		for body: RigidBody3D in _bodies_of(fallen):
+	if fallen == null:
+		return
+	# The player's own capsule is still solid for one more physics step: without this the
+	# ragdoll starts inside it and is thrown out in every direction.
+	var player := get_node_or_null("../Players/%d" % peer_id) as PhysicsBody3D
+	for body: RigidBody3D in _bodies_of(fallen):
+		if player:
+			body.add_collision_exception_with(player)
+		if kick.is_finite():
 			body.linear_velocity = kick
 
 
@@ -1587,6 +1854,11 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 	var prop: Node3D = RAGDOLL_SCENE.instantiate() if ragdoll else Node3D.new()
 	prop.name = prop_name
 	prop.set_meta("kind", kind)
+	# The work done every tick for these kinds walks their group, not every prop.
+	if ragdoll:
+		prop.add_to_group(&"ragdoll_props")
+	elif kind == "basketball" or kind == "drift_car":
+		prop.add_to_group(StringName(kind + "_props"))
 	prop.set_meta("pose_slot", int(prop_name.trim_prefix("prop_")) % POSE_REFRESH_FRAMES)
 	add_child(prop)
 	var bodies := []
@@ -1622,7 +1894,7 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 				bot.defeated.connect(func(pose: Transform3D, kick: Vector3) -> void:
 					_replace_defeated_bot.call_deferred(prop, pose, kick)
 				)
-		"car":
+		_ when Car.is_car(kind):
 			bodies = Car.build(prop, where, simulate)
 		_:
 			var options_for_prop: Dictionary = PropModels.DATA.get(kind, Furniture.ITEMS.get(kind, {}))
@@ -1634,7 +1906,7 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 				_freeze_copy(body)
 			prop.add_child(body)
 			bodies.append(body)
-			if kind == "bomb" and simulate:
+			if kind in ["bomb", "nuke"] and simulate:
 				prop.set_meta("armed_at", Time.get_ticks_msec() + BOMB_ARM_TIME)
 			if options_for_prop.has("blast"):
 				prop.set_meta("bomb_settings", options_for_prop.blast)
@@ -1699,10 +1971,17 @@ func _setup_ragdoll(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
 		body.transform = where * body.transform
 		if not simulate:
 			_freeze_copy(body)
+		else:
+			body.inertia = Vector3.ONE * _steady_inertia(body)
 		bodies.append(body)
-	for joint in prop.find_children("*", "Joint3D", false):
+	var links := [] # per joint: [body, body it hangs from, the joint's place in each]
+	for joint: Joint3D in prop.find_children("*", "Joint3D", false):
 		if simulate:
 			joint.transform = where * joint.transform
+			var from := bodies.find(joint.get_node(joint.node_a))
+			var to := bodies.find(joint.get_node(joint.node_b))
+			links.append([from, to, bodies[from].transform.affine_inverse() * joint.position,
+					bodies[to].transform.affine_inverse() * joint.position])
 		else:
 			prop.remove_child(joint)
 			joint.queue_free()
@@ -1713,6 +1992,7 @@ func _setup_ragdoll(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
 		for j in range(i):
 			limb.add_collision_exception_with(bodies[j])
 			bodies[j].add_collision_exception_with(limb)
+	prop.set_meta("links", links)
 	var look := RagdollSkin.new()
 	look.name = "Skin"
 	prop.add_child(look)

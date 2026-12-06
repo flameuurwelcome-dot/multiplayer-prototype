@@ -1,0 +1,35 @@
+[gd_scene format=3]
+
+[ext_resource type="Shader" path="res://basketball.gdshader" id="1_skin"]
+
+[sub_resource type="PhysicsMaterial" id="bounce"]
+friction = 0.8
+bounce = 0.78
+
+[sub_resource type="SphereShape3D" id="shape"]
+radius = 0.12
+
+[sub_resource type="ShaderMaterial" id="skin"]
+shader = ExtResource("1_skin")
+
+[sub_resource type="SphereMesh" id="mesh"]
+radius = 0.12
+height = 0.24
+radial_segments = 32
+rings = 16
+
+[node name="body" type="RigidBody3D"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.12, 0)
+mass = 0.62
+physics_material_override = SubResource("bounce")
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+angular_damp = 0.6
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+shape = SubResource("shape")
+
+[node name="Mesh" type="MeshInstance3D" parent="."]
+material_override = SubResource("skin")
+mesh = SubResource("mesh")

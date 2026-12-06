@@ -14,6 +14,8 @@ var health := {}
 var equipment := {}
 var _owned_items := {}
 var _next_shot := {}
+var _next_blast := {} # peer ID -> when their Admin Gun may burst again (msec)
+var _next_puff := {} # peer ID -> when their spray may show another impact (msec)
 @onready var _status: Label = %Status
 @onready var _meter: ProgressBar = %Meter
 @onready var _downed: Label = %Downed
@@ -44,6 +46,8 @@ func player_removed(peer_id: int) -> void:
 	equipment.erase(peer_id)
 	_owned_items.erase(peer_id)
 	_next_shot.erase(peer_id)
+	_next_blast.erase(peer_id)
+	_next_puff.erase(peer_id)
 
 
 func reset() -> void:
@@ -51,6 +55,7 @@ func reset() -> void:
 	equipment.clear()
 	_owned_items.clear()
 	_next_shot.clear()
+	_next_blast.clear()
 	if _flash_tween:
 		_flash_tween.kill()
 	_flash.modulate.a = 0.0
@@ -168,8 +173,9 @@ func _ask_equip(id: String) -> void:
 		_equip_as_host(multiplayer.get_remote_sender_id(), id)
 
 
+# `id` is what goes in their hands: a gun, or one of the Multi-Tool's modes.
 func _equip_as_host(peer_id: int, id: String) -> void:
-	if not id.is_empty() and (Guns.held(id).is_empty() or not _owned_items.get(peer_id, []).has(id)):
+	if not id.is_empty() and (Guns.held(id).is_empty() or not _owned_items.get(peer_id, []).has(Items.item_of(id))):
 		return
 	_apply_equipped.rpc(peer_id, id)
 
@@ -217,7 +223,7 @@ func _drop_as_host(peer_id: int, id: String) -> void:
 	if not props._spawn_prop(Items.PICKUP_PREFIX + id, Transform3D(aim, location), peer_id):
 		return
 	_owned_items[peer_id].erase(id)
-	if equipment.get(peer_id, "") == id:
+	if Items.item_of(equipment.get(peer_id, "")) == id:
 		_apply_equipped.rpc(peer_id, "")
 	if peer_id == 1:
 		_remove_local_item(id)
@@ -237,37 +243,81 @@ func show_ammo(gun_name: String, rounds: int, capacity: int, reloading: bool) ->
 	_ammo.visible = not gun_name.is_empty()
 	if gun_name.is_empty():
 		return
+	if capacity <= 0: # never runs dry
+		_ammo.text = "%s\nUnlimited" % gun_name
+		_ammo.modulate = Color.WHITE
+		return
 	var state := "Reloading" if reloading else ("Empty, press R" if rounds == 0 else gun_name)
 	_ammo.text = "%s\n%d / %d" % [state, rounds, capacity]
 	_ammo.modulate = Color("#ee7861") if rounds == 0 and not reloading else Color.WHITE
 
 
-func _show_hitmarker() -> void:
+func _show_hitmarker(headshot: bool) -> void:
 	if _hitmarker_tween:
 		_hitmarker_tween.kill()
-	_hitmarker.modulate.a = 1.0
+	_hitmarker.modulate = Color("#ff5a48") if headshot else Color.WHITE
 	_hitmarker_tween = create_tween()
 	_hitmarker_tween.tween_interval(0.05)
 	_hitmarker_tween.tween_property(_hitmarker, "modulate:a", 0.0, 0.18)
 
 
-func fire(direction: Vector3) -> void:
+# A shot leaves the muzzle (`origin`) along `direction`. The shooter has already added
+# its own aim error and recoil; the host checks the muzzle is really where a gun could be.
+func fire(origin: Vector3, direction: Vector3) -> void:
 	if multiplayer.is_server():
-		_fire_as_host(1, direction)
+		_fire_as_host(1, origin, direction)
 	else:
-		_ask_fire.rpc_id(1, direction)
+		_ask_fire.rpc_id(1, origin, direction)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _ask_fire(direction: Vector3) -> void:
+func _ask_fire(origin: Vector3, direction: Vector3) -> void:
 	if multiplayer.is_server():
-		_fire_as_host(multiplayer.get_remote_sender_id(), direction)
+		_fire_as_host(multiplayer.get_remote_sender_id(), origin, direction)
 
 
-# The shooter has already added its own aim error to `direction`; shotguns spread
-# their pellets around it here. Hits push props, hurt bots (and players when the
-# session allows it); a hit high on the body counts double.
-func _fire_as_host(peer_id: int, direction: Vector3) -> void:
+# One tick of the Admin Gun: `rounds` bullets at once. `explosive` (right click) also
+# bursts like a small bomb where the volley lands.
+func spray(origin: Vector3, direction: Vector3, rounds: int, explosive: bool) -> void:
+	if multiplayer.is_server():
+		_fire_as_host(1, origin, direction, rounds, explosive)
+	else:
+		_ask_spray.rpc_id(1, origin, direction, rounds, explosive)
+
+
+@rpc("any_peer", "call_remote", "unreliable")
+func _ask_spray(origin: Vector3, direction: Vector3, rounds: int, explosive: bool) -> void:
+	if multiplayer.is_server():
+		_fire_as_host(multiplayer.get_remote_sender_id(), origin, direction, rounds, explosive)
+
+
+# Where the bullets start: the muzzle the shooter reported, if a gun held by this player
+# could be there and nothing solid is between it and their eye. Otherwise the eye.
+func _muzzle_as_host(player: CharacterBody3D, origin: Vector3) -> Vector3:
+	var eye: Vector3 = player.gun_eye()
+	if not origin.is_finite() or origin.distance_to(eye) > 3.0:
+		return eye
+	var query := PhysicsRayQueryParameters3D.create(eye, origin, player.collision_mask, [player.get_rid()])
+	return eye if not get_world_3d().direct_space_state.intersect_ray(query).is_empty() else origin
+
+
+# How much a hit counts: the head takes more, and for some guns the legs take less.
+# Returns [damage multiplier, hit the head].
+func _hit_zone(actor: CharacterBody3D, travel: Vector3, finish: Vector3, spec: Dictionary) -> Array:
+	var feet := actor.global_position.y
+	var head: Vector3 = actor.head_point() if actor.has_method("head_point") else actor.global_position + Vector3.UP * 1.62
+	# The bullet stops on the body's capsule; carry it on a little and see how near the head it passes.
+	var along := clampf((head - finish).dot(travel), 0.0, 0.6)
+	if (finish + travel * along).distance_to(head) < 0.155:
+		return [float(spec.get("head", 2.0)), true]
+	if finish.y - feet < (head.y - feet) * 0.46:
+		return [float(spec.get("legs", 1.0)), false]
+	return [1.0, false]
+
+
+# Shotguns spread their pellets around `direction` here, and so does a spray. Hits push
+# props, hurt bots (and players when the session allows it).
+func _fire_as_host(peer_id: int, origin: Vector3, direction: Vector3, rounds := 1, explosive := false) -> void:
 	var id: String = equipment.get(peer_id, "")
 	var player := players.get_node_or_null(str(peer_id)) as CharacterBody3D
 	var now := Time.get_ticks_msec()
@@ -276,8 +326,11 @@ func _fire_as_host(peer_id: int, direction: Vector3) -> void:
 	if now < int(_next_shot.get(peer_id, 0)) or not props.seat_of_player(peer_id).is_empty():
 		return
 	var spec: Dictionary = Guns.DATA[id]
-	_next_shot[peer_id] = now + int(spec.wait) - 15 # Allow packet jitter without changing the firing cadence.
-	var start: Vector3 = player.gun_eye()
+	var spraying := spec.has("rate")
+	_next_shot[peer_id] = now + int(spec.wait) - (0 if spraying else 15) # Allow packet jitter without changing the firing cadence.
+	var bullets: int = clampi(rounds, 1, 8) if spraying else int(spec.pellets)
+	var scatter: float = float(spec.hip_spread) if spraying else float(spec.choke)
+	var start := _muzzle_as_host(player, origin)
 	var side := direction.cross(Vector3.UP).normalized() if absf(direction.y) < 0.99 else Vector3.RIGHT
 	var up := side.cross(direction).normalized()
 	var endpoints := PackedVector3Array()
@@ -285,13 +338,16 @@ func _fire_as_host(peer_id: int, direction: Vector3) -> void:
 	var normals := PackedVector3Array()
 	var kinds := PackedByteArray()
 	var damage_by_actor := {}
+	var headshot := false
+	var landed := false # the volley hit something
+	var landed_at := Vector3.ZERO
 	var space := get_world_3d().direct_space_state
-	for index: int in spec.pellets:
+	for index: int in bullets:
 		var travel := direction
-		if float(spec.choke) > 0.0:
-			var offset := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * float(spec.choke)
+		if scatter > 0.0:
+			var offset := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * scatter
 			travel = (direction + side * offset.x + up * offset.y).normalized()
-		var finish: Vector3 = start + travel * float(spec.distance)
+		var finish: Vector3 = start + travel * Guns.reach(start, travel, float(spec.distance))
 		var query := PhysicsRayQueryParameters3D.create(start, finish, player.collision_mask, [player.get_rid()])
 		var hit := space.intersect_ray(query)
 		if not hit.is_empty():
@@ -308,21 +364,34 @@ func _fire_as_host(peer_id: int, direction: Vector3) -> void:
 				kind = Guns.Surface.ACTOR
 				var actor := body as CharacterBody3D
 				if actor.is_in_group(&"sparring_bots") or props.session_rules.pvp:
-					var amount := int(spec.damage) * (2 if finish.y - actor.global_position.y > 1.45 else 1)
-					damage_by_actor[actor] = int(damage_by_actor.get(actor, 0)) + amount
-			impacts.append(finish)
-			normals.append(hit.normal)
-			kinds.append(kind)
+					var zone := _hit_zone(actor, travel, finish, spec)
+					headshot = headshot or zone[1]
+					damage_by_actor[actor] = int(damage_by_actor.get(actor, 0)) + roundi(float(spec.damage) * float(zone[0]))
+			if not landed:
+				landed = true
+				landed_at = finish + hit.normal * 0.15
+			# A spray shows an impact about twenty times a second: nobody can tell 200 puffs,
+			# holes and cracks a second apart.
+			if not spraying or (impacts.is_empty() and now >= int(_next_puff.get(peer_id, 0))):
+				if spraying:
+					_next_puff[peer_id] = now + 45
+				impacts.append(finish)
+				normals.append(hit.normal)
+				kinds.append(kind)
 		endpoints.append(finish)
-	var hurt := false
+	var hurt := 0
 	for actor: CharacterBody3D in damage_by_actor:
-		hurt = damage(actor, damage_by_actor[actor], direction * (1.2 if spec.pellets > 1 else 0.65)) or hurt
+		if damage(actor, damage_by_actor[actor], direction * (1.2 if bullets > 1 and not spraying else 0.65)):
+			hurt = 2 if headshot else 1
+	if explosive and spec.has("blast") and landed and now >= int(_next_blast.get(peer_id, 0)):
+		_next_blast[peer_id] = now + int(spec.blast_wait)
+		props.blast_as_host(landed_at, spec.blast, 0.7, peer_id)
 	_show_shot.rpc(peer_id, id, start, endpoints, impacts, normals, kinds, hurt)
 
 
 @rpc("authority", "call_local", "unreliable")
 func _show_shot(peer_id: int, id: String, start: Vector3, endpoints: PackedVector3Array, impacts: PackedVector3Array,
-		normals: PackedVector3Array, kinds: PackedByteArray, hurt: bool) -> void:
+		normals: PackedVector3Array, kinds: PackedByteArray, hurt: int) -> void:
 	if not Guns.DATA.has(id):
 		return
 	var player := players.get_node_or_null(str(peer_id))
@@ -337,5 +406,5 @@ func _show_shot(peer_id: int, id: String, start: Vector3, endpoints: PackedVecto
 	for index in impacts.size():
 		Guns.impact(self, impacts[index], normals[index] if index < normals.size() else Vector3.UP,
 				kinds[index] if index < kinds.size() else 0, index == 0)
-	if mine and hurt:
-		_show_hitmarker()
+	if mine and hurt > 0:
+		_show_hitmarker(hurt > 1)

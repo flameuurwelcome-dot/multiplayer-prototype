@@ -1,0 +1,103 @@
+[gd_scene format=3]
+
+[sub_resource type="CapsuleShape3D" id="shape"]
+radius = 0.4
+height = 1.25
+
+[sub_resource type="BoxShape3D" id="tail_shape"]
+size = Vector3(0.46, 0.46, 0.34)
+
+[sub_resource type="StandardMaterial3D" id="shell"]
+albedo_color = Color(0.25, 0.3, 0.2, 1)
+metallic = 0.55
+roughness = 0.42
+
+[sub_resource type="SphereMesh" id="shell_mesh"]
+radius = 0.42
+height = 1.25
+radial_segments = 40
+rings = 20
+
+[sub_resource type="StandardMaterial3D" id="band"]
+albedo_color = Color(0.95, 0.74, 0.08, 1)
+roughness = 0.5
+
+[sub_resource type="CylinderMesh" id="band_mesh"]
+top_radius = 0.424
+bottom_radius = 0.424
+height = 0.11
+radial_segments = 40
+cap_top = false
+cap_bottom = false
+
+[sub_resource type="StandardMaterial3D" id="tip"]
+albedo_color = Color(0.72, 0.1, 0.08, 1)
+metallic = 0.3
+roughness = 0.35
+
+[sub_resource type="SphereMesh" id="tip_mesh"]
+radius = 0.13
+height = 0.2
+
+[sub_resource type="StandardMaterial3D" id="fin"]
+cull_mode = 2
+albedo_color = Color(0.13, 0.14, 0.13, 1)
+metallic = 0.7
+roughness = 0.45
+
+[sub_resource type="BoxMesh" id="fin_mesh"]
+size = Vector3(0.5, 0.02, 0.36)
+
+[sub_resource type="CylinderMesh" id="shroud_mesh"]
+top_radius = 0.25
+bottom_radius = 0.25
+height = 0.2
+radial_segments = 24
+cap_top = false
+cap_bottom = false
+
+[node name="body" type="RigidBody3D"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.42, 0)
+mass = 140.0
+gravity_scale = 1.28
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0)
+shape = SubResource("shape")
+
+[node name="TailCollision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.72)
+shape = SubResource("tail_shape")
+
+[node name="Shell" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0)
+material_override = SubResource("shell")
+mesh = SubResource("shell_mesh")
+
+[node name="Band" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, -0.05)
+material_override = SubResource("band")
+mesh = SubResource("band_mesh")
+
+[node name="Tip" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.56)
+material_override = SubResource("tip")
+mesh = SubResource("tip_mesh")
+
+[node name="FinFlat" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.70710677, -0.70710677, 0, 0.70710677, 0.70710677, 0, 0, 0, 1, 0, 0, 0.7)
+material_override = SubResource("fin")
+mesh = SubResource("fin_mesh")
+
+[node name="FinUpright" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.70710677, 0.70710677, 0, -0.70710677, 0.70710677, 0, 0, 0, 1, 0, 0, 0.7)
+material_override = SubResource("fin")
+mesh = SubResource("fin_mesh")
+
+[node name="Shroud" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0.78)
+material_override = SubResource("fin")
+mesh = SubResource("shroud_mesh")

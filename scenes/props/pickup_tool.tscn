@@ -1,0 +1,58 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://assets/guns/toolgun.glb" id="1_rhuei"]
+[ext_resource type="Texture2D" path="res://assets/guns/toolgun_albedo.png" id="2_dluth"]
+[ext_resource type="Texture2D" path="res://assets/guns/toolgun_normal.png" id="3_5l24m"]
+[ext_resource type="Texture2D" path="res://assets/guns/toolgun_orm.png" id="4_71gm8"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_pjfsu"]
+size = Vector3(0.061815925, 0.21786967, 0.3776566)
+
+[sub_resource type="ORMMaterial3D" id="ORMMaterial3D_1yac0"]
+albedo_texture = ExtResource("2_dluth")
+orm_texture = ExtResource("4_71gm8")
+normal_enabled = true
+normal_texture = ExtResource("3_5l24m")
+texture_filter = 5
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_f5pli"]
+albedo_color = Color(0.7, 0.385, 0.105000004, 1)
+roughness = 0.3
+emission_enabled = true
+emission = Color(1, 0.55, 0.15, 1)
+emission_energy_multiplier = 2.2
+
+[node name="body" type="RigidBody3D" unique_id=486737250]
+transform = Transform3D(-4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 0, 0, 1, 0, 0.15, 0)
+mass = 1.6
+gravity_scale = 1.28
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+
+[node name="Collision" type="CollisionShape3D" parent="." unique_id=804588231]
+shape = SubResource("BoxShape3D_pjfsu")
+
+[node name="toolgun" parent="." unique_id=1275082429 instance=ExtResource("1_rhuei")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.04906515, 0.07282831)
+
+[node name="Body" parent="toolgun" index="0" unique_id=1610324379]
+material_override = SubResource("ORMMaterial3D_1yac0")
+
+[node name="Glow" parent="toolgun" index="2" unique_id=1762677619]
+material_override = SubResource("StandardMaterial3D_f5pli")
+
+[node name="Trigger" parent="toolgun" index="7" unique_id=429177138]
+material_override = SubResource("ORMMaterial3D_1yac0")
+
+[node name="PickupPrompt" type="Label3D" parent="." unique_id=66057445]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 0, 0)
+visibility_range_end = 8.0
+pixel_size = 0.004
+billboard = 1
+text = "Multi-Tool
+[E] pick up"
+font_size = 40
+outline_size = 10
+
+[editable path="toolgun"]

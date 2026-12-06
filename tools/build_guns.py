@@ -5,6 +5,7 @@ Run from the project folder (Blender 4.2 or newer, tested with 5.3):
 
 For every gun it writes assets/guns/<id>.glb (meshes and marker nodes, no materials)
 and <id>_albedo.png, <id>_orm.png (occlusion, roughness, metal) and <id>_normal.png.
+"admin" is a repaint of the pistol: it writes admin_albedo.png only, so build the pistol first.
 guns.gd builds the materials from those textures. With a preview folder it also
 renders <id>.png there so the result can be checked without starting the game.
 
@@ -72,6 +73,18 @@ def add_cylinder(bm, axis, center, a0, a1, r0, r1=None, segs=32, ru=None, rv=Non
         bm.faces.new((rings[0][i], rings[0][j], rings[1][j], rings[1][i]))
 
 
+def add_lathe(bm, axis, center, profile, segs=32):
+    """One closed solid of revolution through (position along axis, radius) pairs."""
+    rings = [[bm.verts.new(_point(axis, a, center[0] + math.cos(math.tau * i / segs) * r,
+            center[1] + math.sin(math.tau * i / segs) * r)) for i in range(segs)] for a, r in profile]
+    bm.faces.new(rings[0])
+    bm.faces.new(list(reversed(rings[-1])))
+    for low, high in zip(rings, rings[1:]):
+        for i in range(segs):
+            j = (i + 1) % segs
+            bm.faces.new((low[i], low[j], high[j], high[i]))
+
+
 def add_tube(bm, axis, center, a0, a1, r_out, r_in, segs=32):
     """A hollow pipe."""
     rings = []
@@ -113,6 +126,7 @@ class Gun:
         self.cutters = bpy.data.collections.new(gun_id + "_cutters")
         bpy.context.scene.collection.children.link(self.cutters)
         self.origin = Vector()
+        self.albedo_only = False  # a repaint of another gun: same model, new colour map
 
     def shape(self, part, material, build, bevel=0.0006, segs=2, angle=32, cut=None, weighted=True):
         """Make one object from build(bm), cut by the cutter shapes from cut(bm), bevelled."""
@@ -196,6 +210,9 @@ class Gun:
             empties.append(empty)
         if PREVIEW:
             render_preview(self, list(joined.values()), textures)
+        if self.albedo_only:
+            print("GUN", self.id, "repaint of", self.albedo_only)
+            return
         bpy.ops.object.select_all(action="DESELECT")
         for o in list(joined.values()) + empties:
             o.select_set(True)
@@ -342,13 +359,33 @@ def scratches(s, scale=140.0):
     return s.math("MULTIPLY", thin, patches)
 
 
-def metal_finish(name, base, worn, metal=0.9, rough=0.38, wear=1.0, bare_rough=0.24):
+def side_decal(s, image, low, high):
+    """An image painted onto both sides of the gun: (colour, coverage). low/high are the
+    (y, z) corners it covers, in metres."""
+    split = s.node("ShaderNodeSeparateXYZ")
+    s.link(s.coords, split.inputs[0])
+    where = s.node("ShaderNodeCombineXYZ")
+    s.link(s.remap(split.outputs["Y"], low[0], high[0]), where.inputs["X"])
+    s.link(s.remap(split.outputs["Z"], low[1], high[1]), where.inputs["Y"])
+    picture = s.node("ShaderNodeTexImage", extension="CLIP", interpolation="Cubic")
+    picture.image = image
+    s.link(where.outputs[0], picture.inputs["Vector"])
+    facing = s.node("ShaderNodeSeparateXYZ")
+    s.link(s.node("ShaderNodeNewGeometry").outputs["Normal"], facing.inputs[0])
+    sideways = s.remap(s.math("ABSOLUTE", facing.outputs["X"]), 0.55, 0.8)
+    return picture.outputs["Color"], s.math("MULTIPLY", picture.outputs["Alpha"], sideways)
+
+
+def metal_finish(name, base, worn, metal=0.9, rough=0.38, wear=1.0, bare_rough=0.24, decal=None):
     s = Shader(name)
     blotch = s.noise(45.0, 5.0, 0.6)
     tint = s.remap(blotch, 0.3, 0.7)
+    if decal:
+        paint, cover = side_decal(s, *decal)
+        base = s.mix(cover, base, paint, color=True)
     color = s.node("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
     color.inputs["Factor"].default_value = 1.0
-    s.link(s.rgb(base), [x for x in color.inputs if x.name == "A" and x.type == "RGBA"][0])
+    s.link(s._in(base), [x for x in color.inputs if x.name == "A" and x.type == "RGBA"][0])
     s.link(s.mix(tint, (0.82, 0.82, 0.82), (1.15, 1.15, 1.15), color=True), [x for x in color.inputs if x.name == "B" and x.type == "RGBA"][0])
     color = [x for x in color.outputs if x.type == "RGBA"][0]
     edge = s.math("MULTIPLY", s.edges(), wear, clamp=True)
@@ -439,7 +476,136 @@ def materials():
         "glass": plain("glass", (0.02, 0.05, 0.06), 0.05),
         "orange": polymer("orange", base=(0.75, 0.22, 0.03), rough=0.5),
         "grey": polymer("grey", base=(0.105, 0.108, 0.112), rough=0.5),
+        "sand": polymer("sand", base=(0.36, 0.30, 0.21), rough=0.6),
     }
+
+
+def admin_materials(M):
+    """The Admin Gun's paint: the pistol's parts in red and gold, with the dragon on the slide."""
+    red = (0.50, 0.012, 0.010)
+    paint = dict(M)
+    paint["steel"] = metal_finish("steel", red, (0.62, 0.42, 0.40), wear=0.45, decal=(dragon_image(),) + DRAGON_AREA)
+    paint["steel_dark"] = metal_finish("steel_dark", (0.80, 0.52, 0.10), (0.9, 0.75, 0.45), wear=0.4)
+    paint["bronze"] = metal_finish("bronze", (0.85, 0.58, 0.12), (0.95, 0.8, 0.5), metal=1.0, rough=0.3, wear=0.4)
+    paint["polymer"] = polymer("polymer", base=(0.16, 0.006, 0.006))
+    paint["stipple"] = polymer("stipple", base=(0.022, 0.012, 0.012), stipple=True)
+    return paint
+
+
+# ---------------------------------------------------------------------------
+# The Admin Gun's dragon: drawn here from distance fields, no picture file needed
+# ---------------------------------------------------------------------------
+
+DRAGON_AREA = ((0.004, -0.0112), (0.180, 0.0090))  # (y, z) corners on the slide's side, metres
+
+
+def _capsule(px, py, ax, ay, bx, by, ra, rb):
+    """Distance to a line from a to b whose thickness goes from ra to rb."""
+    dx, dy = bx - ax, by - ay
+    t = np.clip(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy + 1e-9), 0.0, 1.0)
+    return np.hypot(px - (ax + dx * t), py - (ay + dy * t)) - (ra + (rb - ra) * t)
+
+
+def dragon_image():
+    """A long eastern dragon breathing fire toward the muzzle, in gold with a dark outline."""
+    (y0, z0), (y1, z1) = DRAGON_AREA
+    scale = 14000.0  # pixels per metre
+    width, height = int((y1 - y0) * scale), int((z1 - z0) * scale)
+    px, py = np.meshgrid((np.arange(width) + 0.5) / scale * 1000.0, (np.arange(height) + 0.5) / scale * 1000.0)
+    mid = (z1 - z0) * 500.0  # millimetres from here on
+
+    def spine(x):
+        swing = 4.3 * np.clip((x - 4.0) / 30.0, 0.25, 1.0)
+        return mid - 0.3 + swing * math.sin(x / 40.0 * math.tau + 0.6)
+
+    def girth(x):
+        return 0.35 + 2.35 * min((x - 5.0) / 50.0, 1.0) ** 0.8
+
+    body = np.full(px.shape, 1e9)
+    spikes = np.full(px.shape, 1e9)
+    xs = np.arange(5.0, 124.01, 1.0)
+    for a, b in zip(xs[:-1], xs[1:]):
+        body = np.minimum(body, _capsule(px, py, a, spine(a), b, spine(b), girth(a), girth(b)))
+    for i, x in enumerate(np.arange(12.0, 118.0, 4.6)):  # the ridge along the back, leaning toward the tail
+        slope = math.atan2(spine(x + 0.5) - spine(x - 0.5), 1.0)
+        nx, ny = -math.sin(slope), math.cos(slope)
+        root = (x + nx * girth(x) * 0.8, spine(x) + ny * girth(x) * 0.8)
+        tip = (root[0] + nx * 2.3 - math.cos(slope) * 1.5, root[1] + ny * 2.3 - math.sin(slope) * 1.5)
+        spikes = np.minimum(spikes, _capsule(px, py, root[0], root[1], tip[0], tip[1], 0.75 * min(girth(x) / 2.0, 1.0), 0.05))
+    for dx, dy in ((-4.5, 1.6), (-5.2, -0.2), (-4.2, -1.9)):
+        spikes = np.minimum(spikes, _capsule(px, py, 6.0, spine(6.0), 6.0 + dx, spine(6.0) + dy, 0.55, 0.05))
+    legs = np.full(px.shape, 1e9)
+    for x, reach in ((34.0, 1.0), (56.0, -1.0), (86.0, 1.0), (108.0, -1.0)):
+        hip = (x, spine(x) - girth(x) * 0.5)
+        knee = (x + 2.6 * reach, hip[1] - 3.0)
+        foot = (knee[0] + 2.4, knee[1] - 1.5)
+        legs = np.minimum(legs, _capsule(px, py, hip[0], hip[1], knee[0], knee[1], 1.15, 0.8))
+        legs = np.minimum(legs, _capsule(px, py, knee[0], knee[1], foot[0], foot[1], 0.8, 0.55))
+        for claw in (-0.9, 0.0, 0.9):
+            legs = np.minimum(legs, _capsule(px, py, foot[0], foot[1], foot[0] + 1.7, foot[1] - 0.5 + claw, 0.4, 0.04))
+
+    # Head: skull, long snout, open lower jaw, two swept-back horns, mane and whiskers.
+    hx, hy = 127.0, spine(124.0) + 0.4
+    head = _capsule(px, py, hx - 3.0, hy, hx + 2.0, hy + 0.5, 2.6, 3.2)
+    head = np.minimum(head, _capsule(px, py, hx + 2.0, hy + 0.9, hx + 15.5, hy + 0.5, 2.5, 1.35))
+    head = np.minimum(head, _capsule(px, py, hx + 14.5, hy + 1.3, hx + 16.0, hy + 1.9, 0.9, 0.5))  # nostril bump
+    jaw = _capsule(px, py, hx + 1.0, hy - 1.8, hx + 13.0, hy - 4.6, 1.5, 0.6)
+    horns = np.full(px.shape, 1e9)
+    for (dx, dy), length in (((-0.80, 0.60), 13.0), ((-0.92, 0.38), 9.5)):
+        horns = np.minimum(horns, _capsule(px, py, hx - 0.5, hy + 2.4, hx - 0.5 + dx * length, hy + 2.4 + dy * length, 1.05, 0.05))
+    for k in range(4):  # mane behind the jaw
+        horns = np.minimum(horns, _capsule(px, py, hx - 2.0 - k * 0.3, hy - 1.5 - k * 0.5, hx - 7.5 - k, hy - 3.0 - k * 1.1, 0.8, 0.05))
+    whisk = np.full(px.shape, 1e9)
+    for sign in (1.0, -0.55):
+        points = [(hx + 14.0 + t * 9.0, hy - 0.5 + sign * (3.2 * math.sin(t * 2.6) + 1.5 * t)) for t in np.linspace(0.0, 1.0, 9)]
+        for (ax, ay), (bx, by) in zip(points[:-1], points[1:]):
+            whisk = np.minimum(whisk, _capsule(px, py, ax, ay, bx, by, 0.34, 0.2))
+    teeth = np.full(px.shape, 1e9)
+    for k in range(5):
+        tx = hx + 5.0 + k * 2.0
+        teeth = np.minimum(teeth, _capsule(px, py, tx, hy - 1.2, tx + 0.3, hy - 2.5, 0.42, 0.03))
+    eye = np.hypot(px - (hx + 3.2), py - (hy + 1.5)) - 0.85
+
+    shape = np.minimum.reduce([body, spikes, legs, head, jaw, horns, whisk, teeth])
+    # Fire from the open mouth: a few overlapping tongues, yellow inside and orange outside.
+    fire = np.full(px.shape, 1e9)
+    core = np.full(px.shape, 1e9)
+    mx, my = hx + 14.5, hy - 2.0
+    for dy, length, r in ((0.0, 26.0, 2.3), (2.6, 19.0, 1.6), (-2.3, 21.0, 1.7), (1.2, 29.0, 1.2), (-1.0, 16.0, 2.0)):
+        fire = np.minimum(fire, _capsule(px, py, mx, my, mx + length, my + dy - 1.4, 0.8, r * 0.05) - r * np.clip(1.0 - np.abs(px - mx - length * 0.45) / (length * 0.62), 0.0, 1.0))
+        core = np.minimum(core, _capsule(px, py, mx, my, mx + length * 0.6, my + dy * 0.6 - 0.9, 0.5, 0.02) - r * 0.45 * np.clip(1.0 - np.abs(px - mx - length * 0.27) / (length * 0.4), 0.0, 1.0))
+
+    def cover(distance, soft=0.07):
+        return np.clip(0.5 - distance / soft, 0.0, 1.0)
+
+    gold = np.array([0.96, 0.66, 0.10])
+    shade = np.clip((py - mid) / 9.0 + 0.5, 0.0, 1.0)[..., None]  # lighter toward the top
+    rgb = np.zeros(px.shape + (3,))
+    alpha = np.zeros(px.shape)
+    for distance, color in ((fire - 0.0, np.array([0.95, 0.30, 0.03])), (core, np.array([1.0, 0.82, 0.25]))):
+        c = cover(distance)
+        rgb = rgb * (1.0 - c[..., None]) + color * c[..., None]
+        alpha = np.maximum(alpha, c)
+    outline = cover(shape - 0.42)
+    rgb = rgb * (1.0 - outline[..., None]) + np.array([0.035, 0.02, 0.015]) * outline[..., None]
+    alpha = np.maximum(alpha, outline)
+    fill = cover(shape)
+    belly = cover(body + 1.0) * cover(py - np.interp(px[0], xs, [spine(x) for x in xs])[None, :] + 0.2)  # lighter underside
+    scales = 0.5 + 0.5 * np.sin(px * 4.2) * np.sin(py * 4.2 + px * 2.1)
+    body_color = gold * (0.72 + 0.28 * shade) * (0.86 + 0.14 * scales[..., None])
+    body_color = body_color * (1.0 - 0.3 * belly[..., None]) + np.array([1.0, 0.86, 0.45]) * 0.3 * belly[..., None]
+    rgb = rgb * (1.0 - fill[..., None]) + body_color * fill[..., None]
+    pupil = cover(eye)
+    rgb = rgb * (1.0 - pupil[..., None]) + np.array([0.9, 0.05, 0.03]) * pupil[..., None]
+    image = bpy.data.images.new("dragon", width, height, alpha=True, float_buffer=True)
+    image.colorspace_settings.name = "Linear Rec.709"
+    image.alpha_mode = "STRAIGHT"
+    image.pixels.foreach_set(np.concatenate([rgb, alpha[..., None]], -1).astype(np.float32).ravel())
+    if PREVIEW:
+        image.filepath_raw = os.path.join(PREVIEW, "dragon.png")
+        image.file_format = "PNG"
+        image.save()
+    return image
 
 
 # ---------------------------------------------------------------------------
@@ -508,7 +674,7 @@ def bake(gun, objects):
     bpy.context.view_layer.objects.active = objects[0]
 
     results = {}
-    for key in ("albedo", "rough", "metal", "ao", "normal"):
+    for key in ("albedo", "ao") if gun.albedo_only else ("albedo", "rough", "metal", "ao", "normal"):
         image = bpy.data.images.new(gun.id + "_" + key, size, size, alpha=False, float_buffer=True)
         image.colorspace_settings.name = "Non-Color" if key != "albedo" else "Linear Rec.709"
         emissions = []
@@ -544,9 +710,14 @@ def bake(gun, objects):
     albedo = results["albedo"][..., :3] * (0.62 + 0.38 * ao)
     # Linear to sRGB for the colour map.
     albedo = np.where(albedo <= 0.0031308, albedo * 12.92, 1.055 * np.power(np.clip(albedo, 0, None), 1 / 2.4) - 0.055)
+    alpha = np.ones(albedo.shape[:2] + (1,), dtype=np.float32)
+    if gun.albedo_only:
+        source = gun.albedo_only
+        return {"albedo": _save(gun.id + "_albedo", np.concatenate([albedo, alpha], -1), size, False),
+                "orm": bpy.data.images.load(os.path.join(OUT, source + "_orm.png")),
+                "normal": bpy.data.images.load(os.path.join(OUT, source + "_normal.png"))}
     rough = np.clip(results["rough"][..., 0] + (1.0 - ao[..., 0]) * 0.15, 0.05, 1.0)
     orm = np.stack([ao[..., 0], rough, results["metal"][..., 0]], axis=-1)
-    alpha = np.ones(albedo.shape[:2] + (1,), dtype=np.float32)
     textures = {
         "albedo": _save(gun.id + "_albedo", np.concatenate([albedo, alpha], -1), size, False),
         "orm": _save(gun.id + "_orm", np.concatenate([orm, alpha], -1), size, True),
@@ -628,9 +799,15 @@ def render_preview(gun, objects, textures):
 # ---------------------------------------------------------------------------
 
 
-def build_pistol(M):
+def build_admin(M):
+    """The Admin Gun: the pistol in a red livery with a gold dragon along the slide."""
+    return build_pistol(admin_materials(M), "admin")
+
+
+def build_pistol(M, repaint=""):
     """A modern polymer-frame 9 mm service pistol (generic design)."""
-    g = Gun("pistol", 1024)
+    g = Gun(repaint or "pistol", 1024)
+    g.albedo_only = "pistol" if repaint else False
     W = 0.01275  # half the slide width
     slide_section = [(-W, -0.012), (W, -0.012), (W, 0.0095), (W - 0.0022, 0.0145), (-W + 0.0022, 0.0145), (-W, 0.0095)]
 
@@ -915,6 +1092,151 @@ def build_rifle(M):
     return g
 
 
+def build_sniper(M):
+    """A bolt-action precision rifle on a chassis, with a large scope (generic design).
+    The grip, trigger and magazine well sit where the carbine's do, so it is held the same way."""
+    g = Gun("sniper", 1024)
+    OZ = 0.070  # scope axis above the bore
+
+    # Action: a round receiver with a flat rail on top and the ejection port on the right.
+    def receiver_cuts(bm):
+        add_box(bm, (0.006, 0.070, -0.006), (0.03, 0.150, 0.011))  # ejection port
+        add_cylinder(bm, "y", (0.0, 0.0), -0.06, 0.19, 0.0112, segs=24)  # bolt raceway
+        add_box(bm, (0.009, -0.06, -0.0045), (0.03, 0.024, 0.0045))  # slot the bolt handle runs in
+
+    g.shape("Upper", M["steel"], lambda bm: add_cylinder(bm, "y", (0.0, 0.0), -0.032, 0.196, 0.0172, segs=40), 0.0008, cut=receiver_cuts)
+    g.shape("Upper", M["steel_dark"], lambda bm: add_cylinder(bm, "y", (0.0, 0.0), 0.188, 0.214, 0.0188, segs=12), 0.001)  # barrel nut
+    rail = [(-0.008, 0.0165), (0.008, 0.0165), (0.0106, 0.0192), (0.0106, 0.0209), (0.0082, 0.0234), (-0.0082, 0.0234), (-0.0106, 0.0209), (-0.0106, 0.0192)]
+
+    def rail_slots(bm):
+        y = -0.024
+        while y + 0.0053 < 0.208:
+            add_box(bm, (-0.03, y, 0.0205), (0.03, y + 0.0053, 0.03))
+            y += 0.01
+
+    g.shape("Upper", M["alu"], lambda bm: add_prism(bm, rail, "y", -0.028, 0.210), 0.0005, cut=rail_slots)
+    g.shape("Upper", M["alu"], lambda bm: add_box(bm, (-0.0075, -0.028, 0.012), (0.0075, 0.210, 0.0168)), 0.0006)
+
+    # Bolt: the body, the shroud at the back and the handle with its ball knob.
+    def bolt(bm):
+        add_cylinder(bm, "y", (0.0, 0.0), -0.046, 0.150, 0.0106, segs=28)
+        add_cylinder(bm, "y", (0.0, 0.0), -0.066, -0.040, 0.0128, 0.0118, segs=28)
+        add_cylinder(bm, "x", (0.008, -0.001), 0.006, 0.040, 0.0042, 0.0036, segs=16)
+        for v in bm.verts:  # the handle sweeps down and back
+            if v.co.x > 0.014:
+                v.co.z -= (v.co.x - 0.014) * 0.55
+                v.co.y -= (v.co.x - 0.014) * 0.35
+    g.shape("Bolt", M["bright"], bolt, 0.0006,
+            cut=lambda bm: [add_cylinder(bm, "y", (0.0105 * math.cos(math.radians(a)), 0.0105 * math.sin(math.radians(a))), 0.02, 0.14, 0.0022, segs=10) for a in (20, 80, 140, 200, 260, 320)])
+    g.shape("Bolt", M["polymer"], lambda bm: add_sphere(bm, (0.0445, -0.0027, -0.0178), 0.0098, segs=20), 0.0)
+    g.pivots["Bolt"] = (0.0, 0.05, 0.0)
+
+    # Heavy fluted barrel and a ported muzzle brake.
+    g.shape("Upper", M["steel"], lambda bm: add_cylinder(bm, "y", (0.0, 0.0), 0.21, 0.80, 0.0128, 0.0102, segs=36), 0.0006,
+            cut=lambda bm: [add_cylinder(bm, "y", (0.0135 * math.cos(math.radians(a)), 0.0135 * math.sin(math.radians(a))), 0.29, 0.74, 0.0036, segs=12)
+                            for a in range(0, 360, 60)])
+    brake = [(-0.0155, -0.0105), (0.0155, -0.0105), (0.0175, -0.004), (0.0175, 0.004), (0.0155, 0.0105), (-0.0155, 0.0105), (-0.0175, 0.004), (-0.0175, -0.004)]
+
+    def brake_cuts(bm):
+        add_cylinder(bm, "y", (0.0, 0.0), 0.79, 0.90, 0.0066, segs=24)
+        for y in (0.815, 0.836, 0.857):
+            add_box(bm, (-0.03, y, -0.0048), (0.03, y + 0.011, 0.0048))
+
+    g.shape("Upper", M["steel_dark"], lambda bm: add_prism(bm, brake, "y", 0.798, 0.878), 0.0012, 3, cut=brake_cuts)
+
+    # Chassis: forend, magazine well, trigger guard and the spine that carries the stock.
+    lower = [(-0.030, -0.0100), (0.440, -0.0100), (0.440, -0.030), (0.425, -0.0405), (0.190, -0.0405), (0.181, -0.046),
+             (0.181, -0.066), (0.173, -0.070), (0.119, -0.070), (0.1165, -0.050), (0.112, -0.0525), (0.108, -0.059),
+             (0.060, -0.059), (0.050, -0.040), (0.0, -0.040), (-0.020, -0.036), (-0.030, -0.024)]
+    lower_hole = [(0.062, -0.0425), (0.107, -0.0425), (0.105, -0.0545), (0.065, -0.0545)]
+
+    def lower_cuts(bm):
+        add_prism(bm, lower_hole, "x", -0.03, 0.03)
+        add_box(bm, (-0.0118, 0.121, -0.09), (0.0118, 0.179, -0.02))  # magazine well
+        add_box(bm, (-0.0128, 0.205, -0.02), (0.0128, 0.46, 0.01))  # barrel channel
+        for i in range(5):  # slots along the forend
+            y = 0.232 + i * 0.038
+            add_box(bm, (-0.04, y, -0.031), (0.04, y + 0.024, -0.024))
+
+    g.shape("Lower", M["alu"], lambda bm: add_prism(bm, lower, "x", -0.0200, 0.0200), 0.0014, 3, cut=lower_cuts)
+    for side in (-1, 1):  # sand-coloured side panels on the forend
+        g.shape("Lower", M["sand"], lambda bm, s=side: add_prism(bm, [(0.215, -0.0125), (0.432, -0.0125), (0.432, -0.021), (0.215, -0.021)], "x",
+                *sorted((s * 0.0196, s * 0.0222))), 0.0009)
+    g.shape("Lower", M["steel"], lambda bm: add_cylinder(bm, "x", (0.150, -0.022), -0.0212, 0.0212, 0.0026, segs=16), 0.0003)
+    g.shape("Lower", M["steel_dark"], lambda bm: add_prism(bm, [(0.108, -0.058), (0.118, -0.058), (0.117, -0.072), (0.111, -0.074)], "x", -0.004, 0.004), 0.0008)  # mag release
+    g.shape("Lower", M["stipple"], lambda bm: add_prism(bm, [(0.058, -0.036), (0.054, -0.048), (0.042, -0.072), (0.040, -0.082),
+            (0.026, -0.108), (0.024, -0.1135), (0.018, -0.1165), (-0.008, -0.1145), (-0.010, -0.110), (0.006, -0.072),
+            (0.024, -0.038), (0.0185, -0.035)], "x", -0.0138, 0.0138), 0.0055, 4)
+    g.shape("Trigger", M["steel"], lambda bm: add_prism(bm, [(0.078, -0.040), (0.084, -0.040), (0.0855, -0.047), (0.0835, -0.053),
+            (0.079, -0.0555), (0.078, -0.053), (0.0808, -0.047)], "x", -0.0028, 0.0028), 0.0005)
+    g.pivots["Trigger"] = (0.0, 0.081, -0.040)
+
+    # Skeleton stock: a beam below the bolt's path, a lower strut, a raised cheek rest and a butt pad.
+    stock = [(-0.030, -0.012), (-0.296, -0.010), (-0.314, 0.018), (-0.338, 0.018), (-0.342, 0.012), (-0.342, -0.110),
+             (-0.330, -0.118), (-0.290, -0.112), (-0.110, -0.060), (-0.060, -0.046), (-0.030, -0.040)]
+
+    def stock_cuts(bm):
+        add_prism(bm, [(-0.088, -0.026), (-0.290, -0.024), (-0.300, -0.092), (-0.120, -0.046)], "x", -0.04, 0.04)  # the open middle
+        add_box(bm, (-0.04, -0.326, -0.104), (0.04, -0.308, -0.096))  # sling slot
+
+    g.shape("Lower", M["alu"], lambda bm: add_prism(bm, stock, "x", -0.0165, 0.0165), 0.003, 3, cut=stock_cuts)
+    g.shape("Lower", M["sand"], lambda bm: add_prism(bm, [(-0.166, 0.014), (-0.286, 0.016), (-0.292, 0.040), (-0.280, 0.047), (-0.176, 0.045), (-0.162, 0.034)],
+            "x", -0.0175, 0.0175), 0.0055, 4)  # cheek rest
+    for y in (-0.190, -0.262):  # cheek rest posts
+        g.shape("Lower", M["steel"], lambda bm, y=y: add_cylinder(bm, "z", (0.0, y), -0.012, 0.018, 0.0042, segs=14), 0.0004)
+    g.shape("Lower", M["steel_dark"], lambda bm: add_cylinder(bm, "x", (-0.226, -0.016), 0.016, 0.0235, 0.0068, segs=18), 0.0008)  # height knob
+    g.shape("Lower", M["rubber"], lambda bm: add_prism(bm, [(-0.340, 0.020), (-0.357, 0.018), (-0.360, -0.118), (-0.342, -0.121)], "x", -0.0178, 0.0178), 0.004, 3)
+
+    # Scope: main tube, objective bell, eyepiece, turrets, two rings.
+    def scope(bm):
+        add_lathe(bm, "y", (0.0, OZ), [(-0.092, 0.0232), (-0.022, 0.0232), (0.012, 0.0172), (0.250, 0.0172),
+                (0.305, 0.0305), (0.372, 0.0305)], segs=40)
+
+    def scope_cuts(bm):
+        add_cylinder(bm, "y", (0.0, OZ), 0.352, 0.40, 0.0278, segs=40)
+        add_cylinder(bm, "y", (0.0, OZ), -0.11, -0.082, 0.0204, segs=40)
+
+    g.shape("Upper", M["alu"], scope, 0.001, 3, cut=scope_cuts)
+    g.shape("Upper", M["rubber"], lambda bm: add_tube(bm, "y", (0.0, OZ), -0.078, -0.050, 0.0246, 0.0228, segs=40), 0.0008,
+            cut=lambda bm: [add_tube(bm, "y", (0.0, OZ), y, y + 0.002, 0.03, 0.0238, segs=40) for y in np.arange(-0.074, -0.052, 0.0045)])  # zoom ring
+    g.shape("Upper", M["alu"], lambda bm: add_box(bm, (-0.0195, 0.118, OZ - 0.0195), (0.0195, 0.158, OZ + 0.0195)), 0.004, 3)  # turret block
+    g.shape("Upper", M["steel_dark"], lambda bm: add_cylinder(bm, "z", (0.0, 0.138), OZ + 0.018, OZ + 0.041, 0.0142, 0.0136, segs=28), 0.001,
+            cut=lambda bm: [add_box(bm, (0.0138 * math.cos(math.radians(a)) - 0.0012, 0.138 + 0.0138 * math.sin(math.radians(a)) - 0.0012, OZ + 0.028),
+                                    (0.0138 * math.cos(math.radians(a)) + 0.0012, 0.138 + 0.0138 * math.sin(math.radians(a)) + 0.0012, OZ + 0.05))
+                            for a in range(0, 360, 30)])
+    g.shape("Upper", M["steel_dark"], lambda bm: add_cylinder(bm, "x", (0.138, OZ), 0.018, 0.038, 0.0128, 0.0122, segs=28), 0.001)  # windage
+    g.shape("Upper", M["steel_dark"], lambda bm: add_cylinder(bm, "x", (0.138, OZ), -0.034, -0.018, 0.0118, segs=28), 0.001)  # parallax
+    for y in (0.050, 0.212):
+        g.shape("Upper", M["steel_dark"], lambda bm, y=y: add_tube(bm, "y", (0.0, OZ), y, y + 0.022, 0.0218, 0.0170, segs=32), 0.0009)
+        g.shape("Upper", M["steel_dark"], lambda bm, y=y: add_prism(bm, [(-0.0118, 0.0234), (0.0118, 0.0234), (0.0098, OZ - 0.016), (-0.0098, OZ - 0.016)],
+                "y", y, y + 0.022), 0.0009)
+        for side in (-1, 1):
+            g.shape("Upper", M["steel"], lambda bm, y=y, s=side: add_cylinder(bm, "z", (s * 0.0255, y + 0.011), OZ - 0.004, OZ + 0.004, 0.0024, segs=10), 0.0003)
+            g.shape("Upper", M["steel_dark"], lambda bm, y=y, s=side: add_box(bm, (s * 0.021, y + 0.003, OZ - 0.0045), (s * 0.029, y + 0.019, OZ + 0.0045)), 0.0008)
+    g.shape("Glass", M["glass"], lambda bm: add_cylinder(bm, "y", (0.0, OZ), 0.3525, 0.3545, 0.0279, segs=40), 0.0)
+    g.shape("Glass", M["glass"], lambda bm: add_cylinder(bm, "y", (0.0, OZ), -0.0845, -0.0825, 0.0205, segs=40), 0.0)
+
+    # Folded bipod under the forend.
+    g.shape("Lower", M["steel_dark"], lambda bm: add_box(bm, (-0.017, 0.398, -0.052), (0.017, 0.428, -0.0395)), 0.0015)
+    for side in (-1, 1):
+        g.shape("Lower", M["alu"], lambda bm, s=side: add_cylinder(bm, "y", (s * 0.0125, -0.0500), 0.205, 0.405, 0.0058, segs=16), 0.0008)
+        g.shape("Lower", M["rubber"], lambda bm, s=side: add_cylinder(bm, "y", (s * 0.0125, -0.0500), 0.192, 0.212, 0.0074, 0.0068, segs=16), 0.0012)
+
+    # Short box magazine.
+    mag = [(0.1215, -0.020), (0.1785, -0.020), (0.1790, -0.094), (0.1760, -0.100), (0.1250, -0.100), (0.1215, -0.094)]
+    g.shape("Magazine", M["steel_dark"], lambda bm: add_prism(bm, mag, "x", -0.0114, 0.0114), 0.0014, 3)
+    g.shape("Magazine", M["polymer"], lambda bm: add_prism(bm, [(0.119, -0.098), (0.181, -0.098), (0.181, -0.106), (0.176, -0.110), (0.124, -0.110), (0.119, -0.106)],
+            "x", -0.0132, 0.0132), 0.0018, 3)
+    g.shape("Magazine", M["brass"], lambda bm: add_cylinder(bm, "y", (0.0, -0.0150), 0.124, 0.160, 0.0058, 0.0058, 20), 0.0004)
+    g.shape("Magazine", M["brass"], lambda bm: add_cylinder(bm, "y", (0.0, -0.0150), 0.160, 0.177, 0.0058, 0.0020, 20), 0.0003)
+    g.pivots["Magazine"] = (0.0, 0.150, -0.060)
+
+    g.markers = {"Muzzle": (0, 0.880, 0), "Sight": (0, -0.084, OZ), "Eject": (0.016, 0.110, 0.003),
+                 "Support": (0, 0.310, -0.0405)}
+    g.origin = Vector((0.0, 0.0226, -0.078))
+    return g
+
+
 def build_toolgun(M):
     """The sandbox tools (Gravity Gun, Launcher, Remover, Resizer, Welder): one handheld
     field device with a pistol grip, a front grip and an emitter. The Glow part (light
@@ -942,6 +1264,22 @@ def build_toolgun(M):
         y = 0.02 + i * 0.0155
         g.shape("Body", M["alu"], lambda bm, y=y: add_box(bm, (-0.021, y, 0.054), (0.021, y + 0.0042, 0.068)), 0.0006)
     g.shape("Body", M["alu"], lambda bm: add_box(bm, (-0.006, 0.012, 0.054), (0.006, 0.16, 0.070)), 0.0008)
+
+    # Display hood behind the fins. The game draws the tool menu on its tilted rear face
+    # (the Screen marker is the middle of that face).
+    face0, along, out = Vector((0.0, -0.050, 0.056)), Vector((0.0, 0.4657, 0.8849)), Vector((0.0, -0.8849, 0.4657))
+
+    def on_face(s, depth):
+        point = face0 + along * s + out * depth
+        return (point.y, point.z)
+
+    hood = [(-0.050, 0.046), (-0.050, 0.056), (-0.030, 0.094), (-0.006, 0.094), (0.008, 0.068), (0.008, 0.046)]
+    g.shape("Body", M["grey"], lambda bm: add_prism(bm, hood, "x", -0.0265, 0.0265), 0.0022, 3,
+            cut=lambda bm: add_prism(bm, [on_face(0.0035, 0.004), on_face(0.0395, 0.004), on_face(0.0395, -0.0014), on_face(0.0035, -0.0014)], "x", -0.0232, 0.0232))
+    g.shape("Body", M["glass"], lambda bm: add_prism(bm, [on_face(0.0038, -0.0014), on_face(0.0392, -0.0014), on_face(0.0392, -0.0008), on_face(0.0038, -0.0008)],
+            "x", -0.0229, 0.0229), 0.0)
+    for side in (-1, 1):  # two buttons beside the hood
+        g.shape("Body", M["rubber"], lambda bm, s=side: add_cylinder(bm, "x", (-0.020, 0.062), s * 0.0262, s * 0.0281, 0.0032, segs=14), 0.0004)
 
     # Emitter: a collar, a lens and three prongs reaching forward.
     EZ = 0.022
@@ -989,14 +1327,16 @@ def build_toolgun(M):
             cut=lambda bm: [add_tube(bm, "z", (0.0, 0.139), z, z + 0.0025, 0.03, 0.0158, segs=32) for z in np.arange(-0.088, -0.03, 0.01)])
     g.shape("Body", M["alu"], lambda bm: add_cylinder(bm, "z", (0.0, 0.139), -0.106, -0.096, 0.0175, segs=32), 0.0015)
 
+    screen = face0 + along * 0.0215 - out * 0.0004
     g.markers = {"Muzzle": (0, 0.268, EZ), "Sight": (0, 0.0, 0.075), "Eject": (0.03, 0.08, 0.03),
-                 "Support": (0, 0.139, -0.058)}
+                 "Support": (0, 0.139, -0.058), "Screen": tuple(screen)}
     g.origin = Vector((0.0, 0.004, -0.064))
     return g
 
 
 SHADERS = {}
-BUILDERS = {"pistol": build_pistol, "shotgun": build_shotgun, "rifle": build_rifle, "toolgun": build_toolgun}
+BUILDERS = {"pistol": build_pistol, "admin": build_admin, "shotgun": build_shotgun, "rifle": build_rifle,
+            "sniper": build_sniper, "toolgun": build_toolgun}
 
 
 def main():

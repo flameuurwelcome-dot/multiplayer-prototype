@@ -5,6 +5,8 @@ extends CanvasLayer
 ## loadout and start on Hands. Press E to pick up a tool into its slot; G drops
 ## the tool you're holding. Number keys or the mouse wheel switch between the tools
 ## you have. The row pops up while you switch and fades out again.
+## The Multi-Tool is one item with several modes: hold Ctrl and scroll to step through
+## them (its column lists them, and so does the screen on the tool itself).
 ##
 ## Only the local player has one (player.gd creates it). The tools themselves are
 ## listed in items.gd.
@@ -20,6 +22,7 @@ const SHOW_TIME := 1.6 # seconds the slot row stays up after switching
 var settings # shared settings object, set by player.gd
 var owned: Array[String] = [] # in slot order
 var selected := "hands"
+var mode := "gravity" # which of the Multi-Tool's modes is up
 
 @onready var _slot_row: HBoxContainer = %SlotRow
 var _hide_timer := 0.0
@@ -31,8 +34,20 @@ func _ready() -> void:
 	_rebuild()
 
 
+# What is in your hands: the selected item, or the Multi-Tool's current mode.
 func current_tool() -> String:
-	return selected
+	return mode if selected == "tool" else selected
+
+
+# Ctrl + mouse wheel with the Multi-Tool out: next or previous mode.
+func cycle_mode(step: int) -> void:
+	if selected != "tool":
+		return
+	mode = Items.MODE_IDS[posmod(Items.MODE_IDS.find(mode) + step, Items.MODE_IDS.size())]
+	_rebuild()
+	_fade_row(1.0, 0.08)
+	_hide_timer = SHOW_TIME
+	tool_changed.emit(mode)
 
 
 func has_tool(tool_id: String) -> bool:
@@ -100,7 +115,7 @@ func _select(tool_id: String) -> void:
 	_fade_row(1.0, 0.08)
 	_hide_timer = SHOW_TIME
 	if changed:
-		tool_changed.emit(selected)
+		tool_changed.emit(current_tool())
 
 
 func _fade_row(alpha: float, duration: float) -> void:
@@ -127,6 +142,10 @@ func _rebuild() -> void:
 		column.custom_minimum_size.x = 150 if slot == selected_slot else 44
 		_slot_row.add_child(column)
 		if slot == selected_slot:
+			if selected == "tool": # its modes, the current one lit
+				column.add_child(_make_cell("Ctrl + Scroll", false, &"MutedLabel"))
+				for mode_id: String in Items.MODE_IDS:
+					column.add_child(_make_cell(Items.MODES[mode_id].name, mode_id == mode, &"AccentLabel" if mode_id == mode else &"MutedLabel"))
 			for tool_id in tools_here:
 				column.add_child(_make_cell(Items.TOOLS[tool_id]["name"], tool_id == selected, &"AccentLabel" if tool_id == selected else &"MutedLabel"))
 		var header := _make_cell(str(slot + 1), slot == selected_slot, &"KeyLabel")

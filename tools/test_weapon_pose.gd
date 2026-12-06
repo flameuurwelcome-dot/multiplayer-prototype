@@ -12,6 +12,7 @@ func run() -> void:
 	game.settings.camera_first_person = true
 	game._start_offline_test_game()
 	var player = game.players_root.get_node("1")
+	player.set_avatar({}) # the mannequin, whatever model is saved in the settings
 	var world_errors: Array[Vector2] = []
 	var stock_clearance: Array[float] = []
 	player._body_weapon_pose.modification_processed.connect(func() -> void:

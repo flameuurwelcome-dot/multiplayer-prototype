@@ -4,6 +4,15 @@ const Limits := preload("res://player_joint_limits.gd")
 const GunModel := preload("res://gun_model.gd")
 const MIN_BEND := deg_to_rad(15.0)
 const MAX_BEND := deg_to_rad(155.0)
+# How far the elbow may swing from its stance, toward the body and away from it, to find
+# the spot where the wrist is straightest and the forearm is not twisted past what an arm can do.
+const ELBOW_IN := deg_to_rad(40.0)
+const ELBOW_OUT := deg_to_rad(70.0)
+const ELBOW_STEPS := 11
+const FOREARM_TURN := deg_to_rad(65.0) # thumb up is zero; palm up or down is about 85 degrees
+# A wrist bends back and toward the little finger easily, and hardly the other ways.
+const WRIST_BACK := Vector2(deg_to_rad(-10.0), deg_to_rad(35.0))
+const WRIST_SIDE := Vector2(deg_to_rad(-8.0), deg_to_rad(25.0))
 
 var bone_map: Dictionary
 var weapon: GunModel
@@ -65,6 +74,7 @@ func _ready() -> void:
 			digit_bones.append(joints)
 		var hand_basis := rest.basis.orthonormalized().transposed()
 		_arms.append({"upper": upper, "lower": lower, "hand": hand, "digits": digit_bones,
+			"forearm": Basis(back, fingers, back.cross(fingers)).transposed() * (wrist - rig.get_bone_global_rest(lower).origin).normalized(),
 			"clavicle": clavicle if clavicle >= 0 and _descends_from(rig, upper, clavicle) else -1,
 			"palm": Transform3D(hand_basis * Basis(back, fingers, back.cross(fingers)), hand_basis * palm)})
 
@@ -183,6 +193,60 @@ func _aim_thumb(rig: Skeleton3D, side: int, weapon_basis: Basis) -> void:
 	rig.set_bone_global_pose(thumb[0][0], root)
 
 
+# How far a forearm is turned from thumb-up, toward palm up (positive) or palm down.
+# `palm` has the back of the hand, the fingers and their cross product as its axes.
+static func forearm_turn(to_shoulder: Vector3, forearm: Vector3, palm: Basis, side: int) -> float:
+	var thumb := to_shoulder.slide(forearm).normalized()
+	if thumb.is_zero_approx():
+		return 0.0
+	var back := forearm.cross(thumb) if side == 0 else thumb.cross(forearm)
+	var turn := (palm * Basis(back, forearm, back.cross(forearm)).transposed()).get_rotation_quaternion()
+	return wrapf(2.0 * atan2(Vector3(turn.x, turn.y, turn.z).dot(forearm), turn.w), -PI, PI) * (1.0 if side == 0 else -1.0)
+
+
+# How far the wrist is bent back (x) and toward the little finger (y) for a forearm
+# arriving along `forearm`.
+func wrist_bend(side: int, forearm: Vector3, palm: Basis) -> Vector2:
+	var straight: Vector3 = _arms[side].forearm
+	var now := palm.transposed() * forearm
+	return Vector2(atan2(straight.x, straight.y) - atan2(now.x, now.y),
+		(atan2(now.z, now.y) - atan2(straight.z, straight.y)) * (1.0 if side == 0 else -1.0))
+
+
+# Zero inside the comfortable range of the wrist, growing with the square of the excess.
+func wrist_strain(side: int, forearm: Vector3, palm: Basis) -> float:
+	var bend := wrist_bend(side, forearm, palm)
+	var back := maxf(maxf(bend.x - WRIST_BACK.y, WRIST_BACK.x - bend.x), 0.0)
+	var aside := maxf(maxf(bend.y - WRIST_SIDE.y, WRIST_SIDE.x - bend.y), 0.0)
+	return back * back + aside * aside + 0.05 * bend.length_squared()
+
+
+# How far to swing the elbow round the line from shoulder to wrist. A real arm holds a
+# grip with the forearm nearly straight behind the hand and turned no further than palm
+# up or palm down, so try the swings the stance allows and keep the most comfortable one.
+func _elbow_swing(side: int, axis: Vector3, stance: Vector3, along: float, out: float, length: float, hand: Basis) -> float:
+	var arm := _arms[side]
+	var away := 1.0 if side == 1 else -1.0 # which way round the axis is away from the body
+	var palm := hand * (arm.palm as Transform3D).basis
+	var costs := PackedFloat32Array()
+	var best := 0
+	for step in ELBOW_STEPS:
+		var swing := lerpf(-ELBOW_IN, ELBOW_OUT, step / float(ELBOW_STEPS - 1))
+		var elbow := axis * along + stance.rotated(axis, swing * away) * out
+		var forearm := (axis * length - elbow).normalized()
+		var over := maxf(absf(forearm_turn(-elbow, forearm, palm, side)) - FOREARM_TURN, 0.0)
+		costs.append(wrist_strain(side, forearm, palm) + 1.5 * over * over + 0.08 * swing * swing)
+		if costs[step] < costs[best]:
+			best = step
+	# Between samples, the bottom of the curve through the best one and its neighbours.
+	var shift := 0.0
+	if best > 0 and best < ELBOW_STEPS - 1:
+		var curve := costs[best - 1] - 2.0 * costs[best] + costs[best + 1]
+		if curve > 0.000001:
+			shift = clampf(0.5 * (costs[best - 1] - costs[best + 1]) / curve, -0.5, 0.5)
+	return lerpf(-ELBOW_IN, ELBOW_OUT, (best + shift) / float(ELBOW_STEPS - 1)) * away
+
+
 func _solve(rig: Skeleton3D, side: int, wrist: Transform3D, facing: Basis, reach: Vector2) -> void:
 	var arm := _arms[side]
 	var upper := rig.get_bone_global_pose(arm.upper)
@@ -201,7 +265,9 @@ func _solve(rig: Skeleton3D, side: int, wrist: Transform3D, facing: Basis, reach
 	if bend.is_zero_approx():
 		bend = (facing.x * signf(spread)).slide(axis).normalized()
 	var along := (a.length_squared() - b.length_squared() + length * length) / (2.0 * length)
-	var elbow := axis * along + bend * sqrt(maxf(a.length_squared() - along * along, 0.0))
+	var out := sqrt(maxf(a.length_squared() - along * along, 0.0))
+	bend = bend.rotated(axis, _elbow_swing(side, axis, bend, along, out, length, wrist.basis))
+	var elbow := axis * along + bend * out
 	var upper_aim := elbow.normalized()
 	var lower_aim := (axis * length - elbow).normalized()
 	var lift := Quaternion(a.normalized(), upper_aim)
