@@ -128,7 +128,7 @@ func _ready() -> void:
 
 
 func _is_known_kind(kind: String) -> bool:
-	return (KINDS.has(kind) or Car.is_car(kind) or kind == "bot_ragdoll" or Furniture.ITEMS.has(kind) or PropModels.DATA.has(kind)
+	return (KINDS.has(kind) or Car.is_car(kind) or Car.is_wheel(kind) or kind == "bot_ragdoll" or Furniture.ITEMS.has(kind) or PropModels.DATA.has(kind)
 			or Items.pickup_kinds().has(kind)
 			or (kind.begins_with(CORPSE_PREFIX) and kind.trim_prefix(CORPSE_PREFIX).is_valid_int()))
 
@@ -255,6 +255,40 @@ func _drive_cars(delta: float) -> void:
 		if _drive_inputs.has(prop.name):
 			_drive_inputs[prop.name] = input
 		Car.apply_drive(prop, input[0], input[1], input[2], not _occupants.has(prop.name), delta)
+		_tell_of_car(prop)
+
+
+# Host: tells everyone what has just happened to a car (a crash, a burst tyre, broken
+# glass, a wheel coming off) and, a few times a second while it changes, how it is damaged.
+func _tell_of_car(prop: Node3D) -> void:
+	var now := Time.get_ticks_msec()
+	for event: Array in Car.take_events(prop):
+		match event[0]:
+			"crash":
+				if now >= int(prop.get_meta("next_crash", 0)):
+					prop.set_meta("next_crash", now + 130)
+					prop.set_meta("next_sound", now + 200)
+					_play_sound.rpc("car_crash", event[2], clampf(sqrt(float(event[1]) / 60000.0), 0.1, 1.0))
+			"burst":
+				_play_sound.rpc("tyre_burst", event[1], 1.0)
+			"glass":
+				_play_sound.rpc("glass_break", event[1], 1.0)
+			"wheel":
+				var wheel := _spawn_prop("wheel_%s_%d" % [prop.get_meta("kind"), event[1]], event[2], 0)
+				if wheel:
+					var loose: RigidBody3D = _bodies_of(wheel)[0]
+					loose.linear_velocity = event[3]
+					loose.angular_velocity = event[4]
+				_play_sound.rpc("car_crash", (event[2] as Transform3D).origin, 0.45)
+	if Car.damage_to_send(prop, now):
+		_car_damage.rpc(prop.name, Car.damage_state(prop))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _car_damage(prop_name: String, damage: PackedByteArray) -> void:
+	var prop := get_node_or_null(prop_name)
+	if prop and Car.is_car(prop.get_meta("kind", "")):
+		Car.receive_damage(prop, damage)
 
 
 # ---------------------------------------------------------------------------
@@ -1006,11 +1040,8 @@ func send_everything_to(peer_id: int) -> void:
 		else:
 			_create_copy.rpc_id(peer_id, prop.name, prop.get_meta("kind"), prop.global_transform,
 					_capture_prop_pose(prop), prop.get_meta("bomb_settings", Vector2.ZERO))
-			if Car.is_car(prop.get_meta("kind")):
-				var dents := Car.dents_of(prop)
-				for slot in dents.size():
-					if dents[slot][1] > 0.0:
-						_dent_car.rpc_id(peer_id, prop.name, slot, dents[slot][0], dents[slot][1], dents[slot][2])
+			if Car.is_car(prop.get_meta("kind")) and Car.is_damaged(prop):
+				_car_damage.rpc_id(peer_id, prop.name, Car.damage_state(prop))
 	for seat in _occupants:
 		_set_seat_occupant.rpc_id(peer_id, seat, _occupants[seat])
 	for pair: Array in _welds:
@@ -1286,6 +1317,7 @@ func _physics_process(delta: float) -> void:
 			body.quaternion = body.quaternion.slerp(goal[1], t)
 	for prop in get_tree().get_nodes_in_group(&"car_props"):
 		Car.animate(prop, delta)
+	Car.draw_structures()
 	_send_model_chunks()
 
 
@@ -1393,8 +1425,6 @@ func _detect_impacts() -> void:
 				body.set_meta("last_spin", Vector3.ZERO if body.freeze else body.angular_velocity)
 			if session_rules.impact_damage and not body.freeze and body.get_contact_count() > 0 and (not before.is_zero_approx() or not spin.is_zero_approx()):
 				_damage_from_contacts(prop, body, before, spin, now)
-			if body.get_contact_count() > 0 and Car.is_car(kind) and now >= int(prop.get_meta("next_dent", 0)):
-				_dent_from_contacts(prop, body, before, spin, now)
 			var hit := (before - velocity).length()
 			# Bombs: a hard smack against something sets them off (not just waving one around
 			# on the Gravity Gun, and not the Launcher/Hands push itself). A blast nearby sets
@@ -1474,54 +1504,16 @@ func _damage_from_contacts(prop: Node, body: RigidBody3D, before: Vector3, spin:
 			prop.set_meta("injured", recent)
 
 
-# Host: a car's body is touching something. Whatever met it fastest leaves a dent, which
-# every player's copy of the car shows.
-func _dent_from_contacts(prop: Node, body: RigidBody3D, before: Vector3, spin: Vector3, now: int) -> void:
-	var state := PhysicsServer3D.body_get_direct_state(body.get_rid())
-	if state == null:
-		return
-	var hardest := 0.0
-	var at := Vector3.ZERO
-	var into := Vector3.ZERO
-	for i in state.get_contact_count():
-		# Something light dents less than a wall does, but more than its share of the weight.
-		var other := state.get_contact_collider_object(i)
-		var weight := 1.0
-		if other is RigidBody3D and not other.freeze:
-			weight = sqrt(other.mass / (other.mass + body.mass))
-		elif other is CharacterBody3D:
-			weight = 0.2
-		var spot := state.get_contact_local_position(i)
-		var normal := state.get_contact_local_normal(i) # from the other thing into the car
-		var closing := (state.get_contact_collider_velocity_at_position(i) - before - spin.cross(spot - body.global_position)).dot(normal) * weight
-		if closing > hardest:
-			hardest = closing
-			at = spot
-			into = normal
-	if hardest < Car.DENT_SPEED:
-		return
-	prop.set_meta("next_dent", now + 250)
-	var dent := Car.dent(prop, at, into, hardest)
-	if not dent.is_empty():
-		_dent_car.rpc(prop.name, dent[0], dent[1], dent[2], dent[3])
-
-
-@rpc("authority", "call_local", "reliable")
-func _dent_car(prop_name: String, slot: int, spot: Vector3, radius: float, push: Vector3) -> void:
-	var prop := get_node_or_null(prop_name)
-	if prop and Car.is_car(prop.get_meta("kind", "")) and slot >= 0 and slot < Car.DENTS \
-			and spot.is_finite() and push.is_finite() and is_finite(radius):
-		Car.set_dent(prop, slot, spot, clampf(radius, 0.0, 1.0), push.limit_length(0.4))
-
-
 func is_explosive(prop: Node) -> bool:
 	var kind: String = prop.get_meta("kind", "")
 	return kind == "bomb" or kind == "nuke" or PropModels.DATA.get(kind, {}).has("blast")
 
 
 # Host only: a bullet hit this prop. Bombs, barrels and gas tanks go off.
-func shot_as_host(body: RigidBody3D) -> void:
+func shot_as_host(body: RigidBody3D, at := Vector3.INF) -> void:
 	var prop := get_node_or_null(str(body.get_meta("prop_name", "")))
+	if prop and at.is_finite() and Car.is_car(prop.get_meta("kind", "")):
+		Car.shot(prop, at)
 	if prop and is_explosive(prop) and not prop.has_meta("blast_fuse"):
 		prop.set_meta("blast_fuse", Time.get_ticks_msec() + 40)
 		body.sleeping = false
@@ -1578,6 +1570,8 @@ func blast_as_host(center: Vector3, blast: Vector2, effect_scale: float, immune 
 		if nearest >= blast.x:
 			continue
 		_throw_prop(prop, center, middle, blast.y * (1.0 - minf((middle - center).length(), nearest) / blast.x), 120)
+		if Car.is_car(prop.get_meta("kind", "")):
+			Car.blasted(prop, center, blast.x)
 
 
 # Throws a player away from a blast and hurts them. A player it knocks out leaves a
@@ -1942,6 +1936,8 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 				)
 		_ when Car.is_car(kind):
 			bodies = Car.build(prop, where, simulate)
+		_ when Car.is_wheel(kind):
+			bodies = Car.build_wheel(prop, where, simulate)
 		_:
 			var options_for_prop: Dictionary = PropModels.DATA.get(kind, Furniture.ITEMS.get(kind, {}))
 			var path: String = options_for_prop.get("scene", PROP_SCENES.get(kind, "res://scenes/props/%s.tscn" % kind))

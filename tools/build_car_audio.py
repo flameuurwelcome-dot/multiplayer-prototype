@@ -3,6 +3,7 @@
 Needs numpy, which Blender bundles:
     python tools/build_car_audio.py --fetch SOURCE_DIR          downloads the tyre squeal recording
     blender -b --factory-startup --python tools/build_car_audio.py -- SOURCE_DIR
+    blender -b --factory-startup --python tools/build_car_audio.py -- SOURCE_DIR --only crash
 
 Engines are synthesized. Each cylinder's firing is a pulse, heard as it is and ringing
 through a few fixed resonances (the exhaust and intake); cylinders and firings differ a
@@ -11,7 +12,8 @@ throttle; car_audio.gd plays them faster or slower to follow the rev counter. Ev
 is LOOP seconds long, holds a whole number of engine cycles and starts on the same firing,
 so loops started together stay in step however the revs change and can be mixed freely.
 The rolling noises, the reverse gear's whine, the gear change and the turbo's blow-off are
-synthesized too. The tyre squeal is a recording (see assets/audio/SOURCES.md).
+synthesized too, and so are the crash, the breaking glass and the tyre burst. The tyre
+squeal is a recording (see assets/audio/SOURCES.md).
 """
 import os
 import sys
@@ -243,14 +245,70 @@ def squeal():
     return level(sound[:-blend], 0.2)
 
 
-for name, spec in ENGINES.items():
-    for index, revs in enumerate(LAYERS):
-        off, on = engine(spec, revs)
-        save("%s_%d_off" % (name, index), off, True)
-        save("%s_%d_on" % (name, index), on, True)
-for kind in ("road", "dirt", "snow"):
-    save("roll_" + kind, rolling(kind), True)
-save("gear_whine", whine(), True)
-save("shift", shift(), False)
-save("blow_off", blow_off(), False)
-save("squeal", squeal(), True)
+def one_shot(seconds, seed):
+    """A time axis and a random source of its own, so that one sound can be remade alone."""
+    return np.arange(int(seconds * RATE)) / RATE, np.random.default_rng(seed)
+
+
+def filtered(noise, shape):
+    hertz = np.fft.rfftfreq(len(noise), 1.0 / RATE)
+    return np.fft.irfft(np.fft.rfft(noise) * shape(np.maximum(hertz, 1.0)), len(noise))
+
+
+def crash():
+    """Bodywork giving way: a thump, sheet metal crunching in bursts, panels ringing."""
+    time, random = one_shot(1.0, 31)
+    thump = np.sin(2.0 * np.pi * (48.0 * time + 26.0 * 0.07 * (1.0 - np.exp(-time / 0.07)))) * np.exp(-time / 0.085)
+    grains = np.zeros(len(time))
+    for start in np.sort(random.uniform(0.0, 0.42, 22)):
+        after = np.clip(time - start, 0.0, None)
+        grains += (time >= start) * random.uniform(0.4, 1.0) * np.exp(-start / 0.2) * np.exp(-after / random.uniform(0.012, 0.05))
+    crunch = filtered(random.normal(size=len(time)), band(350.0, 5200.0, 1.5)) * grains
+    ring = np.zeros(len(time))
+    for start, pitch, life in ((0.0, 212.0, 0.16), (0.0, 387.0, 0.12), (0.03, 655.0, 0.09), (0.08, 934.0, 0.07), (0.13, 1410.0, 0.05), (0.2, 520.0, 0.1)):
+        after = np.clip(time - start, 0.0, None)
+        ring += (time >= start) * np.exp(-after / life) * np.sin(2.0 * np.pi * pitch * after + random.uniform(0.0, 6.28))
+    rattle = filtered(random.normal(size=len(time)), band(1800.0, 9000.0, 1.5)) * np.exp(-time / 0.3) * (0.5 + 0.5 * np.sin(2.0 * np.pi * 23.0 * time)) ** 4
+    sound = 0.9 * thump + 1.5 * crunch / np.abs(crunch).max() + 0.22 * ring + 0.25 * rattle / np.abs(rattle).max()
+    return np.tanh(sound / np.abs(sound).max() * 1.6) / np.tanh(1.6) * 0.92 * np.minimum(1.0, (time[-1] - time) / 0.12)
+
+
+def glass():
+    """A window going: the crack, then pieces ringing as they scatter."""
+    time, random = one_shot(0.9, 32)
+    crack = filtered(random.normal(size=len(time)), band(2200.0, 12000.0, 1.5)) * (np.exp(-time / 0.012) + 0.35 * np.exp(-time / 0.09))
+    pieces = np.zeros(len(time))
+    for start in np.sort(random.uniform(0.0, 0.5, 46) ** 1.6 * 1.3):
+        after = np.clip(time - start, 0.0, None)
+        pitch = random.uniform(2300.0, 9500.0)
+        pieces += (time >= start) * random.uniform(0.3, 1.0) * np.exp(-start / 0.25) * np.exp(-after / random.uniform(0.008, 0.045)) * np.sin(2.0 * np.pi * pitch * after)
+    sound = crack / np.abs(crack).max() + 0.8 * pieces / np.abs(pieces).max()
+    return sound / np.abs(sound).max() * 0.85 * np.minimum(1.0, (time[-1] - time) / 0.1)
+
+
+def burst():
+    """A tyre letting go: a bang, then the air rushing out."""
+    time, random = one_shot(0.6, 33)
+    bang = np.sin(2.0 * np.pi * (95.0 * time + 60.0 * 0.03 * (1.0 - np.exp(-time / 0.03)))) * np.exp(-time / 0.045)
+    snap = filtered(random.normal(size=len(time)), band(500.0, 6000.0, 1.5)) * np.exp(-time / 0.02)
+    hiss = filtered(random.normal(size=len(time)), band(1500.0, 8000.0, 1.5)) * np.exp(-time / 0.14) * np.clip(time / 0.02, 0.0, 1.0)
+    sound = bang + 0.9 * snap / np.abs(snap).max() + 0.4 * hiss / np.abs(hiss).max()
+    return np.tanh(sound / np.abs(sound).max() * 1.5) / np.tanh(1.5) * 0.9 * np.minimum(1.0, (time[-1] - time) / 0.08)
+
+
+# "--only crash" (after the source folder) makes just the three crash sounds again.
+if "--only" not in sys.argv:
+    for name, spec in ENGINES.items():
+        for index, revs in enumerate(LAYERS):
+            off, on = engine(spec, revs)
+            save("%s_%d_off" % (name, index), off, True)
+            save("%s_%d_on" % (name, index), on, True)
+    for kind in ("road", "dirt", "snow"):
+        save("roll_" + kind, rolling(kind), True)
+    save("gear_whine", whine(), True)
+    save("shift", shift(), False)
+    save("blow_off", blow_off(), False)
+    save("squeal", squeal(), True)
+save("crash", crash(), False)
+save("glass", glass(), False)
+save("tyre_burst", burst(), False)

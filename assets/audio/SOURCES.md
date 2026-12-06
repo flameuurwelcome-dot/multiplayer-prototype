@@ -13,4 +13,4 @@
 - Shell casing clinks, bullet hits and ricochets are synthesized by `tools/prepare_gun_audio.py`.
 - The sniper's shot, bolt and reload, the Admin Gun's shot, the scope click and the nuke are made from the recordings above by `tools/derive_audio.py`, which also synthesizes the basketball net swish.
 - audible-edge (Tom Haigh), [Car tire squeal skid loop](https://opengameart.org/content/car-tire-squeal-skid-loop) ([original](https://freesound.org/people/audible-edge/sounds/71739/)), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Resampled to 44.1 kHz and its ends blended into a seamless loop by `tools/build_car_audio.py`.
-- The cars' engines (three loops each at rising revs, on and off the throttle), the rolling noise on road, dirt and snow, the reverse gear's whine, the gear change and the turbo's blow-off are synthesized by `tools/build_car_audio.py`.
+- The cars' engines (three loops each at rising revs, on and off the throttle), the rolling noise on road, dirt and snow, the reverse gear's whine, the gear change, the turbo's blow-off, the crash, the breaking glass and the tyre burst are synthesized by `tools/build_car_audio.py`.

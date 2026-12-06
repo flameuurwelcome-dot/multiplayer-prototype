@@ -366,7 +366,7 @@ func _fire_as_host(peer_id: int, origin: Vector3, direction: Vector3, rounds := 
 				var prop := body as RigidBody3D
 				if not prop.freeze:
 					prop.apply_impulse(travel * float(spec.force), finish - prop.global_position)
-				props.shot_as_host(prop)
+				props.shot_as_host(prop, finish)
 			elif body is CharacterBody3D:
 				kind = Guns.Surface.ACTOR
 				var actor := body as CharacterBody3D

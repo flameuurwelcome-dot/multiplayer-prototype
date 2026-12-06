@@ -3,7 +3,8 @@ extends SceneTree
 ## Builds the car scenes (scenes/props/car.scn and drift_car.scn) from the parts that
 ## tools/build_cars.py made out of the downloaded models:
 ##   godot --path . --script res://tools/build_cars.gd -- SOURCE_DIR      (not headless)
-## A scene is a rigid body with two collision hulls, the body and the glass, and four hubs
+## A scene is one of Godot's vehicle bodies (VehicleBody3D; car.gd adds its wheel nodes) with
+## two collision hulls, the body and the glass, and four hubs
 ## ("FL Wheel", "FR Wheel", "BL Wheel", "BR Wheel"). A hub holds "Spin" (the wheel and the
 ## brake disc, which turn) and a caliper that does not. One wheel serves all four: mirrored
 ## on the right and scaled at the back.
@@ -46,7 +47,7 @@ const SURFACES := {
 const CARS := {
 	"car": {
 		"source": "sports_car", "paint": Color(0.015, 0.11, 0.42), "colours": {"seat": Color(0.4, 0.11, 0.035)},
-		"glass": {"GlassMat": [Color(0.06, 0.01, 0.01), 0.7], "WindowGlassMat": [Color(0.016, 0.02, 0.025), 0.42]},
+		"glass": {"GlassMat": [Color(0.06, 0.01, 0.01), 0.7, 0.0], "WindowGlassMat": [Color(0.016, 0.02, 0.025), 0.42, 1.0]},
 		"materials": {
 			"BodyMat": "paint", "BodyMat_BK": "gloss_black", "BodyGlossBlackMat": "gloss_black", "CarbonBlack": "carbon",
 			"MeshBlack": "plastic", "Chassis_Black": "black_metal", "TireMat": "rubber", "GomBlack": "rubber",
@@ -62,7 +63,7 @@ const CARS := {
 	},
 	"drift_car": {
 		"source": "concept_car", "paint": Color(0.55, 0.012, 0.012), "colours": {"seat": Color(0.2, 0.012, 0.008)},
-		"glass": {"Glass": [Color(0.016, 0.02, 0.025), 0.45]},
+		"glass": {"Glass": [Color(0.016, 0.02, 0.025), 0.45, 1.0]},
 		"materials": {
 			"Paint 1 Carmine": "paint", "Paint 2 Carmine": "dark_paint", "Material_2": "plastic", "Mechanical": "black_metal",
 			"Hardware": "metal", "Mirror": "chrome", "Headlight": "headlamp", "Brakelight": "tail_lamp",
@@ -97,12 +98,12 @@ func _build(kind: String, folder: String) -> void:
 	var looks := {} # one material per kind of surface, shared by every part of this car
 	var down := Vector3(0.0, -RIDE, 0.0)
 
-	var chassis := RigidBody3D.new()
+	var chassis := VehicleBody3D.new()
 	chassis.name = "chassis"
 	chassis.position = Vector3(0.0, RIDE, 0.0)
 	chassis.continuous_cd = true
 	chassis.contact_monitor = true
-	chassis.max_contacts_reported = 4
+	chassis.max_contacts_reported = 8
 	for index in facts.hulls.size():
 		var points := PackedVector3Array()
 		for point: Array in facts.hulls[index]:
@@ -210,6 +211,7 @@ func _look(kind: String, car: Dictionary, looks: Dictionary) -> ShaderMaterial:
 		material.shader = GLASS
 		material.set_shader_parameter("albedo", glass[0])
 		material.set_shader_parameter("clear", glass[1])
+		material.set_shader_parameter("breaks", glass[2]) # windows crack and fall out; lamp covers stay
 	else:
 		var surface: Array = SURFACES[kind]
 		material.shader = BODY

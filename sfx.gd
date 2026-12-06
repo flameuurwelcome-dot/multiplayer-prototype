@@ -32,7 +32,11 @@ const STREAMS := {
 	"scope": preload("res://assets/audio/guns/scope.wav"),
 	"nuke": preload("res://assets/audio/nuke.wav"),
 	"swish": preload("res://assets/audio/swish.wav"),
+	"car_crash": preload("res://assets/audio/cars/crash.wav"),
+	"glass_break": preload("res://assets/audio/cars/glass.wav"),
+	"tyre_burst": preload("res://assets/audio/cars/tyre_burst.wav"),
 }
+const CRASHES := ["car_crash", "glass_break", "tyre_burst"]
 
 static func play(parent: Node, sound: String, where: Vector3, strength := 1.0) -> void:
 	if not parent.is_inside_tree() or not STREAMS.has(sound):
@@ -62,6 +66,12 @@ static func play(parent: Node, sound: String, where: Vector3, strength := 1.0) -
 			player.max_db = 3.0
 			player.unit_size = 260.0
 			player.max_distance = 2000.0
+	elif sound in CRASHES:
+		# A wreck is heard across the yard, a tap only close by.
+		player.volume_db = -3.0 + linear_to_db(clampf(strength, 0.05, 1.0))
+		player.max_db = 3.0
+		player.unit_size = 9.0 + 9.0 * clampf(strength, 0.0, 1.0)
+		player.max_distance = 160.0
 	else:
 		player.volume_db = (-14.0 if sound == "impact" else -10.0) + linear_to_db(clampf(strength, 0.05, 1.0))
 		player.unit_size = 5.0

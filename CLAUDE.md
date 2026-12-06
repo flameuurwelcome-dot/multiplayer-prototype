@@ -64,11 +64,12 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `avatar_import_menu.gd`, `avatar_converter.gd`, `avatar_model.gd`, `avatar_rig.gd` | Player model picker and preview, Blender/SourceIO conversion, and animation retargeting for shared GLBs |
 | `avatar_workshop.gd`, `avatar_tools.gd` | Steam Workshop lookup, collections, required addons, and portable Blender/SteamCMD tools |
 | `items.gd` | Hotbar items (Hands, the Multi-Tool and its modes, the guns) and the pickup props you press E on |
-| `car.gd` | Sports Car and Drift Car (`SPECS`). The host runs each as a rigid body on four sprung wheels with an engine, a clutch that slips, an automatic gearbox (neutral, reverse), a limited-slip differential and tyres whose push depends on their slip and on the ground: slides come from the tyre forces, nothing is scripted. Also traction control, anti-lock brakes, the steering help in a slide, dents, tyre smoke, the wheel animation and self-righting |
+| `car.gd` | Sports Car and Drift Car (`SPECS`). Each is a Godot `VehicleBody3D` whose four `VehicleWheel3D`s only find the ground under the tyres; the host works out the rest from forces, four short steps per tick: wheels with their own weight on springs, dampers and anti-roll bars, tyres whose grip depends on slip, load, lean and the ground, front wheels that turn on their own inertia with the driver's hands as a torque on them, an engine, a clutch that slips, an automatic gearbox (neutral, reverse), differentials, anti-lock brakes, and traction and stability control on the car that has them. Slides come from the tyre forces, nothing is scripted. Also the damage (bent suspension, burst tyres, lost wheels, the engine, the radiator, the glass), tyre smoke, the wheel animation and self-righting |
+| `car_structure.gd` | A car's body as a soft structure: a grid of points through the car (6 across, 4 up, 10 along) that are pushed in for good and swing about that. The host crushes it against what the car is about to hit, pushing back only as hard as that part of the body can bear (`SIDES`: nose, tail, sides, roof, floor), and dents it afterwards for what it did not see coming. The same grid bends the picture (the two car shaders), the two collision hulls, the wheels' places and the glass |
 | `surfaces.gd` | What the ground under a tyre is (grip, drag, loose or hard, which rolling noise, dust colour): from the Terrain3D paint, a `surface` meta on the object, or a word in its name such as "Ice" or "Gravel" |
-| `car_audio.gd`, `assets/audio/cars/`, `tools/build_car_audio.py` | One car's engine, tyre and gearbox sounds on every computer. The engine is six loops that play in step (three revs, on and off the throttle), pitched to the rev counter. The Blender-Python script synthesizes all of it except the recorded tyre squeal |
-| `scenes/props/car.scn`, `scenes/props/drift_car.scn`, `tools/build_cars.py`, `tools/build_cars.gd`, `assets/vehicles/` | The two car scenes, written by the builder scripts from open models (sources in the scripts' headers). Do not edit the scenes by hand: change the scripts and run them again. The two shaders paint the body, light the brake lamps and push dents into the body and glass |
-| `props.gd`, `prop_effects.gd` | Spawned physics props (ragdoll, crate, ball, basketball, cars, bomb, nuke, pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, pickups, hoops and scores, bomb blasts and the nuke's shockwave; the explosion, mushroom cloud (`nuke_cloud.gdshader`, `nuke_wave.gdshader`) and smoke effects |
+| `car_audio.gd`, `assets/audio/cars/`, `tools/build_car_audio.py` | One car's engine, tyre and gearbox sounds on every computer. The engine is six loops that play in step (three revs, on and off the throttle), pitched to the rev counter. The Blender-Python script synthesizes all of it except the recorded tyre squeal, and also the crash, breaking-glass and tyre-burst sounds that `sfx.gd` plays (`-- <folder> --only crash` makes just those) |
+| `scenes/props/car.scn`, `scenes/props/drift_car.scn`, `tools/build_cars.py`, `tools/build_cars.gd`, `assets/vehicles/` | The two car scenes, written by the builder scripts from open models (sources in the scripts' headers). Do not edit the scenes by hand: change the scripts and run them again. The two shaders paint the body, light the brake lamps, bend the body and the glass with the structure's grid (that code is written out in both: keep them alike), wrinkle crumpled metal and crack the windows |
+| `props.gd`, `prop_effects.gd` | Spawned physics props (ragdoll, crate, ball, basketball, cars and the wheels that come off them, bomb, nuke, pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, pickups, hoops and scores, bomb blasts and the nuke's shockwave; the explosion, mushroom cloud (`nuke_cloud.gdshader`, `nuke_wave.gdshader`) and smoke effects |
 | `furniture_props.gd` | Furniture catalog entries, GLB models and compound collision shapes for each prop |
 | `prop_models.gd`, `tools/build_props.py` | Scanned Poly Haven props (wooden crate, cardboard box, barrel, propane tank, trash can, tyre, football, road barrier, floor sign, table, sofa): weight, collision shape and which ones explode. The Blender script downloads and converts them into `assets/props/`. Also builds the framed plain crate. |
 | `ragdoll_skin.gd`, `mannequin_look.gd` | Draws a ragdoll as the mannequin by moving its bones onto the eleven physics bodies each frame, and starts one in a character's current pose. The shell and joint materials shared by players, bots and ragdolls. |
@@ -83,7 +84,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `assets/` | Mannequin model (Quaternius, CC0), Space Mono font (OFL), credits, the sky photo |
 | `protogen.gd` | Secret player look: an original protogen-style robot (visor face, ears, tail) pinned to mannequin bones. Toggled by the faint switch at the very bottom of the Graphics menu (`settings.protogen`), sent to everyone in `_receive_state` |
 | `scenes/props/donut.scn` | Donut mesh, sprinkle instances, and compound collision |
-| `sfx.gd` | Recorded positional sounds, including the bomb blast. The host plays prop impacts and tool effects for everyone. Sources are in `assets/audio/SOURCES.md`. |
+| `sfx.gd` | Recorded positional sounds, including the bomb blast, and the cars' synthesized crash, glass and tyre-burst sounds. The host plays prop impacts and tool effects for everyone. Sources are in `assets/audio/SOURCES.md`. |
 | `tools/make_update.py` | Builds `dist/update-N.zip` + `dist/version.json` |
 | `export_presets.cfg` | Windows and Linux export presets (output in `builds/`) |
 
@@ -107,15 +108,18 @@ Static layouts live in scenes. Scripts handle session state, input, animation an
   `request_remove`, `begin_grab`/`end_grab(freeze)` in `props.gd`) and the host does it for everyone.
 - Chairs and cars share host-owned seat occupancy. Press E on a nearby seat to enter and E again to exit.
   The driver of a car sends throttle/steer/handbrake every physics frame (`send_drive_input`)
-  and the host runs the car's powertrain and tyres on its rigid chassis (`Car.apply_drive`).
+  and the host runs the car's wheels, tyres, steering and powertrain on its body (`Car.apply_drive`).
   Only the car body is synced; fifteen numbers ride along at the end of the pose
   (`Car.wheel_state`: steering, wheel heights and speeds, revs, throttle, gear, how hard the
   tyres slide, the surface, brake lamps) and every computer turns the wheels, lights the lamps
   and plays the sounds from them (`Car.animate`). The driver sits the way a chair is sat in
   (`seat`, `floor`, `recline` in `Car.SPECS`) with collision off on every computer.
-- A hard knock on a car's body leaves a dent (up to six, drawn by `car_body.gdshader`): the host
-  picks the place and depth from the contact (`_dent_from_contacts`) and tells everyone
-  (`_dent_car`); late joiners get the dents with the props.
+- Car damage is the host's. It crumples the body's structure (`car_structure.gd`), bends suspension, bursts
+  tyres, breaks wheels off (each becomes a prop of its own, kind `wheel_<car>_<0-3>`), hurts the engine and
+  the radiator and cracks the glass. Bullets burst tyres and break windows (`Car.shot`) and blasts dent the
+  body (`Car.blasted`). While a car's damage changes the host sends all of it, at most ten times a second
+  (`_car_damage` carrying `Car.damage_state`, 70 to 130 bytes), and late joiners get it with the props. The
+  host also has everyone play the crash, glass and tyre sounds (`_tell_of_car`).
 - Ragdolls are eleven bodies in a fixed order, built to the mannequin's joint positions. A knocked-out player
   (not while seated) drops as the prop kind `corpse_<peer ID>` in their color, created by the host with creator 0
   so Undo leaves it alone, and removed when they respawn or leave. Defeated bots become `bot_ragdoll`. Both start
@@ -207,9 +211,14 @@ has in memory, not what's on disk.
   spawns props and grabs one), `--test-client` (client grabs a prop, then checks tool
   launch, freeze and remove). Run the host with `--test-props` and the guest
   with `--test-client` together, starting the guest within a second: the host's test quits on its own.
-- `tools/test_car.gd` (headless; add `-- drift_car` for one car): drives each car on the test
-  grid with a pretend driver and prints the standing start and gear changes, braking, reverse,
-  a corner, a handbrake turn, a power slide, pulling away on snow and whether it rights itself.
+- `tools/test_car.gd` (headless; after `--` give `car` or `drift_car` and/or the parts to run: `drive`,
+  `handling`, `slides`, `crash`, `drops`, `cars`; nothing given runs everything for both cars, and two
+  copies can run side by side): a pretend driver on the test grid. Prints the standing start and gear
+  changes, braking, reverse, snow and self-righting; steady corners, a lane change and braking in a corner;
+  power slides, changes of direction and a handbrake turn on a skid pad it builds 400 m up; walls at 30 to
+  160 km/h, at an angle, backwards and sideways, and poles; drops onto the wheels, roof, nose and side, and
+  kerbs; crashes into a parked car. Each crash prints what is left of the car, and a line starting `!!` says
+  where a tyre burst or a wheel came off.
   `--test-bomb`: a bomb must survive lying still, a Launcher toss and being waved on the
   Gravity Gun, then go off when slammed down; prints how fast nearby props flew. Both play
   offline (no `--host` needed, so port 7777 can be in use by a copy of the game the owner is playing).
@@ -274,17 +283,23 @@ Backtick opens the sandbox console. Anyone can inspect the session or respawn.
 When host cheats were enabled in Game setup, the host can also set the time, toggle
 the clock, give themselves tools, clear props, or spawn named props.
 
-Cars: E to get in or out. W accelerates, S brakes and then reverses, A/D steer (in a slide the
-steering counter-steers for you), Space is the handbrake on the rear wheels. The gearbox is
-automatic; the bottom right shows the gear (N, R, 1-6), the revs and the speed. Grip depends on
+Cars: E to get in or out. W accelerates, S brakes and then reverses, A/D steer, Space is the handbrake
+on the rear wheels. The steering is a driver's hands on the wheel: A or D turns in as far as the front
+tyres grip, and with no key held the wheel runs back against a slide, so the car catches itself. The
+gearbox is automatic; the bottom right shows the gear (N, R, 1-6), the revs and the speed. Grip depends on
 what the tyres are on (road, grass, dirt, snow, ice). A car with nobody in it stops its engine and
-keeps its handbrake on. A car stuck on its roof flips back onto its wheels after 2.5 s. Hard
-knocks dent the body.
-Sports Car (the starter car; Q menu > Vehicles): rear-wheel drive with traction control and
-anti-lock brakes. Quick and tidy; the tail steps out a little under power.
-Drift Car (Q menu > Vehicles): more torque, a tight differential, more steering lock and hardly any
-traction control, with the driver in the middle. Floor it in a turn, or hold Space and steer, to
-swing the tail out, then keep the throttle down to hold the slide. The rear tyres smoke while they slide.
+keeps its handbrake on. A car stuck on its roof flips back onto its wheels after 2.5 s.
+Cars break. The body crumples where it is hit and stays that way, hard landings and kerbs burst tyres and
+bend the suspension, wheels come off (into a wall at about 100 km/h, or dropped 12 m), a crushed engine
+loses power and dies, a holed radiator steams until the engine boils, and the windows crack and fall out.
+Bullets burst tyres and break glass. A wreck stays a wreck: remove it and spawn another.
+Sports Car (the starter car; Q menu > Vehicles): rear-wheel drive with anti-lock brakes, traction control
+and stability control. Quick and tidy; the tail steps out a little under power.
+Drift Car (Q menu > Vehicles): more torque, a nearly locked differential, more steering lock, anti-lock
+brakes but no traction or stability control, and the driver in the middle. Floor it with A or D held and
+the tail swings out and stays out, about 25 degrees, for as long as both are held; let go of the steering
+and it straightens, press the other way and it swings across. Space with a steering key starts a slide
+too. The rear tyres smoke while they slide.
 Explosive Barrel and Propane Tank (Q menu > Explosives): shoot one and it blows up; a blast sets off the others nearby.
 Bomb (Q menu): smack it into something (drop it, slam it with the Gravity Gun, launch it at
 a wall) and it blows everything nearby away.
@@ -324,6 +339,14 @@ While `WINTER` is on the Range is snowed in, with a decorated tree 20 m north of
 - Fullscreen is a borderless window the size of the screen (`settings.apply_display`), not
   Godot's fullscreen modes. On the owner's PC both Godot fullscreen modes (even in an empty
   project) dropped to ~250 FPS with a 50 ms freeze every second while the window had focus.
+- Cars: a `VehicleBody3D` never sleeps while its `VehicleWheel3D`s are in the tree, so a car at rest takes
+  them out (`resting` in `car.gd`). `linear_velocity` read after `apply_impulse` in the same tick is the old
+  one; `PhysicsServer3D.body_get_state` has the new one. The contact impulses Godot reports are a tick late,
+  so `Car._knocked` goes by how the collision changed the body's velocity.
+- Timing physics: `Performance.TIME_PHYSICS_PROCESS` is the slowest tick of the last second, not the last
+  tick, and `Engine.time_scale` lengthens every physics step instead of running more of them. Time a tick
+  from the `physics_frame` signal to the next `process_frame`.
+- `tools/make_update.py` does not pack `.gdshaderinc` files, so shaders cannot share code through includes.
 
 ## Status (keep this short and current)
 
@@ -345,3 +368,8 @@ While `WINTER` is on the Range is snowed in, with a decorated tree 20 m north of
 - The Admin Gun, the nuke and the cars have only been tried on one PC (host and guest side by side), not over the internet.
 - The cars' sounds are synthesized and were checked by recording a test drive and measuring it (loudness, pitch
   against the revs, no clipping), not by ear. `ENGINE_DB` and its neighbours in `car_audio.gd` set the mix.
+  The crash, glass and tyre-burst sounds were only measured for loudness and clipping.
+- A car's soft body is one grid that bends the whole car. Doors, bonnets and bumpers do not come off, and
+  there is no fire or fuel. Figures from `tools/test_car.gd`: the Sports Car stops against a wall in 0.33 m
+  from 30 km/h, 0.60 m from 56 and 0.82 m from 100 (front wheels off); the Drift Car holds a 26 degree slide
+  flat out with a steering key held. Eight cars piling into a wall take about 3.5 ms per physics tick.
