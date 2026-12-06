@@ -187,6 +187,9 @@ To publish an update:
 2. Open the project in the editor once so new assets are imported into `.godot/imported`.
    The update zip needs that cache, and `.godot/` itself is gitignored.
 3. Run `python tools/make_update.py` from the project folder. Keep older update ZIPs available while GitHub caches their manifests.
+   It packs what is on disk, not what is committed: look at `git status` first. An open editor re-saves
+   `main.tscn`, `interface_theme.tres` and `assets/mannequin_grain.tres` in its own format when the game is
+   run from it; put the committed versions back (editor closed) or into the ZIP before publishing.
 4. Commit `version.txt` and `dist/`, then follow the push rule above.
 
 Starting with v51 the update ships the pinned Terrain3D Windows and Linux x86-64 binaries.
