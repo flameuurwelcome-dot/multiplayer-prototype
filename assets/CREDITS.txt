@@ -78,7 +78,18 @@ Car sounds
 The tyre squeal is "Car tire squeal skid loop" by audible-edge (Tom Haigh), CC BY 3.0
 https://opengameart.org/content/car-tire-squeal-skid-loop
 https://creativecommons.org/licenses/by/3.0/
-The engines and the other car sounds are synthesized by tools/build_car_audio.py.
+The Sports Car uses engine recordings by myeclecticself (CC0), kyles (CC0),
+and lmartins (CC BY 4.0).
+https://freesound.org/people/myeclecticself/sounds/585215/
+https://freesound.org/people/kyles/sounds/637181/
+https://freesound.org/people/lmartins/sounds/465453/
+The Drift Car uses engine recordings by Dan_AudioFile (CC BY 4.0) and editboy23 (CC0).
+https://freesound.org/people/Dan_AudioFile/sounds/614700/
+https://freesound.org/people/editboy23/sounds/496171/
+https://creativecommons.org/licenses/by/4.0/
+https://creativecommons.org/publicdomain/zero/1.0/
+The recordings were trimmed, filtered, pitch-matched, and edited into loops.
+The rolling, gear, turbo, and crash effects are synthesized by tools/build_car_audio.py.
 
 Wide Awake Market materials from Poly Haven, CC0 1.0
 Square Floor by Rob Tuytel — https://polyhaven.com/a/square_floor

@@ -1,12 +1,11 @@
 extends Node3D
 
 ## What one car sounds like, on every computer: its engine, its tyres and its gearbox.
-## The engine is three loops made at steady revs (LAYERS, tools/build_car_audio.py), each
-## on and off the throttle. All six start together and play in step: their pitch follows the
-## rev counter, and the mix is the two loops nearest in revs, by how far the throttle is open.
+## Engine recordings are looped at four RPMs, with separate load and coast takes.
+## Blend the two closest RPMs and use the throttle to mix load and coast.
 
-const LAYERS := [1100.0, 2600.0, 5600.0]
-const ENGINE_DB := 3.0
+const LAYERS := [950.0, 1800.0, 3300.0, 5600.0]
+const ENGINE_DB := -1.0
 const ROLL_DB := -5.0
 const SQUEAL_DB := -4.0
 const WHINE_DB := -4.0
@@ -21,6 +20,7 @@ var blow_off: AudioStreamPlayer3D # only on a turbocharged engine
 var rolls := {} # "road", "dirt", "snow" -> loop
 var ground := ""
 var alive := 0.0 # 0 with the engine stopped, 1 with it running
+var heard_rpm := 0.0
 var throttle := 0.0
 var gear := 0
 var boost := 0.0
@@ -34,7 +34,9 @@ static func _stream(file: String) -> AudioStream:
 func setup(sound: String, turbo: bool) -> void:
 	for layer in LAYERS.size():
 		for pedal: String in ["off", "on"]:
-			engine.append(_player(_stream("%s_%d_%s" % [sound, layer, pedal]), 9.0, 240.0))
+			var player := _player(_stream("%s_%d_%s" % [sound, layer, pedal]), 9.0, 240.0)
+			player.volume_db = -80.0
+			engine.append(player)
 	for kind: String in ["road", "dirt", "snow"]:
 		rolls[kind] = _stream("roll_" + kind)
 	roll = _player(rolls.road, 5.0, 90.0)
@@ -69,18 +71,20 @@ func drive(revs: float, redline: float, gas: float, new_gear: int, skid: float, 
 			for player in engine:
 				player.stop()
 	else:
+		var target_rpm := clampf(revs, 350.0, 9500.0)
 		if not engine[0].playing:
+			heard_rpm = target_rpm
 			for player in engine:
 				player.play()
-		var heard := clampf(revs, 350.0, 9500.0)
+		heard_rpm = lerpf(heard_rpm, target_rpm, 1.0 - exp(-24.0 * delta))
 		var place := 0.0
 		for layer in LAYERS.size() - 1:
-			if heard > LAYERS[layer]:
-				place = layer + clampf(log(heard / LAYERS[layer]) / log(LAYERS[layer + 1] / LAYERS[layer]), 0.0, 1.0)
+			if heard_rpm > LAYERS[layer]:
+				place = layer + clampf(log(heard_rpm / LAYERS[layer]) / log(LAYERS[layer + 1] / LAYERS[layer]), 0.0, 1.0)
 		var loud := alive * (0.42 + 0.58 * throttle) * (0.6 + 0.4 * clampf(revs / redline, 0.0, 1.0))
 		for layer in LAYERS.size():
 			var share := maxf(1.0 - absf(place - layer), 0.0) * loud
-			var pitch: float = heard / LAYERS[layer]
+			var pitch := clampf(heard_rpm / LAYERS[layer], 0.35, 2.0)
 			_mix(engine[layer * 2], share * (1.0 - throttle), ENGINE_DB, pitch, true)
 			_mix(engine[layer * 2 + 1], share * throttle, ENGINE_DB, pitch, true)
 

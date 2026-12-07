@@ -5,15 +5,9 @@ Needs numpy, which Blender bundles:
     blender -b --factory-startup --python tools/build_car_audio.py -- SOURCE_DIR
     blender -b --factory-startup --python tools/build_car_audio.py -- SOURCE_DIR --only crash
 
-Engines are synthesized. Each cylinder's firing is a pulse, heard as it is and ringing
-through a few fixed resonances (the exhaust and intake); cylinders and firings differ a
-little, and noise rides on the pulses. Every engine gets three loops at rising revs, each on and off the
-throttle; car_audio.gd plays them faster or slower to follow the rev counter. Every loop
-is LOOP seconds long, holds a whole number of engine cycles and starts on the same firing,
-so loops started together stay in step however the revs change and can be mixed freely.
-The rolling noises, the reverse gear's whine, the gear change and the turbo's blow-off are
-synthesized too, and so are the crash, the breaking glass and the tyre burst. The tyre
-squeal is a recording (see assets/audio/SOURCES.md).
+The rolling noises, gearbox whine, shifts, turbo blow-off, and crash effects
+are synthesized. The tyre squeal is a recording. Use prepare_engine_loops.py
+for the recorded engines (see assets/audio/SOURCES.md).
 """
 import os
 import sys
@@ -54,31 +48,6 @@ edit/loop_begin=0
 edit/loop_end=-1
 compress/mode=2
 """
-
-# revs each engine loop is made at; car_audio.gd has the same numbers. Multiples of 100,
-# so that LOOP seconds hold a whole number of cycles.
-LAYERS = [1100.0, 2600.0, 5600.0]
-LOOP = 2.4
-ENGINES = {
-    # A flat-crank V8: evenly spaced firings, a hard-edged, high note.
-    "v8": {
-        "fire": [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875],
-        "cylinders": [1.0, 0.84, 0.95, 0.78, 1.0, 0.9, 0.82, 0.96],
-        # resonance Hz, weight off the throttle, weight on it, ring time in seconds
-        "rings": [(95, 1.0, 1.0, 0.022), (210, 0.8, 0.9, 0.012), (480, 0.45, 0.75, 0.006), (1050, 0.18, 0.5, 0.0035),
-                  (2300, 0.05, 0.26, 0.002), (3900, 0.01, 0.1, 0.0012)],
-        "hiss": 0.3, "whistle": 0.0,
-    },
-    # A turbocharged straight six: smoother and lower, with the turbo's whistle under load.
-    "i6": {
-        "fire": [0.0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6],
-        "cylinders": [1.0, 0.9, 0.8, 0.97, 0.85, 0.92],
-        "rings": [(80, 1.0, 1.0, 0.03), (170, 0.85, 0.95, 0.016), (360, 0.45, 0.7, 0.008), (800, 0.16, 0.4, 0.004),
-                  (1700, 0.04, 0.2, 0.0025), (3000, 0.01, 0.06, 0.0015)],
-        "hiss": 0.45, "whistle": 0.05,
-    },
-}
-
 
 def save(name, data, loop):
     os.makedirs(OUT, exist_ok=True)
@@ -124,52 +93,6 @@ def wrap_filter(data, kernel):
         piece = kernel[start:start + count]
         folded[:len(piece)] += piece
     return np.fft.irfft(np.fft.rfft(data) * np.fft.rfft(folded), count)
-
-
-def engine(spec, revs):
-    """One engine at steady revs: returns its loop off the throttle and on it."""
-    count = int(round(LOOP * RATE))
-    cycles = int(round(revs * LOOP / 120.0))  # in one cycle (two turns) every cylinder fires once
-    cycle = LOOP / cycles
-    firing_hertz = len(spec["fire"]) / cycle
-    firings = np.zeros(count)
-    for turn in range(cycles):
-        for cylinder, part in enumerate(spec["fire"]):
-            strength = spec["cylinders"][cylinder] * (1.0 + rng.normal(0.0, 0.05))
-            at = ((turn + part) * cycle * (1.0 + rng.normal(0.0, 0.0015))) * RATE % count
-            first = int(at)
-            firings[first % count] += strength * (1.0 - (at - first))
-            firings[(first + 1) % count] += strength * (at - first)
-    time = np.arange(int(0.2 * RATE)) / RATE
-    hertz = np.maximum(np.fft.rfftfreq(count, 1.0 / RATE), 1.0)
-    # What lies well below the firing rate is the cylinders' unevenness: keep it as a burble, not a hum.
-    lumps = 1.0 / np.sqrt(1.0 + (0.6 * firing_hertz / hertz) ** 4)
-    noise = shaped_noise(count, band(500.0, 4200.0))
-    hiss = shaped_noise(count, band(900.0, 6500.0))
-    hiss = hiss / np.sqrt((hiss * hiss).mean())
-    loops = []
-    for load in (0.0, 1.0):
-        ring = np.zeros(len(time))
-        for at, idle, loaded, seconds in spec["rings"]:
-            ring += (idle + (loaded - idle) * load) * np.exp(-time / seconds) * np.sin(2.0 * np.pi * at * time)
-        note = np.fft.irfft(np.fft.rfft(wrap_filter(firings, ring)) * lumps, count)
-        # The firings themselves give the engine its pitch: a soft bump off the throttle, a sharper crack on it.
-        width = max(int((0.7 - 0.35 * load) / firing_hertz * RATE), 4)
-        crack = wrap_filter(firings, 0.5 - 0.5 * np.cos(2.0 * np.pi * np.arange(width) / width))
-        crack = crack - crack.mean()
-        # The rush of gas with each firing, and a steadier hiss from the intake.
-        rush = noise * wrap_filter(firings, np.exp(-time / (0.004 + 0.006 * (1.0 - load))))
-        note = note / np.sqrt((note * note).mean()) * 0.7 + crack / np.sqrt((crack * crack).mean()) * (0.4 + 0.5 * load) * min(1.0, revs / 3000.0)
-        rush = rush / np.sqrt((rush * rush).mean())
-        sound = note + rush * (0.1 + 0.3 * load) + hiss * spec["hiss"] * (0.04 + 0.1 * load) * (revs / LAYERS[-1])
-        if spec["whistle"] > 0.0 and load > 0.5:
-            turns = round(3400.0 * (revs / LAYERS[-1]) ** 0.5 * LOOP)  # a whole number of waves, so it loops
-            sound = sound + spec["whistle"] * (revs / LAYERS[-1]) * np.sin(2.0 * np.pi * turns * np.arange(count) / count)
-        # Under load the exhaust note is driven harder and its edges square off.
-        drive = 0.55 + 1.3 * load
-        sound = np.tanh(sound * drive)
-        loops.append(level(sound - sound.mean(), 0.2))
-    return loops
 
 
 def rolling(kind):
@@ -298,11 +221,6 @@ def burst():
 
 # "--only crash" (after the source folder) makes just the three crash sounds again.
 if "--only" not in sys.argv:
-    for name, spec in ENGINES.items():
-        for index, revs in enumerate(LAYERS):
-            off, on = engine(spec, revs)
-            save("%s_%d_off" % (name, index), off, True)
-            save("%s_%d_on" % (name, index), on, True)
     for kind in ("road", "dirt", "snow"):
         save("roll_" + kind, rolling(kind), True)
     save("gear_whine", whine(), True)
