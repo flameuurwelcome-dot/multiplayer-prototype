@@ -32,6 +32,7 @@ const MAP_SCENES := {
 	"market": "res://scenes/maps/market_world.scn",
 	"garage": "res://scenes/maps/garage_compiled.scn",
 	"range": "res://scenes/maps/range.scn",
+	"flat": "res://scenes/maps/flat.tscn",
 }
 const StudioWorld := preload("res://studio.gd")
 const GarageWorld := preload("res://garage.gd")

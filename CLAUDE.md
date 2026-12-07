@@ -48,6 +48,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `assets/range/terrain.tscn`, `range_terrain.gd` | Terrain3D regions and native loading for older exports |
 | `meadow.gd`, `meadow_particles.gdshader`, `meadow.gdshader` | GPU-planted curved grass. Terrain3D paint layers and slopes control placement |
 | `scenes/maps/market_world.scn`, `scenes/maps/studio.tscn` | Editable Wide Awake Market and Studio, including their fixtures and environment |
+| `scenes/maps/flat.tscn`, `flat.gd`, `flat_ground.gdshader`, `tools/build_flat.gd` | The Flat Test Map: level ground with no edges under the Range's sky, written by the builder script (run it again after changing it; it copies the sky out of `range.scn`). The ground is a `WorldBoundaryShape3D`; the picture is one 60 km sheet that `flat.gd` keeps under the camera, with a grid the shader draws from each pixel's place in the world (a line every 1, 10 and 100 m, yellow every kilometre) |
 | `scenes/maps/garage.scn`, `scenes/maps/garage_compiled.scn`, `garage.gd` | Editable garage source, compiled garage with baked lighting, and live shadows from moving objects |
 | `scenes/player/`, `scenes/props/` | Editable player, bot, vehicle, ragdoll, furniture and pickup templates. Chair `Seat` markers set hip position and recline |
 | `host_setup.gd`, `session_rules.gd`, `sandbox_console.gd` | Map and server setup, validated join rules, and the backtick console |
@@ -389,6 +390,10 @@ barely visible. The host spawns one donut near the spawn box with the starting i
 A basketball court with two hoops and two balls is on the test grid (southwest part, at x 96, z 44).
 While `WINTER` is on the Range is snowed in, with a decorated tree 20 m north of the spawn platform.
 
+Flat Test Map (pick it where the map is chosen when hosting): nothing but level grey ground in every
+direction, as grippy as a runway, with a yellow cross where you spawn. Made for the planes and for speed runs.
+Things start to shake many tens of kilometres from the middle: the game's numbers get coarse out there.
+
 ## Gotchas
 
 - Godot strips `_Loop` from animation names on import. The mannequin's animations are
@@ -443,6 +448,9 @@ While `WINTER` is on the Range is snowed in, with a decorated tree 20 m north of
 - The jet's effects and sounds are only made when there is a display, and `JetEffects.build` runs before the
   jet is in the tree, so nothing in it may use global transforms. The side of a `CylinderMesh` only uses the
   top half of its UVs (v from 0 to 0.5): the flame's shader goes by the vertex's height instead.
+- The Flat Test Map's `flat.gd` raises the camera's `far` to 30 km every frame, over the view distance
+  setting, so its ground reaches the horizon from the air (one sheet, so it costs nothing). `player.gd` sets
+  `far` from the setting every frame, so `flat.gd` runs after it (`process_priority`).
 
 ## Status (keep this short and current)
 
@@ -482,7 +490,8 @@ While `WINTER` is on the Range is snowed in, with a decorated tree 20 m north of
 - The F-16 has only been flown on one PC (host and guest side by side). It has no damage, weapons, fuel use
   or working instruments, its pilot walks away from any crash, and its sounds were measured (the delay, the
   Doppler shift, when the boom arrives), not judged by ear. The Range is too small for it: the terrain ends
-  512 m from the centre with only cloud beyond, and it gets there in seconds; there is no runway. Figures from
+  512 m from the centre with only cloud beyond, and it gets there in seconds; there is no runway. The Flat
+  Test Map has the room (it takes off there in about 390 m). Figures from
   `tools/test_jet.gd` (10.7 t with its pilot): in afterburner Mach 1.29 at 300 m (real 1.2) and 2.13 at 11 km
   (real 2.0); on dry power Mach 0.98 at 300 m and 1.17 at 11 km (real about 0.95, so a little generous);
   climbs 301 m/s (real about 250); pulls 9 g from about 440 kt and 7.4 g at 350 kt; turns 22 degrees a second

@@ -1,7 +1,7 @@
 extends RefCounted
 
 const MAPS := {"range": "Test Range", "market": "Wide Awake Market", "studio": "Soundstage Studio",
-	"garage": "Parking Garage"}
+	"garage": "Parking Garage", "flat": "Flat Test Map"}
 const INDOOR_MAPS := ["studio", "garage"]
 const TOGGLES := {
 	"guest_spawn": "Guests can spawn props",
