@@ -163,7 +163,7 @@ func hold_path(degrees: float, lean := 0.0) -> void:
 	input[1] = lean_to(lean)
 
 
-# The stick, side to side, that brings the wings to `lean` degrees (a full push asks for 324 degrees a second).
+# The stick, side to side, that brings the wings to `lean` degrees (a full push asks for 240 degrees a second).
 func lean_to(lean: float) -> float:
 	var rolling := rad_to_deg(-(jet.angular_velocity * jet.global_basis.orthonormalized()).z)
 	return clampf((lean - bank()) * 0.012 - rolling * 0.002, -1.0, 1.0)
@@ -431,7 +431,7 @@ func test_roll() -> void:
 		print("JET   roll at %.0f kt: best %.0f deg/s, first full roll in %.2f s, slip at most %.1f, g %.1f to %.1f; stopped at bank %.0f turning %.1f deg/s" % [
 				speed / KT, rad_to_deg(best), first, most_slip, least_g, most_g, bank(), rad_to_deg(-(jet.angular_velocity * jet.global_basis.orthonormalized()).z)])
 		scrap()
-	print("JET   (real: up to 324 deg/s asked for; about 240 reached)")
+	print("JET   (real: up to 324 deg/s asked for, about 240 reached; this one asks for 240)")
 
 
 func test_slow() -> void:

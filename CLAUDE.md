@@ -495,5 +495,6 @@ Things start to shake many tens of kilometres from the middle: the game's number
   `tools/test_jet.gd` (10.7 t with its pilot): in afterburner Mach 1.29 at 300 m (real 1.2) and 2.13 at 11 km
   (real 2.0); on dry power Mach 0.98 at 300 m and 1.17 at 11 km (real about 0.95, so a little generous);
   climbs 301 m/s (real about 250); pulls 9 g from about 440 kt and 7.4 g at 350 kt; turns 22 degrees a second
-  for 12 s; rolls 255 to 330 degrees a second; loops in 16 s; off the ground in 352 m at 171 kt; touches down
+  for 12 s; rolls 230 to 245 degrees a second, a full roll in 2 s (`ROLL_MOST` is 240: the real computer asks
+  for up to 324, which was too quick on keys); loops in 16 s; off the ground in 352 m at 171 kt; touches down
   at 140 kt and stops in 621 m; the wheels fold away in 4 s. One tick of its flight costs about 0.3 ms.
