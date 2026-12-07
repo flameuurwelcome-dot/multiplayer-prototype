@@ -162,8 +162,8 @@ static var _flash_material: StandardMaterial3D
 static var _tracer_material: StandardMaterial3D
 static var _tracer_mesh: CylinderMesh
 static var _casing_meshes := {}
-static var _holes: Array[Node3D] = []
-static var _casings: Array[Node3D] = []
+static var _hole_ids: Array[int] = []
+static var _casing_ids: Array[int] = []
 
 
 # The numbers for a gun or a held tool ({} for anything else, like Hands).
@@ -390,10 +390,10 @@ static func _hole(parent: Node, where: Vector3, normal: Vector3) -> void:
 	var up := normal.normalized()
 	var side := up.cross(Vector3.FORWARD if absf(up.z) < 0.9 else Vector3.RIGHT).normalized()
 	decal.global_transform = Transform3D(Basis(side, up, side.cross(up)).rotated(up, randf() * TAU), where)
-	_holes.append(decal)
-	while _holes.size() > MAX_HOLES:
-		var old: Node3D = _holes.pop_front()
-		if is_instance_valid(old):
+	_hole_ids.append(decal.get_instance_id())
+	while _hole_ids.size() > MAX_HOLES:
+		var old := instance_from_id(_hole_ids.pop_front()) as Node3D
+		if old:
 			old.queue_free()
 	var fade := decal.create_tween()
 	fade.tween_interval(40.0)
@@ -547,9 +547,9 @@ static func throw_debris(parent: Node, mesh: Mesh, material: Material, where: Tr
 	debris.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.get_tree().root.add_child(debris)
 	debris.global_transform = where
-	_casings.append(debris)
-	while _casings.size() > MAX_CASINGS:
-		var old: Node3D = _casings.pop_front()
-		if is_instance_valid(old):
+	_casing_ids.append(debris.get_instance_id())
+	while _casing_ids.size() > MAX_CASINGS:
+		var old := instance_from_id(_casing_ids.pop_front()) as Node3D
+		if old:
 			old.queue_free()
 	return debris
