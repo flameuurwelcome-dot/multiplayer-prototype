@@ -12,7 +12,6 @@ uniform sampler2D lattices : filter_nearest, repeat_disable;
 instance uniform vec4 lattice = vec4(0.0, 0.0, 0.0, -1.0);
 instance uniform vec3 lattice_scale = vec3(1.0);
 instance uniform vec4 cracks = vec4(0.0); // windscreen, rear window, left, right: 0 whole, 1 gone
-instance uniform vec2 pane_split = vec2(-0.7, 0.6); // where along the car the windscreen ends and the rear window starts
 
 const ivec3 GRID = ivec3(6, 4, 10);
 
@@ -28,15 +27,21 @@ vec2 scatter(vec2 cell) {
 }
 
 void vertex() {
-	if (VERTEX.z < pane_split.x) {
+	// Which pane this is, as tools/build_cars.gd wrote it into the mesh: 0 the windscreen,
+	// 1 the rear window, 2 and 3 the side windows, 4 a lamp cover.
+	int pane = int(UV.x * 4.0 + 0.5);
+	if (pane == 0) {
 		cracked = cracks.x;
 		across = vec2(VERTEX.x, VERTEX.y * 0.8 + VERTEX.z * 0.6);
-	} else if (VERTEX.z > pane_split.y) {
+	} else if (pane == 1) {
 		cracked = cracks.y;
 		across = vec2(VERTEX.x, VERTEX.y * 0.8 - VERTEX.z * 0.6);
-	} else {
-		cracked = VERTEX.x < 0.0 ? cracks.z : cracks.w;
+	} else if (pane < 4) {
+		cracked = pane == 2 ? cracks.z : cracks.w;
 		across = vec2(VERTEX.z, VERTEX.y);
+	} else {
+		cracked = 0.0;
+		across = VERTEX.xy;
 	}
 	cracked *= breaks;
 	if (lattice.w >= 0.0) {

@@ -1,7 +1,9 @@
 extends RefCounted
 
 ## What the ground under a tyre is made of, and how a tyre behaves on it.
-## grip: share of a dry-asphalt tyre's hold. roll: rolling resistance (force per load).
+## grip: static friction, as a share of dry asphalt's. slide: the friction of rubber that
+## slides fast over it, as a share of its static friction. stribeck: the sliding speed (m/s)
+## over which the one falls to the other. roll: rolling resistance (force per load).
 ## loose: 0 for a hard surface, 1 for one the tyre digs into, where the most hold comes at
 ## more wheelspin and a sliding tyre keeps nearly all of it (a spinning wheel on gravel or
 ## snow still pushes). sound: which rolling noise plays. dust: colour of what the tyres throw up.
@@ -9,19 +11,19 @@ extends RefCounted
 enum { ASPHALT, CONCRETE, SMOOTH, METAL, WOOD, GRASS, DIRT, ROCK, SNOW, PACKED_SNOW, ICE, SAND, PROP }
 
 const TYPES := [
-	{"name": "asphalt", "grip": 1.0, "roll": 0.013, "loose": 0.0, "sound": "road", "dust": Color(0.86, 0.86, 0.86, 0.5)},
-	{"name": "concrete", "grip": 0.96, "roll": 0.013, "loose": 0.0, "sound": "road", "dust": Color(0.86, 0.86, 0.86, 0.5)},
-	{"name": "smooth floor", "grip": 0.86, "roll": 0.011, "loose": 0.0, "sound": "road", "dust": Color(0.86, 0.86, 0.86, 0.5)},
-	{"name": "metal", "grip": 0.7, "roll": 0.011, "loose": 0.0, "sound": "road", "dust": Color(0.86, 0.86, 0.86, 0.4)},
-	{"name": "wood", "grip": 0.8, "roll": 0.016, "loose": 0.0, "sound": "road", "dust": Color(0.86, 0.86, 0.86, 0.4)},
-	{"name": "grass", "grip": 0.58, "roll": 0.06, "loose": 0.7, "sound": "dirt", "dust": Color(0.42, 0.36, 0.24, 0.45)},
-	{"name": "dirt", "grip": 0.66, "roll": 0.045, "loose": 1.0, "sound": "dirt", "dust": Color(0.52, 0.42, 0.3, 0.55)},
-	{"name": "rock", "grip": 0.82, "roll": 0.025, "loose": 0.2, "sound": "dirt", "dust": Color(0.6, 0.58, 0.55, 0.45)},
-	{"name": "snow", "grip": 0.48, "roll": 0.035, "loose": 1.0, "sound": "snow", "dust": Color(0.96, 0.97, 1.0, 0.6)},
-	{"name": "packed snow", "grip": 0.55, "roll": 0.022, "loose": 0.7, "sound": "snow", "dust": Color(0.93, 0.94, 0.97, 0.55)},
-	{"name": "ice", "grip": 0.13, "roll": 0.009, "loose": 0.0, "sound": "snow", "dust": Color(0.9, 0.95, 1.0, 0.3)},
-	{"name": "sand", "grip": 0.5, "roll": 0.14, "loose": 1.0, "sound": "dirt", "dust": Color(0.78, 0.7, 0.5, 0.55)},
-	{"name": "prop", "grip": 0.8, "roll": 0.02, "loose": 0.0, "sound": "road", "dust": Color(0.86, 0.86, 0.86, 0.4)},
+	{"name": "asphalt", "grip": 1.0, "slide": 0.84, "stribeck": 6.0, "roll": 0.013, "loose": 0.0, "sound": "road", "dust": Color(0.86, 0.86, 0.86, 0.5)},
+	{"name": "concrete", "grip": 0.96, "slide": 0.84, "stribeck": 6.0, "roll": 0.013, "loose": 0.0, "sound": "road", "dust": Color(0.86, 0.86, 0.86, 0.5)},
+	{"name": "smooth floor", "grip": 0.86, "slide": 0.75, "stribeck": 5.0, "roll": 0.011, "loose": 0.0, "sound": "road", "dust": Color(0.86, 0.86, 0.86, 0.5)},
+	{"name": "metal", "grip": 0.7, "slide": 0.7, "stribeck": 4.0, "roll": 0.011, "loose": 0.0, "sound": "road", "dust": Color(0.86, 0.86, 0.86, 0.4)},
+	{"name": "wood", "grip": 0.8, "slide": 0.75, "stribeck": 5.0, "roll": 0.016, "loose": 0.0, "sound": "road", "dust": Color(0.86, 0.86, 0.86, 0.4)},
+	{"name": "grass", "grip": 0.58, "slide": 0.9, "stribeck": 5.0, "roll": 0.06, "loose": 0.7, "sound": "dirt", "dust": Color(0.42, 0.36, 0.24, 0.45)},
+	{"name": "dirt", "grip": 0.66, "slide": 0.95, "stribeck": 5.0, "roll": 0.045, "loose": 1.0, "sound": "dirt", "dust": Color(0.52, 0.42, 0.3, 0.55)},
+	{"name": "rock", "grip": 0.82, "slide": 0.82, "stribeck": 6.0, "roll": 0.025, "loose": 0.2, "sound": "dirt", "dust": Color(0.6, 0.58, 0.55, 0.45)},
+	{"name": "snow", "grip": 0.48, "slide": 0.92, "stribeck": 4.0, "roll": 0.035, "loose": 1.0, "sound": "snow", "dust": Color(0.96, 0.97, 1.0, 0.6)},
+	{"name": "packed snow", "grip": 0.55, "slide": 0.85, "stribeck": 4.0, "roll": 0.022, "loose": 0.7, "sound": "snow", "dust": Color(0.93, 0.94, 0.97, 0.55)},
+	{"name": "ice", "grip": 0.13, "slide": 0.6, "stribeck": 2.0, "roll": 0.009, "loose": 0.0, "sound": "snow", "dust": Color(0.9, 0.95, 1.0, 0.3)},
+	{"name": "sand", "grip": 0.5, "slide": 0.97, "stribeck": 5.0, "roll": 0.14, "loose": 1.0, "sound": "dirt", "dust": Color(0.78, 0.7, 0.5, 0.55)},
+	{"name": "prop", "grip": 0.8, "slide": 0.78, "stribeck": 5.0, "roll": 0.02, "loose": 0.0, "sound": "road", "dust": Color(0.86, 0.86, 0.86, 0.4)},
 ]
 # Terrain3D paint layers of the Range, in the order of its texture list.
 const TERRAIN := [GRASS, DIRT, ROCK, SNOW]

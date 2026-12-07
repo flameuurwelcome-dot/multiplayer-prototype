@@ -65,11 +65,11 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `avatar_import_menu.gd`, `avatar_converter.gd`, `avatar_model.gd`, `avatar_rig.gd` | Player model picker and preview, Blender/SourceIO conversion, and animation retargeting for shared GLBs |
 | `avatar_workshop.gd`, `avatar_tools.gd` | Steam Workshop lookup, collections, required addons, and portable Blender/SteamCMD tools |
 | `items.gd` | Hotbar items (Hands, the Multi-Tool and its modes, the guns) and the pickup props you press E on |
-| `car.gd` | Sports Car and Drift Car (`SPECS`). Each is a Godot `VehicleBody3D` whose four `VehicleWheel3D`s only find the ground under the tyres; the host works out the rest from forces, four short steps per tick: wheels with their own weight on springs, dampers and anti-roll bars, tyres whose grip depends on slip, load, lean and the ground, front wheels that turn on their own inertia with the driver's hands as a torque on them, an engine, a clutch that slips, an automatic gearbox (neutral, reverse), differentials, anti-lock brakes, and traction and stability control on the car that has them. Slides come from the tyre forces, nothing is scripted. Also the damage (bent suspension, burst tyres, lost wheels, the engine, the radiator, the glass), tyre smoke, the wheel animation and self-righting |
+| `car.gd` | Sports Car and Drift Car (`SPECS`). Each is a Godot `VehicleBody3D` whose four `VehicleWheel3D`s only find the ground under the tyres; the host works out the rest from forces, four short steps per tick: wheels with their own weight on springs, dampers and anti-roll bars, brush tyres (static friction where the contact patch still sticks, sliding friction where it slides, falling as the rubber slides faster; less grip per newton under load; lean; the ground), an engine, a clutch that slips, an automatic gearbox (neutral, reverse), differentials (open, limited slip, welded, a viscous coupling between the axles) and brakes. The keys are final, by the owner's order: A/D turn the front wheels at a fixed rate (`steer_speed`), W/S push a pedal to the floor (`PEDAL_DOWN`), and nothing reads the car's state to change what was asked for. No anti-lock brakes, traction control, stability control or steering help: do not add any. Also the damage (bent suspension, burst tyres, lost wheels, the engine, the radiator, the glass), tyre smoke, the wheel and steering-wheel animation and self-righting |
 | `car_structure.gd` | A car's body as a soft structure: a grid of points through the car (6 across, 4 up, 10 along) that are pushed in for good and swing about that. The host crushes it against what the car is about to hit, pushing back only as hard as that part of the body can bear (`SIDES`: nose, tail, sides, roof, floor), and dents it afterwards for what it did not see coming. The same grid bends the picture (the two car shaders), the two collision hulls, the wheels' places and the glass |
-| `surfaces.gd` | What the ground under a tyre is (grip, drag, loose or hard, which rolling noise, dust colour): from the Terrain3D paint, a `surface` meta on the object, or a word in its name such as "Ice" or "Gravel" |
+| `surfaces.gd` | What the ground under a tyre is (grip, how much of it is left to a tyre that slides (`slide`) and how fast it has to slide to lose it (`stribeck`), drag, loose or hard, which rolling noise, dust colour): from the Terrain3D paint, a `surface` meta on the object, or a word in its name such as "Ice" or "Gravel" |
 | `car_audio.gd`, `assets/audio/cars/`, `tools/prepare_engine_loops.py`, `tools/build_car_audio.py` | One car's engine, tyre and gearbox sounds on every computer. The engine is recordings of real cars (FlimLick put them in): eight loops for each car, at four revs (`LAYERS`), on and off the throttle; the two nearest revs are blended, pitched to the rev counter, and the throttle mixes the two takes. `prepare_engine_loops.py` cuts those loops from the Freesound originals (FFmpeg, NumPy, SciPy). The Blender-Python script synthesizes the rolling noise, reverse whine, gear change and turbo blow-off (the tyre squeal is a recording), and also the crash, breaking-glass and tyre-burst sounds that `sfx.gd` plays (`-- <folder> --only crash` makes just those) |
-| `scenes/props/car.scn`, `scenes/props/drift_car.scn`, `tools/build_cars.py`, `tools/build_cars.gd`, `assets/vehicles/` | The two car scenes, written by the builder scripts from open models (sources in the scripts' headers). Do not edit the scenes by hand: change the scripts and run them again. The two shaders paint the body, light the brake lamps, bend the body and the glass with the structure's grid (that code is written out in both: keep them alike), wrinkle crumpled metal and crack the windows |
+| `scenes/props/car.scn`, `scenes/props/drift_car.scn`, `tools/build_cars.py`, `tools/build_cars.gd`, `assets/vehicles/`, `assets/vehicles/cars/` | The two car scenes, written by the builder scripts from two fan-made models with cabins that the open game Stunt Rally uses, wearing those models' own textures (`assets/vehicles/cars/`): a Lamborghini Veneno by hasapeta (CC BY) and a Subaru Impreza WRX STI by lubomircenovsky (CC BY-SA 3.0). The game only ever calls them Sports Car and Drift Car. Do not edit the scenes by hand; to rebuild, follow the three steps in the header of `build_cars.py` (download into a folder outside the project, Blender, then `build_cars.gd`). The scene has the steering wheel as a node of its own (`Steering`, turned by `Car.animate`) and each piece of glass knows its pane (windscreen, rear window, left, right, or a lamp cover that never breaks). The two shaders paint the body over the model's texture, light the lamps, bend the body and the glass with the structure's grid (that code is written out in both: keep them alike), wrinkle crumpled metal and crack the windows |
 | `plane.gd` | The Cessna 172 (kind `plane`): a plain `RigidBody3D` that the host flies from forces every tick, with no flying mode. Wing, tailplane and fin are 21 strips of a lifting line (lift, induced drag, the wing's wash on the tail, the stall and the spin all come out of one sum); a blade-element propeller with its slipstream; an engine; the fuselage; three sprung legs whose tyres grip by `surfaces.gd`. The keys are a pilot who only moves the yoke, pedals, throttle, flaps, brakes and trim wheel. While `Flight.careful` is on (always, in the game) that pilot keeps the wings where they were left, steadies the nose, eases a pull off before the wing stalls and trims forward when it flies too slowly. Its header says which numbers are measured from the model and which are the real aeroplane's |
 | `plane_audio.gd`, `assets/audio/plane/`, `tools/build_plane_audio.py` | The plane's sounds on every computer: three engine loops pitched to the revs, wind, wheel rumble and a stall horn. The Blender-Python script synthesizes them |
 | `scenes/props/plane.scn`, `tools/build_plane.py`, `tools/build_plane.gd`, `assets/vehicles/plane/` | The plane's scene, written by the builder scripts from FlightGear's Cessna 172P (GNU GPL v2; the licence is beside the textures). The Python script also measures what `plane.gd` flies it with (wing and tail strips, propeller blades, fuselage, wheels, hinges; kept on the body as the meta `facts`). Do not edit the scene by hand |
@@ -121,7 +121,8 @@ Static layouts live in scenes. Scripts handle session state, input, animation an
   (`Car.wheel_state`: steering, wheel heights and speeds, revs, throttle, gear, how hard the
   tyres slide, the surface, brake lamps) and every computer turns the wheels, lights the lamps
   and plays the sounds from them (`Car.animate`). The driver sits the way a chair is sat in
-  (`seat`, `floor`, `recline` in `Car.SPECS`) with collision off on every computer.
+  (`seat`, `floor`, `recline` in `Car.SPECS`; `eye` and `head` place the first-person camera) with collision
+  off on every computer.
 - Car damage is the host's. It crumples the body's structure (`car_structure.gd`), bends suspension, bursts
   tyres, breaks wheels off (each becomes a prop of its own, kind `wheel_<car>_<0-3>`), hurts the engine and
   the radiator and cracks the glass. Bullets burst tyres and break windows (`Car.shot`) and blasts dent the
@@ -247,10 +248,13 @@ has in memory, not what's on disk.
   launch, freeze and remove). Run the host with `--test-props` and the guest
   with `--test-client` together, starting the guest within a second: the host's test quits on its own.
 - `tools/test_car.gd` (headless; after `--` give `car` or `drift_car` and/or the parts to run: `drive`,
-  `handling`, `slides`, `crash`, `drops`, `cars`; nothing given runs everything for both cars, and two
-  copies can run side by side): a pretend driver on the test grid. Prints the standing start and gear
-  changes, braking, reverse, snow and self-righting; steady corners, a lane change and braking in a corner;
-  power slides, changes of direction and a handbrake turn on a skid pad it builds 400 m up; walls at 30 to
+  `handling`, `slides`, `keys`, `crash`, `drops`, `cars`; nothing given runs everything for both cars (over
+  ten minutes a car), and two copies can run side by side): a pretend driver on the test grid. Prints the
+  standing start and gear changes, braking, reverse, snow and self-righting; steady corners with the steering
+  tapped and with the key held down, lane changes and braking in a corner; power slides, changes of direction
+  and a handbrake turn with the keys held down, on a skid pad it builds 400 m up (most of those end in a
+  spin: nothing catches a slide but the driver); `keys` drives the way a player has to, in taps: flat out in
+  a straight line, then a slide held with opposite lock and the throttle; walls at 30 to
   160 km/h, at an angle, backwards and sideways, and poles; drops onto the wheels, roof, nose and side, and
   kerbs; crashes into a parked car. Each crash prints what is left of the car, and a line starting `!!` says
   where a tyre burst or a wheel came off.
@@ -334,22 +338,29 @@ When host cheats were enabled in Game setup, the host can also set the time, tog
 the clock, give themselves tools, clear props, or spawn named props.
 
 Cars: E to get in or out. W accelerates, S brakes and then reverses, A/D steer, Space is the handbrake
-on the rear wheels. The steering is a driver's hands on the wheel: A or D turns in as far as the front
-tyres grip, and with no key held the wheel runs back against a slide, so the car catches itself. The
-gearbox is automatic; the bottom right shows the gear (N, R, 1-6), the revs and the speed. Grip depends on
-what the tyres are on (road, grass, dirt, snow, ice). A car with nobody in it stops its engine and
-keeps its handbrake on. A car stuck on its roof flips back onto its wheels after 2.5 s.
+on the rear wheels. The keys are final. A or D turns the front wheels towards full lock for as long as it
+is held, as fast as a driver turns a steering wheel, and with no key they run back to the middle. W and S
+push their pedal to the floor in about a third of a second. Nothing helps: no anti-lock brakes, no traction
+or stability control, and no steering that eases off at speed or catches a slide. So the cars are driven in
+taps: a short tap of A or D at speed and a held key only when slow, opposite lock by hand when the tail
+comes round, W let go to get grip back. Held down at speed, the steering ploughs the car straight on or
+spins it, and S locks the wheels on anything slippery. The gearbox is automatic; the bottom right shows the
+gear (N, R, 1-7), the revs and the speed. Grip depends on what the tyres are on (road, grass, dirt, snow,
+ice), and a tyre that slides grips less than one that holds. A car with nobody in it stops its engine and
+keeps its handbrake on. A car stuck on its roof flips back onto its wheels after 2.5 s. F5 switches to the
+driver's seat: both cars have a cabin with a dashboard and a steering wheel that turns.
 Cars break. The body crumples where it is hit and stays that way, hard landings and kerbs burst tyres and
-bend the suspension, wheels come off (into a wall at about 100 km/h, or dropped 12 m), a crushed engine
+bend the suspension, wheels come off (into a wall at 100 to 160 km/h, or dropped 12 m), a crushed engine
 loses power and dies, a holed radiator steams until the engine boils, and the windows crack and fall out.
 Bullets burst tyres and break glass. A wreck stays a wreck: remove it and spawn another.
-Sports Car (the starter car; Q menu > Vehicles): rear-wheel drive with anti-lock brakes, traction control
-and stability control. Quick and tidy; the tail steps out a little under power.
-Drift Car (Q menu > Vehicles): more torque, a nearly locked differential, more steering lock, anti-lock
-brakes but no traction or stability control, and the driver in the middle. Floor it with A or D held and
-the tail swings out and stays out, about 25 degrees, for as long as both are held; let go of the steering
-and it straightens, press the other way and it swings across. Space with a steering key starts a slide
-too. The rear tyres smoke while they slide.
+Sports Car (the starter car; Q menu > Vehicles): a low supercar with its engine behind the seats,
+all-wheel drive, seven gears and downforce; 100 km/h in 3 s. It runs straight flat out. W floored with the
+wheels turned spins it, and Space swings the tail round (the handbrake opens its centre coupling).
+Drift Car (Q menu > Vehicles): a turbocharged saloon with rear-wheel drive, a welded differential, quick
+steering and a lot of lock (54 degrees). W floored spins the rear wheels through first and second gear, and
+the car then goes where it likes unless the nose is kept straight in taps. Floor it with A or D held and the
+tail swings out; it stays out only while the driver holds it there with opposite lock and the throttle.
+Space with a steering key starts a slide too. The rear tyres smoke while they slide.
 Cessna 172 (Q menu > Vehicles): E by the cabin to get in or out. W pushes the nose down and S pulls it up,
 A/D roll it (and steer it on the ground), Z/C are the rudder pedals, Shift/Ctrl move the throttle, F/R lower
 and raise the flaps a notch (10, 20, 30 degrees), Space is the wheel brakes. The engine starts when you get
@@ -425,6 +436,12 @@ Things start to shake many tens of kilometres from the middle: the game's number
   tick, and `Engine.time_scale` lengthens every physics step instead of running more of them. Time a tick
   from the `physics_frame` signal to the next `process_frame`.
 - `tools/make_update.py` does not pack `.gdshaderinc` files, so shaders cannot share code through includes.
+- A car's `seat` (`Car.SPECS`) is the top of the cushion: `player_stride.gd` puts the hips about 0.1 m above
+  it and leans only the spine back, so the head ends up higher than the numbers suggest. Check a new cabin
+  with a picture from outside. The player's node does not turn with the car it sits in, so the first-person
+  camera's step back (`head`) is turned by the car's basis in `player.gd`.
+- Car glass: `tools/build_cars.gd` gives every glass triangle its pane in the first number of its UV (0
+  windscreen, 0.25 rear window, 0.5 left, 0.75 right, 1 a lamp cover) and `car_glass.gdshader` cracks by it.
 - The plane's body has `can_sleep` off: Godot's own falling asleep fights the impulses of its legs. `plane.gd`
   puts it to sleep itself (nobody aboard, propeller stopped, still for 1.5 s) and wakes it when the ground
   under a wheel changes.
@@ -483,10 +500,25 @@ Things start to shake many tens of kilometres from the middle: the game's number
   with a dead engine (book 9), rolls 44 to 55 degrees a second, off the ground in 125 m with flaps 20 and S
   held, stops 155 m after touching down at 50 kt. With the pilot's care on it will not fly slower than about
   56 kt clean in the air, so a player cannot stall or spin it by holding keys.
+- The cars' driving was rewritten on 7 December 2026 because the owner asked for inputs that are final and
+  no assists; he has not driven the result yet. It is hard on a keyboard on purpose. If he finds it too
+  hard, the knobs are `steer_speed`, `PEDAL_DOWN`, the tyres' `grip` and `bite`, the grounds' `slide`, and
+  the Drift Car's torque: not an assist. He asked for BeamNG's code to be taken as the model; none of its
+  code was used, only what BeamNG documents (how its tyres' friction is described, steering that moves at a
+  rate), on top of textbook vehicle dynamics.
 - A car's soft body is one grid that bends the whole car. Doors, bonnets and bumpers do not come off, and
-  there is no fire or fuel. Figures from `tools/test_car.gd`: the Sports Car stops against a wall in 0.33 m
-  from 30 km/h, 0.60 m from 56 and 0.82 m from 100 (front wheels off); the Drift Car holds a 26 degree slide
-  flat out with a steering key held. Eight cars piling into a wall take about 3.5 ms per physics tick.
+  there is no fire or fuel. Figures from `tools/test_car.gd`. Sports Car (1560 kg): 100 km/h in 3.0 s, stops
+  from 114 km/h in 61 m with the front wheels close to locking, corners at 1.0 g with the steering tapped
+  and 0.85 g ploughing with the key held down; against a wall it stops in 0.27 m from 30 km/h, 0.44 m from
+  56, 0.77 m from 100 (front wheels pushed back, radiator holed) and 1.16 m from 160 (front wheels off).
+  Drift Car (1390 kg): 100 km/h in 5.9 s with the rear wheels spinning most of the way, corners at 0.8 to
+  0.9 g; against a wall 0.20 m from 30 km/h, 0.55 m from 56 and 0.82 m from 100 (front wheels off, engine
+  dead). The test's key-tapping driver keeps both straight flat out and holds a slide of 17 degrees in the
+  Sports Car and 28 degrees in the Drift Car; with the keys simply held down both spin.
+- Both cars are recognisable real cars (fan-made models, credited in `assets/CREDITS.txt`). The Drift Car's
+  model is CC BY-SA, so the changed copy in the game is too. In first person the driver's own body is not
+  drawn, so the seat he sits on shows. A player wearing a tall imported model has its head through the
+  roof; the mannequin fits.
 - The F-16 has only been flown on one PC (host and guest side by side). It has no damage, weapons, fuel use
   or working instruments, its pilot walks away from any crash, and its sounds were measured (the delay, the
   Doppler shift, when the boom arrives), not judged by ear. The Range is too small for it: the terrain ends

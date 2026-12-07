@@ -1,5 +1,6 @@
 shader_type spatial;
-// Every solid part of a car: paint under a clear coat, trim, rubber, metal, lamps.
+// Every solid part of a car: paint under a clear coat, the cabin, rubber, metal, lamps.
+// A surface is a colour, or a colour times the model's own texture.
 // The body is bent by the car's structure (car_structure.gd): a grid of points through the
 // car, 6 across, 4 up and 10 along, each with how far it has been pushed. Every car's grid
 // is one row of a small texture all cars share (`lattices`), and every vertex moves with the
@@ -9,12 +10,14 @@ shader_type spatial;
 // (car_glass.gdshader bends the same way: keep the two alike.)
 
 uniform vec3 albedo : source_color = vec3(0.5);
+uniform sampler2D albedo_map : source_color, hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float metallic : hint_range(0.0, 1.0) = 0.0;
 uniform float roughness : hint_range(0.0, 1.0) = 0.5;
 uniform float coat : hint_range(0.0, 1.0) = 0.0;
 uniform float glow = 0.0; // lamps: how brightly the colour shines
 uniform float brake_glow = 0.0; // added while the driver brakes
 uniform float painted : hint_range(0.0, 1.0) = 0.0; // takes the car's own paint colour
+uniform float red_lamps : hint_range(0.0, 1.0) = 0.0; // the red parts of the texture are the tail lamps
 uniform sampler2D lattices : filter_nearest, repeat_disable;
 
 instance uniform vec4 paint : source_color = vec4(0.0); // rgb, and how much of it (0 keeps the model's)
@@ -107,7 +110,8 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 colour = mix(albedo, paint.rgb, paint.a * painted);
+	vec3 drawn = texture(albedo_map, UV).rgb;
+	vec3 colour = mix(albedo, paint.rgb, paint.a * painted) * drawn;
 	float rough = roughness;
 	float shine = coat;
 	if (crease > 0.015) {
@@ -129,5 +133,6 @@ void fragment() {
 	ROUGHNESS = rough;
 	CLEARCOAT = shine;
 	CLEARCOAT_ROUGHNESS = 0.04;
-	EMISSION = albedo * (glow + brake_glow * braking);
+	float lamp = red_lamps * clamp((drawn.r - 1.8 * max(drawn.g, drawn.b)) * 5.0, 0.0, 1.0);
+	EMISSION = albedo * drawn * (glow + brake_glow * braking) + drawn * lamp * (0.5 + 3.0 * braking);
 }

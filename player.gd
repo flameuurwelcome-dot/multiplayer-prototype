@@ -290,6 +290,14 @@ func _process(delta: float) -> void:
 				eye_height = float(chair_seat.get("seat", Vector3.ZERO).y) + 0.74
 		step_camera_offset *= exp(-18.0 * delta)
 		cam_yaw.position.y = move_toward(cam_yaw.position.y, eye_height + step_camera_offset, 5.0 * delta)
+		# Leaning back in a car's seat puts the eyes behind the hips.
+		var behind := Vector3.ZERO
+		if driving and first_person and not flying:
+			var cabin: RigidBody3D = props.car_chassis(seated_prop)
+			if cabin:
+				behind = global_basis.inverse() * cabin.global_basis.z * float(_vehicle_spec(props.kind_of(seated_prop)).get("head", 0.0))
+		cam_yaw.position.x = behind.x
+		cam_yaw.position.z = behind.z
 		_fly_camera()
 		if settings.camera_first_person != first_person:
 			_set_first_person(settings.camera_first_person)

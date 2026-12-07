@@ -48,19 +48,28 @@ Grass Medium 01 photo cutouts by Rico Cilliers and Rob Tuytel were packed into t
 https://polyhaven.com/a/grass_medium_01
 
 Sports Car model
-"Sports Car" by Yasutoshi Mori, (c) 2015, CC BY 4.0, from the McGuire Computer Graphics Archive
-https://casual-effects.com/data/
+"Lamborghini Veneno" by hasapeta, CC BY, from Blend Swap
+https://www.blendswap.com/blends/view/74455
+Prepared for the game Stunt Rally, with its textures, by CryHam.
 Drift Car model
-"Car Concept", (c) 2024 Darmstadt Graphics Group GmbH, CC BY 4.0, from the Khronos glTF Sample Assets
-https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
-It was started from Unity Fan's public domain "Free Concept Car 004".
-Both were changed for the game by tools/build_cars.py and tools/build_cars.gd: wheels and brakes
-separated, small parts merged or left out, repainted with the game's own materials.
-https://creativecommons.org/licenses/by/4.0/
+"Subaru Impreza WRX STI" by lubomircenovsky, CC BY-SA 3.0, from Blend Swap
+http://www.blendswap.com/blends/view/47523
+Changed for Stunt Rally by Tapio and CryHam, whose textures it wears. This game's changed copy
+of it (scenes/props/drift_car.scn) stays under CC BY-SA 3.0.
+https://creativecommons.org/licenses/by-sa/3.0/
+Both came from Stunt Rally's files (https://github.com/stuntrally/blendfiles for the models,
+https://github.com/stuntrally/stuntrally3 for the textures) and were changed for this game by
+tools/build_cars.py and tools/build_cars.gd: turned and set on their wheels, the wheels, brake
+calipers and steering wheel made parts of their own, the cabin joined to the body, the tyres
+thinned, the glass split into panes, and the game's own materials laid over their textures.
+They are fan-made models. This game is not made, approved or sponsored by the makers of the real
+cars, and calls them only "Sports Car" and "Drift Car".
 
-How the cars drive follows published open models: Project Chrono's shaft powertrain (BSD-3),
-the differentials, clutch and tyres of TORCS and Speed Dreams, and Pacejka's tyre curve.
-No code was copied from them.
+How the cars drive follows what is published about such simulations: the tyre friction that
+BeamNG.drive documents for its vehicles (static and sliding friction of tyre and ground, a
+Stribeck fall between them, less grip per newton under load), the brush model of a tyre from the
+vehicle dynamics textbooks, Project Chrono's shaft powertrain (BSD-3), and the differentials and
+clutch of TORCS and Speed Dreams. No code was copied from any of them.
 
 Cessna 172 model
 "Cessna 172P (detailed)" by the c172p team for the FlightGear flight simulator, GNU General Public
