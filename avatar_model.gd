@@ -66,6 +66,10 @@ static func parse(data: PackedByteArray) -> Dictionary:
 		visual.free()
 		return {"error": "The model has no usable skinned mesh or its bounds are invalid."}
 	var rig_frame := _scene_transform(rig)
+	var feet := (rig.get_bone_global_rest(mapped["DEF-foot.R"]).origin
+			+ rig.get_bone_global_rest(mapped["DEF-foot.L"]).origin) * 0.5
+	var ground_pivot := rig_frame * feet
+	ground_pivot.y = bounds.position.y
 	var right := rig_frame * rig.get_bone_global_rest(mapped["DEF-thigh.R"]).origin
 	var left := rig_frame * rig.get_bone_global_rest(mapped["DEF-thigh.L"]).origin
 	var axis := right - left
@@ -78,7 +82,7 @@ static func parse(data: PackedByteArray) -> Dictionary:
 		visual.free()
 		return {"error": "The model could not be prepared for the game."}
 	visual.free()
-	return {"scene": copy, "bounds": bounds, "yaw": atan2(axis.z, axis.x), "bones": mapped}
+	return {"scene": copy, "bounds": bounds, "yaw": atan2(axis.z, axis.x), "bones": mapped, "ground_pivot": ground_pivot}
 
 
 static func _apply_material_response(state: GLTFState, source_rig: bool) -> void:
@@ -90,6 +94,11 @@ static func _apply_material_response(state: GLTFState, source_rig: bool) -> void
 		var material := materials[i] as BaseMaterial3D
 		if not material or not entries[i] is Dictionary:
 			continue
+		var diffuse := material.albedo_texture
+		if diffuse and maxi(diffuse.get_width(), diffuse.get_height()) <= 128 and diffuse.get_width() * diffuse.get_height() > 1:
+			if material.texture_filter in [BaseMaterial3D.TEXTURE_FILTER_LINEAR, BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS,
+					BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC]:
+				material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
 		var extensions: Variant = entries[i].get("extensions", {})
 		if not extensions is Dictionary:
 			continue
@@ -116,8 +125,7 @@ static func instantiate(asset: Dictionary, height: float, turn: float = 0.0) -> 
 	var bounds: AABB = asset.bounds
 	var scale_factor := height / bounds.size.y
 	var yaw := Basis(Vector3.UP, asset.yaw + turn)
-	var center := bounds.get_center()
-	center.y = bounds.position.y
+	var center: Vector3 = asset.get("ground_pivot", Vector3(bounds.get_center().x, bounds.position.y, bounds.get_center().z))
 	mount.transform.basis = yaw.scaled(Vector3.ONE * scale_factor)
 	mount.position = -(mount.transform.basis * center)
 	mount.add_child(visual)

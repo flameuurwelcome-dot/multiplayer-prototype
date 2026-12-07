@@ -2,6 +2,7 @@ extends SceneTree
 
 const Motion := preload("res://player_motion.gd")
 const AvatarModel := preload("res://avatar_model.gd")
+const Viewmodel := preload("res://viewmodel.gd")
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -136,6 +137,13 @@ func _check_moving_landing(player: CharacterBody3D) -> void:
 func _check_model_profiles(player: CharacterBody3D) -> void:
 	var rig := AvatarModel.parse(FileAccess.get_file_as_bytes("res://assets/mannequin.glb"))
 	assert(not rig.has("error"))
+	# An extended tail can make the mesh AABB much wider than the character's stance.
+	var wide := rig.duplicate()
+	var bounds: AABB = rig.bounds
+	wide.bounds = bounds.expand(bounds.end + Vector3(2, 0, 3))
+	var mounted := AvatarModel.instantiate(wide, AvatarModel.DEFAULT_HEIGHT, PI * 0.5)
+	assert((mounted.transform * (rig.ground_pivot as Vector3)).is_zero_approx())
+	mounted.free()
 	var asset := {"rig": rig, "options": {"turn": 0}}
 	player.set_avatar(asset)
 	assert(player.avatar and player.avatar.stride and not player.stride.active)
@@ -216,13 +224,24 @@ func _check_imported_materials() -> void:
 	metal.roughness = 0.045
 	metal.metallic = 1.0
 	var state := GLTFState.new()
-	var materials: Array[Material] = [shoe, metal]
+	var pixels := ImageTexture.create_from_image(Image.create_empty(64, 64, false, Image.FORMAT_RGBA8))
+	var skin := StandardMaterial3D.new()
+	skin.albedo_texture = pixels
+	skin.emission = Color.WHITE
+	skin.emission_enabled = true
+	skin.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	skin.emission_texture = pixels
+	var materials: Array[Material] = [shoe, metal, skin]
 	state.set_materials(materials)
 	var specular := {"extensions": {"KHR_materials_specular": {"specularFactor": 0.09}}}
-	state.json = {"materials": [specular, specular]}
+	state.json = {"materials": [specular, specular, {}]}
 	AvatarModel._apply_material_response(state, true)
 	assert(is_equal_approx(shoe.roughness, 0.28) and is_equal_approx(shoe.metallic_specular, 0.15))
 	assert(is_equal_approx(metal.roughness, 0.045) and is_equal_approx(metal.metallic, 1.0))
+	assert(skin.texture_filter == BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS)
+	var view := Viewmodel.material(skin) as ShaderMaterial
+	assert(view.get_shader_parameter("emission_texture") == pixels and view.get_shader_parameter("emission_multiply"))
+	assert(view.shader.code.contains("filter_nearest_mipmap, hint_default_white"))
 
 
 func run() -> void:

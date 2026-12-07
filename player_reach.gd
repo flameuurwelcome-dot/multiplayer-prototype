@@ -129,6 +129,10 @@ func build_view_arms(sources: Array, camera: Camera3D, rig: Skeleton3D = null,
 				continue
 			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var influences := bones.size() / vertices.size()
+			var material := source.get_active_material(surface)
+			var base := material as BaseMaterial3D
+			var source_colors: Variant = arrays[Mesh.ARRAY_COLOR]
+			var use_colors: bool = base != null and base.vertex_color_use_as_albedo and source_colors != null
 			var arm_vertices := PackedByteArray()
 			arm_vertices.resize(vertices.size())
 			var colors := PackedColorArray()
@@ -144,7 +148,9 @@ func build_view_arms(sources: Array, camera: Camera3D, rig: Skeleton3D = null,
 				var side := 0 if weight.x > weight.y else 1
 				var arm_position := source_to_skeleton * vertices[vertex] - start_positions[side]
 				var fade := smoothstep(0.015, 0.12, arm_position.dot(arm_directions[side]))
-				colors[vertex] = Color(1.0, 1.0, 1.0, fade)
+				var color: Color = source_colors[vertex] if use_colors else Color.WHITE
+				color.a *= fade
+				colors[vertex] = color
 			var triangles := PackedInt32Array()
 			for i in range(0, indices.size(), 3):
 				if arm_vertices[indices[i]] + arm_vertices[indices[i + 1]] + arm_vertices[indices[i + 2]] == 3:
@@ -157,10 +163,7 @@ func build_view_arms(sources: Array, camera: Camera3D, rig: Skeleton3D = null,
 			arrays[Mesh.ARRAY_COLOR] = colors
 			var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if influences == 8 else 0
 			arms.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
-			var material := source.get_surface_override_material(surface)
-			if not material:
-				material = source.mesh.surface_get_material(surface)
-			var view_material := material.duplicate() as StandardMaterial3D if material is StandardMaterial3D else StandardMaterial3D.new()
+			var view_material := base.duplicate() as BaseMaterial3D if base else StandardMaterial3D.new()
 			view_material.set_meta(&"from", material)
 			view_material.vertex_color_use_as_albedo = true
 			view_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
