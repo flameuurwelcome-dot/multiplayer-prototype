@@ -205,6 +205,15 @@ To publish an update:
    run from it; put the committed versions back (editor closed) or into the ZIP before publishing.
 4. Commit `version.txt` and `dist/`, then follow the push rule above.
 
+GitHub refuses any file over 100 MiB (104,857,600 bytes), and the update ZIP is the whole game, not only
+what changed: update 85 was 97.4 MiB. With the world textures stored VRAM Compressed the same game is
+88.4 MiB, most of it textures (about 48 MB) and models (about 28 MB). Import new world textures as VRAM
+Compressed, not Lossless: a 1k colour texture then takes about 0.5 MB of the ZIP instead of 1.5 to 2. A
+texture that only a headless import has seen stays Lossless (the editor switches it when it draws it in
+3D): set `compress/mode=2` and `detect_3d/compress_to=0` in its `.import`, delete its old file from
+`.godot/imported` and run `--headless --import`. Leave the guns' textures as they are: the sniper's
+surface map lost too much that way.
+
 Starting with v51 the update ships the pinned Terrain3D Windows and Linux x86-64 binaries.
 Existing builds load the matching binary from the verified update. Full exports bundle it
 via the addon.

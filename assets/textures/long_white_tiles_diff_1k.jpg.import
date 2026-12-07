@@ -3,19 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://r6di0istnyfd"
-path="res://.godot/imported/long_white_tiles_diff_1k.jpg-7b1ef9c184024cce4bd8c992be88ddc4.ctex"
+path.s3tc="res://.godot/imported/long_white_tiles_diff_1k.jpg-7b1ef9c184024cce4bd8c992be88ddc4.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/long_white_tiles_diff_1k.jpg"
-dest_files=["res://.godot/imported/long_white_tiles_diff_1k.jpg-7b1ef9c184024cce4bd8c992be88ddc4.ctex"]
+dest_files=["res://.godot/imported/long_white_tiles_diff_1k.jpg-7b1ef9c184024cce4bd8c992be88ddc4.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -37,4 +38,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0
