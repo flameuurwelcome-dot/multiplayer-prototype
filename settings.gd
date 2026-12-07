@@ -6,7 +6,7 @@ extends RefCounted
 
 const Graphics := preload("res://graphics.gd")
 const SAVE_PATH := "user://settings.cfg"
-const NAMES := ["camera_first_person", "mouse_sensitivity", "invert_y", "fov",
+const NAMES := ["camera_first_person", "mouse_sensitivity", "invert_y", "fov", "steering_limit",
 		"fullscreen", "vsync", "max_fps", "show_fps",
 		"graphics_preset", "render_scale", "upscaler", "msaa", "screen_aa", "taa", "shadows",
 		"shadow_distance", "view_distance", "ambient_occlusion", "indirect_light", "reflections",
@@ -17,6 +17,9 @@ var camera_first_person := false
 var mouse_sensitivity := 1.0 # multiplier: 1.0 = normal
 var invert_y := false
 var fov := 75.0
+# Driving: A and D turn the wheels no further than the tyres can use at the car's speed,
+# and as far as it takes to steer into a slide. Off: the keys go to full lock at any speed.
+var steering_limit := true
 var fullscreen := false
 var vsync := true
 var max_fps := 0 # 0 = no limit

@@ -206,6 +206,21 @@ max_value = 179.0
 value = 1.0
 suffix = "°"
 
+[node name="SteeringLimit" type="Label" parent="SettingsRoot/PanelContainer/VBoxContainer/GridContainer" unique_id=1264508817]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+tooltip_text = "In a car, A and D turn the front wheels only as far as the tyres can use at that speed, and always far enough to steer into a slide. Off: the keys go straight to full lock."
+mouse_filter = 1
+text = "Limit steering at speed"
+
+[node name="SteeringLimitBox" type="CheckButton" parent="SettingsRoot/PanelContainer/VBoxContainer/GridContainer" unique_id=908331562]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+tooltip_text = "In a car, A and D turn the front wheels only as far as the tyres can use at that speed, and always far enough to steer into a slide. Off: the keys go straight to full lock."
+accessibility_name = "Limit steering at speed"
+
 [node name="GraphicsAndDisplay" type="Button" parent="SettingsRoot/PanelContainer/VBoxContainer" unique_id=899065745]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)

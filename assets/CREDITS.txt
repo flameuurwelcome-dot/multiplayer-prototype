@@ -65,11 +65,16 @@ thinned, the glass split into panes, and the game's own materials laid over thei
 They are fan-made models. This game is not made, approved or sponsored by the makers of the real
 cars, and calls them only "Sports Car" and "Drift Car".
 
-How the cars drive follows what is published about such simulations: the tyre friction that
-BeamNG.drive documents for its vehicles (static and sliding friction of tyre and ground, a
-Stribeck fall between them, less grip per newton under load), the brush model of a tyre from the
-vehicle dynamics textbooks, Project Chrono's shaft powertrain (BSD-3), and the differentials and
-clutch of TORCS and Speed Dreams. No code was copied from any of them.
+Car physics
+The cars drive on the physics of Shift ("Godot's Advanced 4-Wheeler Vehicle Simulator") by
+Kakoii Hito (kakoiihito on GitHub), MIT License, Copyright (c) 2026 Kakoii Hito
+https://github.com/kakoiihito/Shift
+Its version 1.2.0 was ported into shift_physics.gd, which carries the licence in full and lists
+what was changed: Shift's brush tyres, suspension and anti-roll bars, engine, clutch, gearbox,
+differentials, brakes, Ackermann steering, aerodynamics, and its anti-lock brakes and traction
+control (both switched off). The automatic gear changes, the handbrake, the steering limit for
+keys ("Limit steering at speed", after the option of that name in BeamNG.drive; none of
+BeamNG's code or data is used) and the damage are this game's own.
 
 Cessna 172 model
 "Cessna 172P (detailed)" by the c172p team for the FlightGear flight simulator, GNU General Public

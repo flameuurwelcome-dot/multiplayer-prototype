@@ -65,9 +65,10 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `avatar_import_menu.gd`, `avatar_converter.gd`, `avatar_model.gd`, `avatar_rig.gd` | Player model picker and preview, Blender/SourceIO conversion, and animation retargeting for shared GLBs |
 | `avatar_workshop.gd`, `avatar_tools.gd` | Steam Workshop lookup, collections, required addons, and portable Blender/SteamCMD tools |
 | `items.gd` | Hotbar items (Hands, the Multi-Tool and its modes, the guns) and the pickup props you press E on |
-| `car.gd` | Sports Car and Drift Car (`SPECS`). Each is a Godot `VehicleBody3D` whose four `VehicleWheel3D`s only find the ground under the tyres; the host works out the rest from forces, four short steps per tick: wheels with their own weight on springs, dampers and anti-roll bars, brush tyres (static friction where the contact patch still sticks, sliding friction where it slides, falling as the rubber slides faster; less grip per newton under load; lean; the ground), an engine, a clutch that slips, an automatic gearbox (neutral, reverse), differentials (open, limited slip, welded, a viscous coupling between the axles) and brakes. The keys are final, by the owner's order: A/D turn the front wheels at a fixed rate (`steer_speed`), W/S push a pedal to the floor (`PEDAL_DOWN`), and nothing reads the car's state to change what was asked for. No anti-lock brakes, traction control, stability control or steering help: do not add any. Also the damage (bent suspension, burst tyres, lost wheels, the engine, the radiator, the glass), tyre smoke, the wheel and steering-wheel animation and self-righting |
+| `car.gd` | Sports Car and Drift Car (`SPECS`, in the terms of Shift's tuning values). Each is a Godot `VehicleBody3D` whose four `VehicleWheel3D`s only find the ground under the tyres. The host drives it with the physics of Shift (`shift_physics.gd`), four of Shift's 240 Hz steps inside each tick (`SUBSTEPS`), and adds what Shift does not have: a driver who works Shift's manual gearbox and clutch (so the cars are automatics), an engine that idles, the handbrake, pedals that take a third of a second to go down (`PEDAL_DOWN`), and the steering keys. With the player's "Limit steering at speed" setting on (the default; it rides along in `send_drive_input`) a key turns the wheels at a hand's pace (`STEER_KEY`) and no further than a little past the way the front of the car is going (`_steer_reach`), so opposite lock is never held back; off, the keys go to full lock. That filter only shapes what the keys ask for: nothing brakes, lifts off or steers for the driver, and Shift's anti-lock brakes and traction control stay switched off (`abs`, `tc` in `Shift.Values`). Also the damage (bent suspension, burst tyres, lost wheels, the engine, the radiator, the glass), tyre smoke, the wheel and steering-wheel animation and self-righting |
+| `shift_physics.gd` | The car physics of Shift 1.2.0 by Kakoii Hito (https://github.com/kakoiihito/Shift, MIT; the licence is in the file's header), ported function for function as static functions that take numbers and give forces back: brush tyres, ride-frequency springs with dampers and anti-roll bars, engine, clutch, manual gearbox, open, Torsen and clutch differentials with a fixed front-to-rear split, brakes, Ackermann steering, drag and downforce, and anti-lock brakes and traction control (both off). The header lists every change made to Shift's maths. Do not swap its tyre formulas for others: the owner asked for Shift's as they are |
 | `car_structure.gd` | A car's body as a soft structure: a grid of points through the car (6 across, 4 up, 10 along) that are pushed in for good and swing about that. The host crushes it against what the car is about to hit, pushing back only as hard as that part of the body can bear (`SIDES`: nose, tail, sides, roof, floor), and dents it afterwards for what it did not see coming. The same grid bends the picture (the two car shaders), the two collision hulls, the wheels' places and the glass |
-| `surfaces.gd` | What the ground under a tyre is (grip, how much of it is left to a tyre that slides (`slide`) and how fast it has to slide to lose it (`stribeck`), drag, loose or hard, which rolling noise, dust colour): from the Terrain3D paint, a `surface` meta on the object, or a word in its name such as "Ice" or "Gravel" |
+| `surfaces.gd` | What the ground under a tyre is (grip, which a car's tyre friction is multiplied by; rolling drag; loose or hard; which rolling noise; dust colour): from the Terrain3D paint, a `surface` meta on the object, or a word in its name such as "Ice" or "Gravel" |
 | `car_audio.gd`, `assets/audio/cars/`, `tools/prepare_engine_loops.py`, `tools/build_car_audio.py` | One car's engine, tyre and gearbox sounds on every computer. The engine is recordings of real cars (FlimLick put them in): eight loops for each car, at four revs (`LAYERS`), on and off the throttle; the two nearest revs are blended, pitched to the rev counter, and the throttle mixes the two takes. `prepare_engine_loops.py` cuts those loops from the Freesound originals (FFmpeg, NumPy, SciPy). The Blender-Python script synthesizes the rolling noise, reverse whine, gear change and turbo blow-off (the tyre squeal is a recording), and also the crash, breaking-glass and tyre-burst sounds that `sfx.gd` plays (`-- <folder> --only crash` makes just those) |
 | `scenes/props/car.scn`, `scenes/props/drift_car.scn`, `tools/build_cars.py`, `tools/build_cars.gd`, `assets/vehicles/`, `assets/vehicles/cars/` | The two car scenes, written by the builder scripts from two fan-made models with cabins that the open game Stunt Rally uses, wearing those models' own textures (`assets/vehicles/cars/`): a Lamborghini Veneno by hasapeta (CC BY) and a Subaru Impreza WRX STI by lubomircenovsky (CC BY-SA 3.0). The game only ever calls them Sports Car and Drift Car. Do not edit the scenes by hand; to rebuild, follow the three steps in the header of `build_cars.py` (download into a folder outside the project, Blender, then `build_cars.gd`). The scene has the steering wheel as a node of its own (`Steering`, turned by `Car.animate`) and each piece of glass knows its pane (windscreen, rear window, left, right, or a lamp cover that never breaks). The two shaders paint the body over the model's texture, light the lamps, bend the body and the glass with the structure's grid (that code is written out in both: keep them alike), wrinkle crumpled metal and crack the windows |
 | `plane.gd` | The Cessna 172 (kind `plane`): a plain `RigidBody3D` that the host flies from forces every tick, with no flying mode. Wing, tailplane and fin are 21 strips of a lifting line (lift, induced drag, the wing's wash on the tail, the stall and the spin all come out of one sum); a blade-element propeller with its slipstream; an engine; the fuselage; three sprung legs whose tyres grip by `surfaces.gd`. The keys are a pilot who only moves the yoke, pedals, throttle, flaps, brakes and trim wheel. While `Flight.careful` is on (always, in the game) that pilot keeps the wings where they were left, steadies the nose, eases a pull off before the wing stalls and trims forward when it flies too slowly. Its header says which numbers are measured from the model and which are the real aeroplane's |
@@ -84,9 +85,9 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `spawn_menu.gd` | Q catalog with categories, global search and a scrolling thumbnail grid. Add furniture to `furniture_props.gd` and other built-in catalog entries to `CATALOG`. Append new thumbnail slots and run `tools/bake_spawn_thumbnails.gd` with a display. |
 | `obj_import_menu.gd`, `obj_model.gd` | Import menu, spinning preview, bounded OBJ geometry, and rigid-body mesh/collision building |
 | `grab_outline.gd`, `grab_outline.gdshader` | Outline drawn on props you can grab |
-| `pause_menu.gd` | Esc menu (room code and players at the top), Settings, Graphics, Controls, a small Credits link (picture: `assets/credits_picture.webp`). Centered panels using `interface_theme.tres` |
+| `pause_menu.gd` | Esc menu (room code and players at the top), Settings (camera, mouse, field of view, "Limit steering at speed"), Graphics, Controls, a small Credits link (picture: `assets/credits_picture.webp`). Centered panels using `interface_theme.tres` |
 | `graphics.gd` | Graphics presets (Low/Medium/High/Max) and options; the Graphics menu is built from its `OPTIONS` list and `apply()` hands the saved values (`settings.gd`) to the engine |
-| `settings.gd` | Saved settings plus runtime flags `menu_open` / `spawn_menu_open` |
+| `settings.gd` | Saved settings (among them `steering_limit`, the cars' "Limit steering at speed") plus runtime flags `menu_open` / `spawn_menu_open` |
 | `online.gd`, `mqtt_client.gd` | Room codes: STUN, MQTT signaling, UDP hole punching |
 | `interface_theme.tres` | Shared UI theme (FlimLick's). Use its type variations for new UI |
 | `assets/` | Mannequin model (Quaternius, CC0), Space Mono font (OFL), credits, the sky photo |
@@ -115,8 +116,9 @@ Static layouts live in scenes. Scripts handle session state, input, animation an
   The other tools work the same way: guests ask the host (`request_push`,
   `request_remove`, `begin_grab`/`end_grab(freeze)` in `props.gd`) and the host does it for everyone.
 - Chairs and cars share host-owned seat occupancy. Press E on a nearby seat to enter and E again to exit.
-  The driver of a car sends throttle/steer/handbrake every physics frame (`send_drive_input`)
-  and the host runs the car's wheels, tyres, steering and powertrain on its body (`Car.apply_drive`).
+  The driver of a car sends throttle/steer/handbrake and their "Limit steering at speed" setting every
+  physics frame (`send_drive_input`) and the host runs the car's wheels, tyres, steering and powertrain on
+  its body (`Car.apply_drive`).
   Only the car body is synced; fifteen numbers ride along at the end of the pose
   (`Car.wheel_state`: steering, wheel heights and speeds, revs, throttle, gear, how hard the
   tyres slide, the surface, brake lamps) and every computer turns the wheels, lights the lamps
@@ -248,13 +250,15 @@ has in memory, not what's on disk.
   launch, freeze and remove). Run the host with `--test-props` and the guest
   with `--test-client` together, starting the guest within a second: the host's test quits on its own.
 - `tools/test_car.gd` (headless; after `--` give `car` or `drift_car` and/or the parts to run: `drive`,
-  `handling`, `slides`, `keys`, `crash`, `drops`, `cars`; nothing given runs everything for both cars (over
-  ten minutes a car), and two copies can run side by side): a pretend driver on the test grid. Prints the
-  standing start and gear changes, braking, reverse, snow and self-righting; steady corners with the steering
+  `low`, `handling`, `slides`, `keys`, `crash`, `drops`, `cars`; nothing given runs everything for both cars
+  (about ten minutes a car), and two copies can run side by side; the word `raw` switches the pretend
+  driver's steering limit off): a pretend driver on the test grid. Prints the standing start and gear
+  changes, braking, reverse, snow and self-righting; how much the tyres slip while the car only coasts
+  (`low`: next to nothing at every speed, or the wheels are shaking); steady corners with the steering
   tapped and with the key held down, lane changes and braking in a corner; power slides, changes of direction
-  and a handbrake turn with the keys held down, on a skid pad it builds 400 m up (most of those end in a
-  spin: nothing catches a slide but the driver); `keys` drives the way a player has to, in taps: flat out in
-  a straight line, then a slide held with opposite lock and the throttle; walls at 30 to
+  and a handbrake turn with the keys held down, on a skid pad it builds 400 m up (in the Drift Car most of
+  those end in a spin: nothing catches a slide but the driver); `keys` drives the way a player has to: flat
+  out in a straight line, then a slide held with opposite lock and the throttle; walls at 30 to
   160 km/h, at an angle, backwards and sideways, and poles; drops onto the wheels, roof, nose and side, and
   kerbs; crashes into a parked car. Each crash prints what is left of the car, and a line starting `!!` says
   where a tyre burst or a wheel came off.
@@ -338,29 +342,34 @@ When host cheats were enabled in Game setup, the host can also set the time, tog
 the clock, give themselves tools, clear props, or spawn named props.
 
 Cars: E to get in or out. W accelerates, S brakes and then reverses, A/D steer, Space is the handbrake
-on the rear wheels. The keys are final. A or D turns the front wheels towards full lock for as long as it
-is held, as fast as a driver turns a steering wheel, and with no key they run back to the middle. W and S
-push their pedal to the floor in about a third of a second. Nothing helps: no anti-lock brakes, no traction
-or stability control, and no steering that eases off at speed or catches a slide. So the cars are driven in
-taps: a short tap of A or D at speed and a held key only when slow, opposite lock by hand when the tail
-comes round, W let go to get grip back. Held down at speed, the steering ploughs the car straight on or
-spins it, and S locks the wheels on anything slippery. The gearbox is automatic; the bottom right shows the
-gear (N, R, 1-7), the revs and the speed. Grip depends on what the tyres are on (road, grass, dirt, snow,
-ice), and a tyre that slides grips less than one that holds. A car with nobody in it stops its engine and
-keeps its handbrake on. A car stuck on its roof flips back onto its wheels after 2.5 s. F5 switches to the
-driver's seat: both cars have a cabin with a dashboard and a steering wheel that turns.
-Cars break. The body crumples where it is hit and stays that way, hard landings and kerbs burst tyres and
-bend the suspension, wheels come off (into a wall at 100 to 160 km/h, or dropped 12 m), a crushed engine
-loses power and dies, a holed radiator steams until the engine boils, and the windows crack and fall out.
+on the rear wheels. W and S push their pedal to the floor in about a third of a second. With "Limit
+steering at speed" on (Esc > Settings; it is on unless switched off) A or D turns the front wheels as far
+as the tyres can use at that speed and no further: to full lock when slow, a few degrees on a fast road,
+and when the tail is out, as far into the slide as the car is sliding, so holding the opposite key is the
+right amount of opposite lock. Switched off, a key goes to full lock at any speed, which at speed ploughs
+the car straight on or spins it. Nothing else helps: no anti-lock brakes, no traction or stability control,
+and nothing lifts off, brakes or steers for the driver. S floored locks the wheels on anything slippery.
+The gearbox is automatic; the bottom right shows the gear (N, R, 1-7), the revs and the speed. Grip depends
+on what the tyres are on (road, grass, dirt, snow, ice). A sliding tyre keeps its grip (Shift's tyre loses
+none past its limit), but a wheel that spins or is locked has little of it left for cornering. A car with
+nobody in it stops its engine and keeps its handbrake on. A car stuck on its roof flips back onto its
+wheels after 2.5 s. F5 switches to the driver's seat: both cars have a cabin with a dashboard and a
+steering wheel that turns.
+Cars break. The body crumples where it is hit and stays that way, hard landings burst tyres and bend the
+suspension (the Sports Car's tyres from a 3 m drop, the Drift Car's from 6 m), wheels come off (into a wall
+at 100 to 160 km/h, or dropped 6 m in the Sports Car and 12 m in the Drift Car), a crushed engine loses
+power and dies, a holed radiator steams until the engine boils, and the windows crack and fall out.
 Bullets burst tyres and break glass. A wreck stays a wreck: remove it and spawn another.
 Sports Car (the starter car; Q menu > Vehicles): a low supercar with its engine behind the seats,
-all-wheel drive, seven gears and downforce; 100 km/h in 3 s. It runs straight flat out. W floored with the
-wheels turned spins it, and Space swings the tail round (the handbrake opens its centre coupling).
-Drift Car (Q menu > Vehicles): a turbocharged saloon with rear-wheel drive, a welded differential, quick
-steering and a lot of lock (54 degrees). W floored spins the rear wheels through first and second gear, and
-the car then goes where it likes unless the nose is kept straight in taps. Floor it with A or D held and the
-tail swings out; it stays out only while the driver holds it there with opposite lock and the throttle.
-Space with a steering key starts a slide too. The rear tyres smoke while they slide.
+all-wheel drive (a fifth of the torque to the front wheels), seven gears and downforce; 100 km/h in 3 s.
+It grips and stays straight: flat out with a steering key held it slides a little and comes back. Space
+locks the rear wheels and swings the tail round.
+Drift Car (Q menu > Vehicles): a turbocharged saloon with rear-wheel drive, a limited-slip differential
+set as tight as Shift's goes, and a lot of lock (54 degrees). W floored spins the rear wheels through first
+and second gear. Floor it with A or D held and the tail swings out, and it spins unless the driver catches
+it: the opposite key and W worked on and off hold the slide. Space with a steering key starts a slide too.
+The rear tyres smoke while they slide. (Shift has no turbocharger: the turbo is the shape of the torque
+curve and the sound.)
 Cessna 172 (Q menu > Vehicles): E by the cabin to get in or out. W pushes the nose down and S pulls it up,
 A/D roll it (and steer it on the ground), Z/C are the rudder pedals, Shift/Ctrl move the throttle, F/R lower
 and raise the flaps a notch (10, 20, 30 degrees), Space is the wheel brakes. The engine starts when you get
@@ -432,6 +441,11 @@ Things start to shake many tens of kilometres from the middle: the game's number
   them out (`resting` in `car.gd`). `linear_velocity` read after `apply_impulse` in the same tick is the old
   one; `PhysicsServer3D.body_get_state` has the new one. The contact impulses Godot reports are a tick late,
   so `Car._knocked` goes by how the collision changed the body's velocity.
+- Shift's own stepping of a wheel's speed (`STEADY_WHEELS` off in `shift_physics.gd`) shakes every wheel
+  that rolls slower than about 60 to 90 km/h: its speed jumps past the road's and back each step with the
+  tyre at the limit of its grip both ways (coasting at 20 km/h, all four tyres read as sliding, and the
+  squeal and smoke followed). Leave it on. Shift's tyre also gives no force at all to a car moving slower
+  than 1 mm/s, so a car standing perfectly still never pulled away (`_slip_calc` has the fix).
 - Timing physics: `Performance.TIME_PHYSICS_PROCESS` is the slowest tick of the last second, not the last
   tick, and `Engine.time_scale` lengthens every physics step instead of running more of them. Time a tick
   from the `physics_frame` signal to the next `process_frame`.
@@ -500,21 +514,36 @@ Things start to shake many tens of kilometres from the middle: the game's number
   with a dead engine (book 9), rolls 44 to 55 degrees a second, off the ground in 125 m with flaps 20 and S
   held, stops 155 m after touching down at 50 kt. With the pilot's care on it will not fly slower than about
   56 kt clean in the air, so a player cannot stall or spin it by holding keys.
-- The cars' driving was rewritten on 7 December 2026 because the owner asked for inputs that are final and
-  no assists; he has not driven the result yet. It is hard on a keyboard on purpose. If he finds it too
-  hard, the knobs are `steer_speed`, `PEDAL_DOWN`, the tyres' `grip` and `bite`, the grounds' `slide`, and
-  the Drift Car's torque: not an assist. He asked for BeamNG's code to be taken as the model; none of its
-  code was used, only what BeamNG documents (how its tyres' friction is described, steering that moves at a
-  rate), on top of textbook vehicle dynamics.
+- The cars drive on Shift's physics since update 94 (7 December 2026). The owner gave up on this game's own
+  tyre models after two tries and asked for Shift's code, ported as it is; he has not driven the result yet.
+  What he asked for that Shift does not have: Shift 1.2.0 (the MIT-licensed one) has a brush tyre, not
+  Pacejka, with no load or camber sensitivity (its Pacejka tyre is only in version 0.3.0, which has no
+  licence, so it was not taken); it steps 240 times a second, not 120; and it has no automatic gearbox, idle
+  speed, handbrake, turbocharger, welded differential or coupling between the axles. Shift itself was never
+  run here (running the downloaded project was not allowed), so the port was made by reading it and nothing
+  was compared against the original. The changes to its maths are listed in `shift_physics.gd`'s header. If
+  he finds a car wrong, the knobs are in `SPECS` (`grip`, `bite`, `split`, `diff`, `brake`, `launch`,
+  `steer_speed`) and `STEER_BITE`, `STEER_KEY` and `PEDAL_DOWN`: tune Shift's values, do not write another
+  tyre.
+- Rough edges of Shift's model, left as they are: its springs have no bump stop (squeezed right up, a wheel
+  lets the body down onto the ground, and on a hard landing the tyres sink a few centimetres into it); a
+  kerb no longer hurts a tyre; a tyre loses no grip past its limit; a standing car's speed flickers by a few
+  cm/s until it falls asleep (it does not creep, also on a 15 degree slope); braking while rolling backwards
+  locks the wheels at once; and S held to a stop lets the brakes go at walking pace to take reverse. One
+  tick of a driven car costs about 0.4 ms.
 - A car's soft body is one grid that bends the whole car. Doors, bonnets and bumpers do not come off, and
-  there is no fire or fuel. Figures from `tools/test_car.gd`. Sports Car (1560 kg): 100 km/h in 3.0 s, stops
-  from 114 km/h in 61 m with the front wheels close to locking, corners at 1.0 g with the steering tapped
-  and 0.85 g ploughing with the key held down; against a wall it stops in 0.27 m from 30 km/h, 0.44 m from
-  56, 0.77 m from 100 (front wheels pushed back, radiator holed) and 1.16 m from 160 (front wheels off).
-  Drift Car (1390 kg): 100 km/h in 5.9 s with the rear wheels spinning most of the way, corners at 0.8 to
-  0.9 g; against a wall 0.20 m from 30 km/h, 0.55 m from 56 and 0.82 m from 100 (front wheels off, engine
-  dead). The test's key-tapping driver keeps both straight flat out and holds a slide of 17 degrees in the
-  Sports Car and 28 degrees in the Drift Car; with the keys simply held down both spin.
+  there is no fire or fuel. Figures from `tools/test_car.gd` with the steering limit on. Sports Car (1560
+  kg): 100 km/h in 3.05 s, stops from 113 km/h in 50 m without locking a wheel, corners at 0.86 to 1.06 g,
+  slides 8 degrees and comes back in a lane change at 100 km/h with the keys held far too long, will not
+  hold a power slide (3 to 6 degrees with the throttle floored), and has its tail out 39 degrees after a
+  handbrake turn from 80 km/h; against a wall it stops in 0.26 m from 30 km/h, 0.46 m from 56 (radiator
+  holed), 0.80 m from 100 (a front wheel off) and 1.18 m from 160 (both front wheels off). Drift Car (1390
+  kg): 100 km/h in 5.7 s with the rear wheels spinning through first and second gear, stops from 89 km/h in
+  40 m, corners at 0.79 to 0.88 g, spins with W and a steering key held down, and the test's key driver
+  holds its tail out 25 to 28 degrees from 50 up to 129 km/h with opposite lock and the throttle; against a
+  wall 0.25 m from 30 km/h, 0.58 m from 56 (engine at half) and 0.81 m from 100 (front wheels off, engine
+  dead). With the limit off the Sports Car ploughs at full lock (1.04 to 1.07 g) and the Drift Car spins
+  when a key is held at speed. A guest drove the starter car with real key presses (`--test-items`).
 - Both cars are recognisable real cars (fan-made models, credited in `assets/CREDITS.txt`). The Drift Car's
   model is CC BY-SA, so the changed copy in the game is too. In first person the driver's own body is not
   drawn, so the seat he sits on shows. A player wearing a tall imported model has its head through the

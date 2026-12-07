@@ -105,7 +105,7 @@ var _grab_serial := 0
 var _targets := {} # (guests only) body -> [position, rotation] received from the host
 var _pose_period := SYNC_INTERVAL # (guests only) how far apart the host's updates really come, measured
 var _occupants := {} # seat prop name -> peer ID, kept on every computer
-var _drive_inputs := {} # (host only) car prop name -> [throttle, steer, brake, age]
+var _drive_inputs := {} # (host only) car prop name -> [throttle, steer, brake, age, limit steering at speed]
 var _flight_inputs := {} # (host only) aeroplane prop name -> [[pitch, roll, yaw, throttle lever, flap notch, brakes], age]
 var _shockwaves: Array[Dictionary] = [] # (host only) nuke blasts still spreading
 var _hoop_scores := {} # (host only) path of a hoop's ring -> points scored in it
@@ -169,12 +169,13 @@ func request_exit_seat() -> void:
 		_ask_host_to_exit.rpc_id(1)
 
 
-# The driver calls this every physics frame while seated.
-func send_drive_input(car: String, throttle: float, steer: float, brake: bool) -> void:
+# The driver calls this every physics frame while seated. `limit` is their "Limit steering
+# at speed" setting.
+func send_drive_input(car: String, throttle: float, steer: float, brake: bool, limit := true) -> void:
 	if multiplayer.is_server():
-		_set_drive_input(1, car, throttle, steer, brake)
+		_set_drive_input(1, car, throttle, steer, brake, limit)
 	else:
-		_drive_input.rpc_id(1, car, throttle, steer, brake)
+		_drive_input.rpc_id(1, car, throttle, steer, brake, limit)
 
 
 # The pilot calls this every physics frame: the yoke (pitch +1 pulls, roll +1 right), the
@@ -199,9 +200,9 @@ func _ask_host_to_exit() -> void:
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _drive_input(car: String, throttle: float, steer: float, brake: bool) -> void:
+func _drive_input(car: String, throttle: float, steer: float, brake: bool, limit: bool) -> void:
 	if multiplayer.is_server():
-		_set_drive_input(multiplayer.get_remote_sender_id(), car, throttle, steer, brake)
+		_set_drive_input(multiplayer.get_remote_sender_id(), car, throttle, steer, brake, limit)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
@@ -243,10 +244,10 @@ func release_player(peer_id: int) -> void:
 	_exit_seat_as_host(peer_id)
 
 
-func _set_drive_input(peer_id: int, car: String, throttle: float, steer: float, brake: bool) -> void:
+func _set_drive_input(peer_id: int, car: String, throttle: float, steer: float, brake: bool, limit := true) -> void:
 	if _occupants.get(car, 0) != peer_id or not Car.is_car(kind_of(car)) or not is_finite(throttle) or not is_finite(steer):
 		return
-	_drive_inputs[car] = [clampf(throttle, -1.0, 1.0), clampf(steer, -1.0, 1.0), brake, 0.0]
+	_drive_inputs[car] = [clampf(throttle, -1.0, 1.0), clampf(steer, -1.0, 1.0), brake, 0.0, limit]
 
 
 func _set_flight_input(peer_id: int, plane: String, pitch: float, roll: float, yaw: float, lever: float, notch: int, brake: bool) -> void:
@@ -277,13 +278,13 @@ func _drive_cars(delta: float) -> void:
 	for prop in get_tree().get_nodes_in_group(&"car_props"):
 		if prop.get_parent() != self or not prop.has_meta("bodies"):
 			continue
-		var input: Array = _drive_inputs.get(prop.name, [0.0, 0.0, true, 0.0])
+		var input: Array = _drive_inputs.get(prop.name, [0.0, 0.0, true, 0.0, true])
 		input[3] += delta
 		if input[3] > 0.3: # driver stopped sending (lag or left): stop the car
-			input = [0.0, 0.0, true, input[3]]
+			input = [0.0, 0.0, true, input[3], input[4]]
 		if _drive_inputs.has(prop.name):
 			_drive_inputs[prop.name] = input
-		Car.apply_drive(prop, input[0], input[1], input[2], not _occupants.has(prop.name), delta)
+		Car.apply_drive(prop, input[0], input[1], input[2], not _occupants.has(prop.name), input[4], delta)
 		_tell_of_car(prop)
 
 

@@ -2,10 +2,13 @@ extends SceneTree
 
 ## Drives and crashes each car on the Range's test grid with a pretend driver and prints
 ## what happened. Run headless: --headless --script res://tools/test_car.gd
-## After "--" give a car ("car", "drift_car") and/or parts to run: drive, handling, slides,
-## keys, crash, drops, cars. Nothing given runs everything for both cars.
-## The cars do what the keys say and nothing else, so "handling" and "slides" hold keys down
-## and print what the car makes of it, and "keys" drives the way a player has to: in taps.
+## After "--" give a car ("car", "drift_car") and/or parts to run: drive, low, handling,
+## slides, keys, crash, drops, cars. Nothing given runs everything for both cars.
+## The pretend driver's keys go through the "Limit steering at speed" filter, as a player's
+## do unless they switch it off; add the word "raw" to drive with it off.
+## "handling" and "slides" hold keys down and print what the car makes of it, and "keys"
+## drives the way a player has to: flat out in a straight line, then a slide held with
+## opposite lock and the throttle.
 
 const Car := preload("res://car.gd")
 const Structure := preload("res://car_structure.gd")
@@ -16,7 +19,7 @@ const EAST := -PI / 2.0
 var broken := "oooo"
 var pad: StaticBody3D
 const PAD := Vector3(0.0, 400.0, 0.0)
-const PARTS := ["drive", "handling", "slides", "keys", "crash", "drops", "cars"]
+const PARTS := ["drive", "low", "handling", "slides", "keys", "crash", "drops", "cars"]
 
 var game: Node
 var props: Node
@@ -29,6 +32,7 @@ var lowest_upright := 1.0
 var wall: StaticBody3D
 var heard := {} # what the car has told the other players, by kind of event
 var tapped := 0
+var limit := true # the driver's "Limit steering at speed" setting
 
 
 func _initialize() -> void:
@@ -50,6 +54,9 @@ func run() -> void:
 			parts.append(word)
 		elif Car.SPECS.has(word):
 			kinds.append(word)
+		elif word == "raw":
+			limit = false
+			print("CAR with \"Limit steering at speed\" switched off: the keys go to full lock")
 	if parts.is_empty():
 		parts = PARTS
 	if kinds.is_empty():
@@ -95,7 +102,7 @@ func wait(seconds: float) -> void:
 
 func hold(seconds: float, pedal: float, steer: float, handbrake := false) -> void:
 	for i in int(round(seconds * 60.0)):
-		props._set_drive_input(999, car, pedal, steer, handbrake)
+		props._set_drive_input(999, car, pedal, steer, handbrake, limit)
 		await physics_frame
 		lowest_upright = minf(lowest_upright, chassis.global_basis.y.y)
 		# Anything that breaks is worth knowing about the moment it does.
@@ -118,31 +125,40 @@ func place(at: Vector3, heading := EAST, moving := 0.0, settle := 1.0) -> void:
 	chassis.linear_velocity = -pose.basis.z * moving
 	chassis.angular_velocity = Vector3.ZERO
 	chassis.sleeping = false
+	var v := drive.values
+	var box := drive.gearbox
 	for i in 4:
 		drive.spin[i] = moving / drive.radius[i]
-		drive.pull[i] = 0.0
-		drive.sway[i] = 0.0
+		drive.wheels.wheel_angular_velocity[i] = drive.spin[i]
 	drive.steering = 0.0
+	drive.hand = 0.0
+	drive.rack.fl = 0.0
+	drive.rack.fr = 0.0
 	drive.left_known = false
+	box.is_shifting = false
 	if moving > 0.0:
-		# In the gear it would be in at this speed, clutch closed.
-		var gears: Array = drive.spec.gears
+		# In the gear it would be in at this speed, clutch closed. (Shift's list of gears
+		# starts with reverse and neutral.)
 		var gear := 1
-		while gear < gears.size() and moving * float(gears[gear - 1]) * float(drive.spec.final) / drive.radius[2] > float(drive.spec.engine.redline) * Car.RPM * 0.7:
+		while gear < v.gear_ratio.size() - 2 and moving * v.gear_ratio[gear + 1] * v.final_drive / drive.radius[2] > v.max_rpm * Car.RPM * 0.7:
 			gear += 1
+		box.current_gear = gear + 1
+		box.current_gear_ratio = v.gear_ratio[gear + 1]
 		drive.gear = gear
-		drive.next_gear = gear
-		drive.shifting = 0.0
-		drive.engine = moving * float(gears[gear - 1]) * float(drive.spec.final) / drive.radius[2]
+		drive.want_gear = gear
+		drive.engine = moving * v.gear_ratio[gear + 1] * v.final_drive / drive.radius[2]
 		drive.clutch = 1.0
 		drive.locked = true
 	else:
+		box.current_gear = 1
+		box.current_gear_ratio = 0.0
 		drive.gear = 0
-		drive.next_gear = 0
-		drive.shifting = 0.0
+		drive.want_gear = 0
 		drive.clutch = 0.0
 		drive.locked = false
-		drive.engine = float(drive.spec.engine.idle) * Car.RPM
+		drive.engine = v.idle_rpm * Car.RPM
+	drive.motor.engine_angular_velocity = drive.engine
+	drive.motor.engine_rpm = drive.engine / Car.RPM
 	if settle > 0.0:
 		await hold(settle, 0.0, 0.0)
 
@@ -330,11 +346,36 @@ func tap(seconds: float, target: float, wheels: float) -> void:
 	for i in int(round(seconds * 60.0)):
 		tapped += 1
 		var down := clampf((target - speed()) * 0.5 + 0.3, 0.0, 1.0) # the share of the time W is down
+		if absf(slide()) > 8.0:
+			down = 0.0 # the tail is coming round: any driver lifts
 		await hold(1.0 / 60.0, 1.0 if float(tapped % 10) < down * 10.0 else 0.0, 1.0 if -rad_to_deg(drive.steering) < wheels else 0.0)
 
 
-# Steady cornering at a few speeds with the key held (the wheels go to full lock and plough),
-# lane changes, and braking in a corner with no anti-lock.
+# How steadily the wheels roll when the car is slow: coasting with no keys at a few speeds.
+# A tyre that only rolls should have next to no slip.
+func test_low() -> void:
+	await spawn(START)
+	for target: float in [1.5, 3.0, 6.0, 10.0, 15.0, 22.0, 30.0]:
+		await place(Vector3(80, 0.05, -22), EAST, target, 0.5)
+		var worst := 0.0
+		var mean := 0.0
+		var before := speed()
+		var shake := 0.0
+		for i in 60:
+			var was := chassis.linear_velocity
+			await hold(1.0 / 60.0, 0.0, 0.0)
+			shake = maxf(shake, (chassis.linear_velocity - was).length() * 60.0)
+			for w in 4:
+				worst = maxf(worst, drive.slip[w])
+				mean += drive.slip[w] / 240.0
+		print("CAR coasting at %.0f km/h: slip (1 is all of a tyre's grip) %.2f on average and %.2f at most, lost %.1f km/h in 1 s, body shaken by at most %.1f m/s2, skid %.2f" % [
+				target * 3.6, mean, worst, (before - speed()) * 3.6, shake, drive.skid])
+	await scrap()
+
+
+# Steady cornering at a few speeds with D tapped and with D held down (as far as the
+# steering limit lets the wheels go; with it off, full lock), lane changes, and braking in
+# a corner with no anti-lock.
 func test_handling() -> void:
 	await spawn(START)
 	for corner: Array in [[11.0, 14.0], [11.0, 90.0], [19.0, 7.0], [19.0, 90.0], [28.0, 3.5]]:

@@ -1333,7 +1333,7 @@ func _drive() -> void:
 		throttle = float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S))
 		steer = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 		brake = Input.is_physical_key_pressed(KEY_SPACE)
-	props.send_drive_input(seated_prop, throttle, steer, brake)
+	props.send_drive_input(seated_prop, throttle, steer, brake, settings.steering_limit)
 	if combat:
 		var dash := Car.dash_of(chassis.get_parent())
 		# Between two gears the box is in neutral for a moment: keep showing the gear until the car stands.

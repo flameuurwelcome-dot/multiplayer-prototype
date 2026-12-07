@@ -43,6 +43,7 @@ var screen_tween: Tween
 @onready var camera_choice: OptionButton = %CameraChoice
 @onready var sensitivity_field: SpinBox = %SensitivityField
 @onready var invert_y_box: CheckButton = %InvertYBox
+@onready var steering_limit_box: CheckButton = %SteeringLimitBox
 @onready var fov_field: SpinBox = %FovField
 
 
@@ -64,6 +65,7 @@ func _ready() -> void:
 	camera_choice.item_selected.connect(_on_camera_selected)
 	sensitivity_field.value_changed.connect(_on_sensitivity_changed)
 	invert_y_box.toggled.connect(_on_invert_y_toggled)
+	steering_limit_box.toggled.connect(_on_steering_limit_toggled)
 	fov_field.value_changed.connect(_on_fov_changed)
 	%GraphicsAndDisplay.pressed.connect(_open_graphics)
 	%SettingsPlayerModel.pressed.connect(avatar_requested.emit.bind(true))
@@ -201,6 +203,11 @@ func _on_sensitivity_changed(value: float) -> void:
 
 func _on_invert_y_toggled(on: bool) -> void:
 	settings.invert_y = on
+	_settings_changed()
+
+
+func _on_steering_limit_toggled(on: bool) -> void:
+	settings.steering_limit = on
 	_settings_changed()
 
 
@@ -352,6 +359,7 @@ func _show_current_values() -> void:
 	camera_choice.select(1 if settings.camera_first_person else 0)
 	sensitivity_field.set_value_no_signal(settings.mouse_sensitivity)
 	invert_y_box.set_pressed_no_signal(settings.invert_y)
+	steering_limit_box.set_pressed_no_signal(settings.steering_limit)
 	fov_field.set_value_no_signal(settings.fov)
 
 

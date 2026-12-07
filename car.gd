@@ -1,44 +1,32 @@
 extends RefCounted
 
-## Cars. Everything a car does comes out of forces, and what the driver presses is what the
-## car gets: nothing eases, limits or corrects it.
+## Cars. The driving is the physics of Shift (shift_physics.gd, by Kakoii Hito, MIT): its
+## brush tyres, its springs, dampers and anti-roll bars, its engine, clutch, gearbox,
+## differentials and brakes, its Ackermann steering and its air drag and downforce. This
+## file sets this game's two cars up with those parts, runs them, and does what Shift does
+## not: the driver's feet and hands, the damage, and what guests see and hear.
 ##
 ## The body is one of Godot's own vehicle bodies (VehicleBody3D) and each wheel has one of
 ## Godot's vehicle wheels (VehicleWheel3D) under it, which finds the ground the tyre stands
-## on. Godot's own spring and grip for those wheels are switched off: they know nothing of
-## wheel weight, tyre friction or a drivetrain, so this file does that part, a few short
-## steps per physics tick (the host only). The way it is put together follows what BeamNG
-## publishes about its cars (tyres whose friction is a static and a sliding coefficient of
-## tyre and ground with a Stribeck fall between them and a load sensitivity; steering that
-## moves at a rate towards the lock; a powertrain of devices joined by shafts), written
-## from standard vehicle dynamics for this game's one-body cars.
+## on; that stands in for the ray Shift casts down from each wheel. Godot's own spring and
+## grip for those wheels are switched off. Shift steps its cars 240 times a second, so the
+## host steps a car SUBSTEPS times inside each physics tick, carrying the body's motion and
+## the springs' squeeze along from step to step, and hands Godot the sum.
 ##
-## - Controls: a key is a hand or a foot. A or D turns the steering towards the lock at the
-##   speed a driver's hands turn a wheel, and letting go brings it back to the middle. W is
-##   a foot pushing the throttle to the floor and S one pushing the brake pedal there (a
-##   third of a second down, half that up), Space the handbrake. None of them looks at what
-##   the car is doing: there is no anti-lock braking, no traction control, no stability
-##   control and no help with the steering, and a tyre asked for more than it can hold
-##   slides. Keys are driven in taps.
-## - Suspension: every wheel is a weight of its own between its tyre (a stiff spring) and its
-##   spring, damper, bump stop and anti-roll bar. The links carry part of the tyre's push up
-##   into the body (roll centres, anti-dive, anti-squat), and the wheels lean and toe as they
-##   move.
-## - Tyres: a brush of rubber bristles between the wheel and the ground. Where the tyre meets
-##   the ground the bristles stick and bend with the slip; further back, where they are bent
-##   more than friction can hold, they slide. So the force grows with slip while most of the
-##   contact patch sticks (held by the static friction of this tyre on this ground), peaks
-##   as the sliding part takes over, and a patch that slides altogether holds only the
-##   sliding friction, which falls as the rubber slides faster (the Stribeck curve). Friction
-##   per load falls a little as the load goes up. Forward and sideways slip are one vector,
-##   so wheelspin costs sideways grip and locked wheels do not steer. The tyre's carcass
-##   takes a moment to build its force (relaxation length), which is also what holds a
-##   parked car on a slope.
-## - Powertrain: engine (torque curve, inertia, friction, idle, rev limiter, starter, turbo
-##   lag), a clutch that bites harder the faster the engine turns, a gearbox that changes
-##   gear by itself (the cars have no gear lever to give the driver), differentials (open,
-##   limited slip, welded, a viscous coupling between the axles) and four wheels with their
-##   own speeds and brakes, solved together as shafts joined by torque-limited couplings.
+## - The driver. Shift has a manual gearbox and a clutch pedal and leaves both to the
+##   player; this game's cars have no gear lever, so a driver in here works them: first or
+##   reverse from a standstill, up and down by the revs, the clutch let in by the revs and
+##   pressed for each change. W and S are a foot on a pedal that takes a moment to go down
+##   (PEDAL_DOWN). The engine idles (Shift's does not). Space is a handbrake on the rear
+##   wheels (Shift has none).
+## - The steering keys. A or D asks for the wheels turned towards the lock, and Shift turns
+##   them there at its tire_turn_speed. With "Limit steering at speed" on (the player's
+##   setting, on unless switched off) a key is a hand that takes a moment to turn the
+##   wheel (STEER_KEY) and turns it no further than the front tyres can use: a little past
+##   the way the front of the car is going, which in a slide is as far into the slide as
+##   it takes (_steer_reach). That only changes what the keys ask for: nothing steers,
+##   brakes or lifts off for the driver. Shift's anti-lock brakes and traction control are
+##   in shift_physics.gd, switched off.
 ## - The body is a soft structure (car_structure.gd): it crumples, and what crumples matters.
 ##   Wheels move and point where the bent body puts them, hard landings bend suspension and
 ##   burst tyres, wheels break off, a crushed engine loses power and dies, a holed radiator
@@ -51,6 +39,7 @@ const PropEffects := preload("res://prop_effects.gd")
 const Surfaces := preload("res://surfaces.gd")
 const CarAudio := preload("res://car_audio.gd")
 const Structure := preload("res://car_structure.gd")
+const Shift := preload("res://shift_physics.gd")
 
 static var wheel_scenes := {} # "car_0" -> that wheel's model as a scene of its own, for when it comes off
 
@@ -58,28 +47,26 @@ const SCENES := {
 	"car": preload("res://scenes/props/car.scn"),
 	"drift_car": preload("res://scenes/props/drift_car.scn"),
 }
-# mass kg, everything; com: centre of mass in the body; unsprung: kg of wheel, hub and brake
-# [front, rear]; ride: spring frequency Hz; travel: wheel travel up and down from standing (m);
-# damping: share of critical [squeezing, stretching]; roll_bar: anti-roll bar as a share of
-# the spring. roll_center: height above the ground (m); anti: how much of a braking or
-# driving force the links carry into the body (tangent of the side-view link angle);
-# camber and toe in degrees standing still (negative camber leans the top in, positive toe
-# points the fronts of the wheels in); camber_gain: degrees per metre the wheel rises.
-# grip: the tyres' static friction on dry asphalt at the load they stand under [front, rear];
-# slide: their sliding friction as a share of what the ground gives; bite: the slip at which
-# the whole contact patch slides [wheelspin as a share of the wheel's speed, sideways slip
-# as the tangent of the slip angle] (the most force comes at about three quarters of it).
-# engine: idle and redline rpm, inertia kg m2, friction [N m, N m per rad/s] (engine
-# braking), torque [[rpm, N m], ...] at full throttle, at: where it sits in the body.
-# launch: rpm by which the clutch has fully bitten. drive: which wheels the engine turns.
-# split: share of the torque to the front (awd). diff: [preload N m, lock under power, lock
-# on the overrun, viscous N m per rad/s] per axle and between the axles; the locks are a
-# share of the torque going through it. All zero is an open differential, a huge preload
-# a welded one.
+# Each car, in the terms of Shift's tuning values (_values turns one into the other).
+# mass kg; com: centre of mass in the body (the share of the weight on each axle comes from
+# it); radius and wheel_inertia [front, rear]. ride: spring frequency Hz; bump: how far a
+# wheel can come up from standing (m; it hangs down as far as its spring is squeezed
+# standing); damping: share of critical; roll_bar: anti-roll bar as a share of the spring.
+# camber and camber_gain (degrees, and degrees per metre the wheel rises) are only how the
+# wheels are drawn: Shift's tyres do not know lean.
+# grip: the tyres' friction on dry asphalt [front, rear] (brush_mu); bite: the wheelspin
+# (as a share of the road speed) and the slip angle (degrees) at which a tyre's whole
+# contact patch slides under the load it stands with: the tyre's stiffness along and across
+# (brush_Csx, brush_Csy) follows from them.
+# engine: idle and redline rpm, inertia kg m2, friction [N m, more at the redline, more
+# still by the square], torque [[rpm, N m], ...] at full throttle, at: where it sits in the
+# body. launch: rpm by which the driver has the clutch fully in. drive: which wheels the
+# engine turns; split: share of the torque to the front (awd). diff: ["open"],
+# ["torsen", torque bias ratio] or ["clutch", preload N m, ramp].
 # brake: N m per wheel [front, rear] with the pedal on the floor; handbrake: N m on each rear
 # wheel. aero: [drag area, downforce area] m2. lock: full steering lock at the wheels (rad);
-# steer_speed: how fast the driver turns them (rad/s); wheel_turns: turns of the steering
-# wheel from lock to lock. cabin: where the stiff middle of the body starts and ends along
+# steer_speed: how fast they turn (rad/s); wheel_turns: turns of the steering wheel from lock
+# to lock. cabin: where the stiff middle of the body starts and ends along
 # the car. glass: [front of the windows, where the windscreen ends, where the rear glass
 # starts, rear of the windows, height, half the width]; the middle of each pane is where the
 # body is watched for the crush that cracks it. A car with no rear window has its last two
@@ -90,90 +77,82 @@ const SCENES := {
 const SPECS := {
 	"car": {
 		"name": "Sports Car", "hubs": ["FL Wheel", "FR Wheel", "BL Wheel", "BR Wheel"],
-		"mass": 1560.0, "com": Vector3(0.0, -0.01, 0.19), "unsprung": [42.0, 48.0],
+		"mass": 1560.0, "com": Vector3(0.0, -0.01, 0.19),
 		"radius": [0.33, 0.355], "wheel_inertia": [1.3, 2.0],
-		"ride": [2.3, 2.5], "travel": [0.07, 0.08], "damping": [0.4, 0.75], "roll_bar": [0.8, 0.5],
-		"roll_center": [0.03, 0.08], "anti": [0.1, 0.14], "camber": [-1.0, -1.6], "camber_gain": [-14.0, -12.0], "toe": [0.0, 0.16],
-		"grip": [1.25, 1.33], "slide": 1.0, "bite": [0.15, 0.2],
-		"engine": {"idle": 950.0, "redline": 8300.0, "inertia": 0.22, "friction": [20.0, 0.05],
-			"torque": [[0, 300], [1000, 420], [2000, 520], [3000, 590], [4000, 640], [5500, 690], [6500, 680], [7500, 640], [8300, 585], [9200, 200]],
+		"ride": [2.3, 2.5], "bump": [0.07, 0.07], "damping": [0.65, 0.65], "roll_bar": [0.4, 0.25],
+		"camber": [-1.0, -1.6], "camber_gain": [-14.0, -12.0],
+		"grip": [1.3, 1.5], "bite": [[0.12, 10.0], [0.12, 8.0]],
+		"engine": {"idle": 950.0, "redline": 8300.0, "inertia": 0.22, "friction": [20.0, 43.0, 0.0],
+			"torque": [[0, 300], [1000, 420], [2000, 520], [3000, 590], [4000, 640], [5500, 690], [6500, 680], [7500, 640], [8300, 585]],
 			"sound": "v8", "turbo": false, "at": Vector3(0.0, 0.0, 0.95)},
 		"radiator": Vector3(0.0, -0.1, -1.95),
-		"gears": [3.91, 2.44, 1.81, 1.46, 1.19, 0.97, 0.84], "reverse": 2.93, "final": 2.86, "shift": 0.12, "launch": 4500.0,
-		"drive": "awd", "split": 0.3, "diff": {"front": [40.0, 0.0, 0.0, 0.0], "rear": [80.0, 0.4, 0.25, 0.0], "center": [0.0, 0.0, 0.0, 260.0]},
-		"brake": [1480.0, 950.0], "handbrake": 3200.0,
-		"aero": [0.72, 1.2], "lock": 0.56, "steer_speed": 1.0, "wheel_turns": 2.4,
+		"gears": [3.91, 2.44, 1.81, 1.46, 1.19, 0.97, 0.84], "reverse": 2.93, "final": 2.86, "shift": 0.12, "launch": 6000.0,
+		"drive": "awd", "split": 0.2, "diff": ["torsen", 2.5],
+		"brake": [1900.0, 1250.0], "handbrake": 3200.0,
+		"aero": [0.72, 1.2], "lock": 0.56, "steer_speed": 3.5, "wheel_turns": 2.4,
 		"cabin": Vector2(-1.05, 0.75), "glass": [-1.6, -0.75, -0.25, -0.25, 0.42, 0.7],
 		"seat": Vector3(-0.425, -0.3, -0.4), "floor": -0.25, "recline": 45.0, "exit": Vector3(-1.95, -0.4, -0.2), "eye": 0.7, "head": 0.2,
 	},
 	"drift_car": {
 		"name": "Drift Car", "hubs": ["FL Wheel", "FR Wheel", "BL Wheel", "BR Wheel"],
-		"mass": 1390.0, "com": Vector3(0.0, 0.05, -0.08), "unsprung": [38.0, 40.0],
+		"mass": 1390.0, "com": Vector3(0.0, 0.05, -0.08),
 		"radius": [0.34, 0.34], "wheel_inertia": [1.5, 1.6],
-		"ride": [1.9, 1.8], "travel": [0.09, 0.1], "damping": [0.36, 0.68], "roll_bar": [0.75, 0.4],
-		"roll_center": [0.05, 0.09], "anti": [0.08, 0.1], "camber": [-2.6, -0.8], "camber_gain": [-12.0, -10.0], "toe": [-0.1, 0.1],
-		"grip": [1.14, 1.2], "slide": 1.0, "bite": [0.16, 0.22],
-		"engine": {"idle": 950.0, "redline": 7200.0, "inertia": 0.17, "friction": [18.0, 0.05],
-			"torque": [[0, 160], [1000, 290], [2000, 375], [3000, 430], [4400, 455], [5600, 435], [6500, 390], [7200, 335], [8000, 120]],
+		"ride": [1.9, 1.8], "bump": [0.09, 0.09], "damping": [0.6, 0.6], "roll_bar": [0.375, 0.2],
+		"camber": [-2.6, -0.8], "camber_gain": [-12.0, -10.0],
+		"grip": [1.1, 1.18], "bite": [[0.12, 10.0], [0.12, 10.0]],
+		"engine": {"idle": 950.0, "redline": 7200.0, "inertia": 0.17, "friction": [18.0, 38.0, 0.0],
+			"torque": [[0, 160], [1000, 290], [2000, 375], [3000, 430], [4400, 455], [5600, 435], [6500, 390], [7200, 335]],
 			"sound": "i6", "turbo": true, "at": Vector3(0.0, 0.05, -1.5)},
 		"radiator": Vector3(0.0, 0.0, -1.95),
 		"gears": [3.2, 2.1, 1.5, 1.15, 0.92, 0.75], "reverse": 3.0, "final": 3.9, "shift": 0.14, "launch": 4800.0,
-		"drive": "rwd", "split": 0.0, "diff": {"front": [0.0, 0.0, 0.0, 0.0], "rear": [1000000.0, 0.0, 0.0, 0.0], "center": [0.0, 0.0, 0.0, 0.0]},
-		"brake": [1650.0, 620.0], "handbrake": 5200.0,
-		"aero": [0.72, 0.25], "lock": 0.95, "steer_speed": 2.0, "wheel_turns": 2.2,
+		"drive": "rwd", "split": 0.0, "diff": ["clutch", 400.0, 1.0],
+		"brake": [1600.0, 600.0], "handbrake": 5200.0,
+		"aero": [0.72, 0.25], "lock": 0.95, "steer_speed": 3.5, "wheel_turns": 2.2,
 		"cabin": Vector2(-0.95, 1.25), "glass": [-1.0, -0.2, 1.4, 2.0, 0.72, 0.72],
 		"seat": Vector3(-0.39, -0.08, -0.05), "floor": -0.17, "recline": 30.0, "exit": Vector3(-1.85, -0.4, 0.0), "eye": 0.9, "head": 0.12,
 	},
 }
-const SUBSTEPS := 4 # the wheels, the tyres and the powertrain are stepped this often per physics tick
-const ITERATIONS := 3
+const SUBSTEPS := 4 # Shift's whole car is stepped this often per physics tick: 240 times a second, as Shift does
 const GRAVITY := 9.8
-const AIR_DENSITY := 1.225
 const RPM := PI / 30.0 # rad/s per rpm
 const STATE_SIZE := 15
 const SMOKE_SLIP := 0.45 # how hard the tyres must be sliding to smoke
 const FLIP_RESET_TIME := 2.5
-# Tyres.
-const TYRE_SPRING := 250000.0 # N per metre a tyre is squashed
-const TYRE_DAMPING := 700.0
-const RIM_SPRING := 1600000.0 # a tyre squashed flat onto its rim
+const TYRE_SPRING := 250000.0 # N per metre a tyre is squashed (only how flat its foot is drawn)
 const SIDEWALL := 0.27 # of the wheel's radius is rubber and air
-const RELAX_ALONG := 0.2 # m a tyre rolls before most of its push has built up
-const RELAX_ACROSS := 0.42
-# Friction per load, at no load and at a great one, and how quickly it falls between them
-# (per newton): rubber grips a little less for every newton more it carries.
-const LOAD_NONE := 1.25
-const LOAD_FULL := 0.75
-const LOAD_SLOPE := 0.00012
-const STRIBECK := 1.75 # how sharply friction falls from static to sliding as the rubber starts to slide
 const PEDAL_DOWN := 3.5 # per second: a key is a foot on a pedal, and a foot takes this long to push one to the floor
 const PEDAL_UP := 7.0 # and comes off it quicker
 const NO_PANE := Vector3(INF, INF, INF) # where a window is that the car does not have
-const CAMBER_THRUST := 0.045 # sideways push of a leaning tyre, as the slip angle it is worth per radian
-const SLOW := 14.0 # m/s: slower than this a tyre's carcass is damped like the spring it is
-const SLOW_DAMPING := 0.014
-# Dampers go soft above this speed (m/s), like a real blow-off valve.
-const KNEE := 0.16
-const SOFTER := 0.45
-const CRANK := 26.0 # rad/s the starter turns a stopped engine to before it fires
-const STARTER := 46.0 # N m
+const STEER_BITE := 0.9 # of the slip angle at which a front tyre's whole contact patch slides: how far the limited steering points the wheels away from where they are going
+const STEER_KEY := 6.0 # per second: with the limit on, A or D is a hand that takes this long to turn the wheel as far as it may go
+const TURNING := 26.0 # rad/s: an engine slower than this is not running
 const DEAD := 0.22 # engine health below which it will not run
 const WHEEL_BREAKS := 0.3 # m a hub can be pushed out of place before the wheel comes off
 const DENT_SPEED := 2.2 # m/s into the body that leaves a mark
-# What a blow does to a wheel, by how many times its standing load the tyre took for a
-# tick. (A flat landing from half a metre is 6 times, from 1.5 m about 22, from 3 m about
-# 55, from 6 m about 90.)
-const TYRE_BURSTS := 30.0 # (and squashed onto its rim)
-const ARM_BENDS := 36.0
-const WHEEL_TEARS_OFF := 78.0
+# What a blow does to a wheel whose spring is squeezed as far as it goes, by how many times
+# its standing load its spring and damper pushed back with for a tick.
+# (Shift's spring has no bump stop: squeezed right up, it is the damper that pushes back,
+# by how fast the car came down. The stiff Sports Car reaches these from lower than the
+# Drift Car: dropped 3 m its tyres burst and from 6 m its wheels come off; the Drift
+# Car's burst from 6 m and its wheels come off from 12 m.)
+const TYRE_BURSTS := 12.0
+const ARM_BENDS := 15.0
+const WHEEL_TEARS_OFF := 18.0
 
 
 # One car's moving parts. Kept on the prop as the meta "drive".
 class Drive extends RefCounted:
 	var kind := ""
 	var spec := {}
-	var curve := PackedFloat32Array() # engine torque every 50 rpm
-	var peak_torque := 0.0
+	# Shift's car: its tuning, and its state from step to step (host).
+	var values: Shift.Values
+	var wheels := Shift.Wheels.new()
+	var springs := Shift.Suspension.new()
+	var motor := Shift.Motor.new()
+	var gearbox := Shift.Transmission.new()
+	var brakes := Shift.Brake.new()
+	var rack := Shift.Steering.new()
+	var assists := Shift.Assists.new()
 	var hubs: Array[Node3D] = [] # steered and sprung; front left, front right, rear left, rear right
 	var spins: Array[Node3D] = [] # what turns with the wheel
 	var tyres: Array[MeshInstance3D] = []
@@ -186,44 +165,28 @@ class Drive extends RefCounted:
 	var toe := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # each wheel's turn to the left, on top of the steering (rad)
 	var lean := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # each wheel's top towards the car's right, standing (rad)
 	var lean_gain := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # more of that per metre the wheel rises
-	var stiffness := PackedFloat32Array() # N/m
-	var squeezing := PackedFloat32Array() # damper, N s/m, the wheel coming up
-	var stretching := PackedFloat32Array() # and going down
-	var bar := PackedFloat32Array() # anti-roll bar N/m, per axle
-	var carried := PackedFloat32Array() # N of the body each spring holds up standing still
 	var standing := PackedFloat32Array() # N each tyre carries standing still
-	var unsprung := PackedFloat32Array() # kg
+	var rest_drop := PackedFloat32Array() # m each spring is squeezed standing still: how far the wheel can hang down
 	var radius := PackedFloat32Array()
-	var inertia := PackedFloat32Array()
-	var share := PackedFloat32Array() # of the gearbox's output each wheel gets
-	var jack := PackedFloat32Array() # share of a sideways tyre force the links carry up into the body
-	var anti := PackedFloat32Array() # and of a forward one
-	var sprung_share := 1.0 # how much of the car's weight is the body
+	var driven := [false, false, false, false] # the engine turns this wheel
 	var gone := [false, false, false, false] # the wheel has broken off
 	var flat := [false, false, false, false]
 	var rise := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # how far each wheel is up from standing (m)
-	var climb := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # m/s each hub is moving up
-	var squash := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # m each tyre is squashed
-	var pull := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # m each tyre's carcass is wound up forwards
-	var sway := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # and sideways
-	var slid := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # each tyre's combined slip, where 1 is the whole contact patch sliding
+	var squash := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # m each tyre is squashed, as drawn
 	var spin := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # rad/s, forwards is positive
 	var angle := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
-	var slip := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # wheelspin (+) or lock-up (-), where 1 is the whole contact patch sliding
+	var slip := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # each tyre's slip, where 1 and over is the whole contact patch sliding (Shift's theta)
 	var load := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # N on each tyre
-	var sense := PackedFloat32Array() # each tyre's friction per load at the load it stands under (see LOAD_NONE)
 	var engine := 0.0 # rad/s
 	var running := false # somebody has the ignition on
-	var gas := 0.0 # the throttle the engine gets: the pedal, shut while the gearbox changes gear
+	var gas := 0.0 # the throttle the engine gets: the pedal, shut while a gear goes in
+	var hand := 0.0 # how far the driver's hand has turned the steering wheel of what it may be turned, -1 to 1 (with the steering limit on)
 	var foot := 0.0 # how far down the throttle pedal is, 0 to 1
 	var brake_foot := 0.0 # and the brake pedal
-	var boost := 0.0 # 0..1 of the turbo's pressure
 	var gear := 0 # -1 reverse, 0 neutral, 1.. forward gears
-	var next_gear := 0
-	var shifting := 0.0 # seconds left of a gear change
-	var clutch := 0.0 # 0 open, 1 closed
+	var want_gear := 0 # the gear the driver is going for
+	var clutch := 0.0 # the driver's clutch foot: 0 pedal down (open), 1 pedal up (closed)
 	var locked := false # the clutch has stopped slipping
-	var fuel_cut := 0.0 # seconds left of the rev limiter's cut
 	var still := 0.0 # seconds stopped with no pedal
 	var lifted := 0.0 # seconds since the throttle was last pressed
 	var calm := 0.0 # seconds the car has stood still with nobody touching the controls
@@ -233,7 +196,6 @@ class Drive extends RefCounted:
 	var column := Vector3.FORWARD # the axis it turns about
 	var skid := 0.0 # 0..1, how hard the tyres are sliding
 	var surface := Surfaces.CONCRETE
-	var torque := 0.0 # N m through the clutch, + driving the wheels
 	var flipped := 0.0
 	var braking := false # brake lamps
 	var lit := false # brake lamps as drawn
@@ -278,9 +240,8 @@ static func build(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
 	var spec: Dictionary = SPECS[kind]
 	var car := (SCENES[kind] as PackedScene).instantiate() as VehicleBody3D
 	car.transform = where * car.transform
-	var unsprung: Array = spec.unsprung
-	var sprung := float(spec.mass) - 2.0 * (float(unsprung[0]) + float(unsprung[1]))
-	car.mass = sprung
+	var mass: float = spec.mass
+	car.mass = mass
 	car.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	car.center_of_mass = spec.com
 	car.linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
@@ -300,9 +261,6 @@ static func build(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
 	var drive := Drive.new()
 	drive.kind = kind
 	drive.spec = spec
-	drive.curve = _torque_curve(spec.engine)
-	for torque in drive.curve:
-		drive.peak_torque = maxf(drive.peak_torque, torque)
 	for hub_name: String in spec.hubs:
 		var hub: Node3D = car.get_node(hub_name)
 		var spin := hub.get_node_or_null("Spin") as Node3D
@@ -310,8 +268,8 @@ static func build(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
 		drive.spins.append(spin if spin else hub)
 		drive.tyres.append(hub.find_child("Tyre", true, false) as MeshInstance3D)
 		drive.hub0.append(hub.position)
-	# How the weight sits on the axles, and from that the springs: as stiff as the ride
-	# frequency asks for the weight each carries.
+	# How the weight sits on the axles: Shift's springs are as stiff as the ride frequency
+	# asks for the weight each carries.
 	var front_z := drive.hub0[0].z
 	var rear_z := drive.hub0[2].z
 	var wheelbase := rear_z - front_z
@@ -320,39 +278,27 @@ static func build(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
 	# The body's resistance to being turned: a car's weight sits closer in than a brick's.
 	var to_front := float(spec.com.z) - front_z
 	var to_rear := rear_z - float(spec.com.z)
-	var yaw := sprung * to_front * to_rear * 0.92
-	car.inertia = Vector3(yaw * 0.9, yaw, sprung * pow(track * 0.34, 2.0))
-	drive.sprung_share = sprung / float(spec.mass)
+	var yaw := mass * to_front * to_rear * 0.92
+	car.inertia = Vector3(yaw * 0.9, yaw, mass * pow(track * 0.34, 2.0))
+	var values := _values(spec, wheelbase, track, on_front)
+	drive.values = values
+	drive.driven = [values.fl_torque_engine, values.fr_torque_engine, values.rl_torque_engine, values.rr_torque_engine]
 	for i in 4:
 		var axle := i >> 1
 		var side := -1.0 if i % 2 == 0 else 1.0
-		var corner: float = sprung * (on_front if axle == 0 else 1.0 - on_front) * 0.5
-		var stiffness: float = corner * pow(TAU * float(spec.ride[axle]), 2.0)
-		var critical := 2.0 * sqrt(stiffness * corner)
-		drive.stiffness.append(stiffness)
-		drive.squeezing.append(critical * float(spec.damping[0]))
-		drive.stretching.append(critical * float(spec.damping[1]))
-		drive.carried.append(corner * GRAVITY)
-		drive.unsprung.append(unsprung[axle])
-		drive.standing.append((corner + float(unsprung[axle])) * GRAVITY)
+		drive.standing.append(mass * GRAVITY * values.weight_distribution[i])
+		drive.rest_drop.append(GRAVITY / pow(TAU * values.ride_frequency[i], 2.0))
 		drive.radius.append(spec.radius[axle])
-		drive.inertia.append(spec.wheel_inertia[axle])
-		drive.jack.append(-side * 2.0 * float(spec.roll_center[axle]) / track)
-		drive.anti.append(-float(spec.anti[0]) if axle == 0 else float(spec.anti[1]))
 		drive.lean_gain.append(deg_to_rad(float(spec.camber_gain[axle])) * side)
 		drive.squash[i] = drive.standing[i] / TYRE_SPRING
-		drive.sense.append(_load_sense(drive.standing[i]))
-		if i % 2 == 0:
-			drive.bar.append(stiffness * float(spec.roll_bar[axle]) * 0.5)
-	var driven: float = {"fwd": 1.0, "rwd": 0.0}.get(spec.drive, spec.split)
-	drive.share = PackedFloat32Array([driven * 0.5, driven * 0.5, (1.0 - driven) * 0.5, (1.0 - driven) * 0.5])
+		drive.springs.compression[i] = drive.rest_drop[i]
 	drive.shell = car.get_node_or_null("Body") as MeshInstance3D
 	drive.steering_wheel = car.get_node_or_null("Steering") as Node3D
 	if drive.steering_wheel:
 		drive.column = drive.steering_wheel.get_meta(&"column", Vector3.FORWARD)
 	drive.glass = car.get_node_or_null("Glass") as MeshInstance3D
 	drive.frame = Structure.build(car, [car.get_node("Collision"), car.get_node("Cabin")], [drive.shell, drive.glass],
-			spec.cabin, float(spec.mass) / 1400.0, simulate)
+			spec.cabin, mass / 1400.0, simulate)
 	car.set_meta(&"frame", drive.frame)
 	_align(drive)
 	if simulate:
@@ -387,6 +333,81 @@ static func build(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
 	return [car]
 
 
+# One of this game's cars as Shift's tuning values.
+static func _values(spec: Dictionary, wheelbase: float, track: float, on_front: float) -> Shift.Values:
+	var v := Shift.Values.new()
+	var mass: float = spec.mass
+	v.wheel_base = wheelbase
+	v.track = track
+	for i in 4:
+		var axle := i >> 1
+		v.weight_distribution[i] = (on_front if axle == 0 else 1.0 - on_front) * 0.5
+		v.ride_frequency[i] = spec.ride[axle]
+		v.damper_ratio[i] = spec.damping[axle]
+		var standing := mass * GRAVITY * v.weight_distribution[i]
+		# (Shift's spring pushes with nothing when the wheel hangs right down, so standing
+		# still it is squeezed by the weight it carries.)
+		v.max_compression[i] = GRAVITY / pow(TAU * v.ride_frequency[i], 2.0) + float(spec.bump[axle])
+		v.wheel_radius[i] = spec.radius[axle]
+		v.wheel_inertia[i] = spec.wheel_inertia[axle]
+		v.brush_mu[i] = spec.grip[axle]
+		v.brush_Csx[i] = 3.0 * v.brush_mu[i] * standing / float(spec.bite[axle][0])
+		v.brush_Csy[i] = 3.0 * v.brush_mu[i] * standing / tan(deg_to_rad(float(spec.bite[axle][1])))
+	v.front_antiroll_bar_stiffness = Shift._spring_rate_calc(mass, v, 0) * float(spec.roll_bar[0])
+	v.rear_antiroll_bar_stiffness = Shift._spring_rate_calc(mass, v, 2) * float(spec.roll_bar[1])
+	v.max_tire_turn_angle = rad_to_deg(float(spec.lock))
+	v.steering_wheel_travel = float(spec.wheel_turns) * 180.0 # degrees from the middle to the lock
+	v.steering_ratio = v.steering_wheel_travel / v.max_tire_turn_angle
+	v.tire_turn_speed = spec.steer_speed
+	var brakes: Array = spec.brake
+	v.max_brake_torque = 2.0 * (float(brakes[0]) + float(brakes[1]))
+	for i in 4:
+		v.brake_balance[i] = float(brakes[i >> 1]) * 4.0 / v.max_brake_torque
+	var engine: Dictionary = spec.engine
+	v.max_rpm = engine.redline
+	v.idle_rpm = engine.idle
+	v.engine_inertia = engine.inertia
+	v.friction_c0 = engine.friction[0]
+	v.friction_c1 = engine.friction[1]
+	v.friction_c2 = engine.friction[2]
+	v.max_torque = 0.0
+	for point: Array in engine.torque:
+		v.max_torque = maxf(v.max_torque, point[1])
+	v.torque_curve = Curve.new()
+	for point: Array in engine.torque:
+		v.torque_curve.add_point(Vector2(float(point[0]) / v.max_rpm, float(point[1]) / v.max_torque), 0.0, 0.0, Curve.TANGENT_LINEAR, Curve.TANGENT_LINEAR)
+	v.fl_torque_engine = spec.drive != "rwd"
+	v.fr_torque_engine = spec.drive != "rwd"
+	v.rl_torque_engine = spec.drive != "fwd"
+	v.rr_torque_engine = spec.drive != "fwd"
+	v.center_diff_split = spec.split
+	var diff: Array = spec.diff
+	match diff[0]:
+		"torsen":
+			v.differential = Shift.DifferentialType.TORSEN_LSD
+			v.TBR = diff[1]
+		"clutch":
+			v.differential = Shift.DifferentialType.CLUTCH_LSD
+			v.minimum_clutch_lsd_force = diff[1]
+			v.clutch_lsd_ramp_factor = diff[2]
+		_:
+			v.differential = Shift.DifferentialType.OPEN
+	v.gear_ratio = [-float(spec.reverse), 0.0]
+	for gear: float in spec.gears:
+		v.gear_ratio.append(gear)
+	v.final_drive = spec.final
+	v.max_clutch_torque = v.max_torque * 1.7
+	v.time_per_shift = spec.shift
+	# (Shift has a drag coefficient and an area: here the first holds their product.)
+	var aero: Array = spec.aero
+	v.drag_coefficient = aero[0]
+	v.drag_frontal_area = 1.0
+	v.downforce_lift_coefficient = -float(aero[1])
+	v.downforce_lift_area = 1.0
+	v.aero_balance_front = on_front # the downforce sits on the wheels as the weight does
+	return v
+
+
 # Godot's wheel looks straight down from where it was when it joined the body, so a hub
 # that the bent body has carried somewhere else gets its wheel put in again there.
 static func _place_probe(d: Drive, car: VehicleBody3D, index: int) -> void:
@@ -395,7 +416,7 @@ static func _place_probe(d: Drive, car: VehicleBody3D, index: int) -> void:
 	if probe.get_parent():
 		car.remove_child(probe)
 	probe.position = top
-	probe.wheel_rest_length = 0.22 + float(d.spec.travel[1]) + 0.1
+	probe.wheel_rest_length = 0.22 + d.rest_drop[index] + 0.1
 	d.probe_at[index] = top
 	if not d.gone[index] and not d.resting:
 		car.add_child(probe)
@@ -425,7 +446,7 @@ static func build_wheel(prop: Node3D, where: Transform3D, simulate: bool) -> Arr
 	var radius: float = spec.radius[index >> 1]
 	var body := RigidBody3D.new()
 	body.name = "wheel"
-	body.mass = float(spec.unsprung[index >> 1]) * 0.6
+	body.mass = 26.0
 	body.continuous_cd = true
 	body.linear_damp = 0.05
 	body.angular_damp = 0.5 # a loose wheel rolls a long way, but not for ever
@@ -455,36 +476,10 @@ static func build_wheel(prop: Node3D, where: Transform3D, simulate: bool) -> Arr
 	return [body]
 
 
-static func _torque_curve(engine: Dictionary) -> PackedFloat32Array:
-	var points: Array = engine.torque
-	var curve := PackedFloat32Array()
-	var last: Array = points[points.size() - 1]
-	var at := 0
-	for step in int(float(last[0]) / 50.0) + 1:
-		var rpm := step * 50.0
-		while at < points.size() - 2 and rpm > float(points[at + 1][0]):
-			at += 1
-		var from: Array = points[at]
-		var to: Array = points[at + 1]
-		curve.append(lerpf(from[1], to[1], clampf((rpm - float(from[0])) / (float(to[0]) - float(from[0])), 0.0, 1.0)))
-	return curve
-
-
-# Friction per load of a tyre carrying this many newtons (see LOAD_NONE).
-static func _load_sense(newtons: float) -> float:
-	return LOAD_FULL + (LOAD_NONE - LOAD_FULL) * exp(-LOAD_SLOPE * newtons)
-
-
-# Full-throttle torque at an engine speed in rad/s.
-static func _torque_at(curve: PackedFloat32Array, speed: float) -> float:
-	var spot := clampf(speed / RPM / 50.0, 0.0, curve.size() - 1.001)
-	var low := int(spot)
-	return lerpf(curve[low], curve[low + 1], spot - low)
-
-
 # Host: one physics tick of a car. `pedal` is W minus S, `steer` is D minus A, `handbrake`
-# is Space. A parked car (nobody in it) has its engine off and its handbrake on.
-static func apply_drive(prop: Node3D, pedal: float, steer: float, handbrake: bool, parked: bool, delta: float) -> void:
+# is Space, `limit` is the driver's "Limit steering at speed" setting. A parked car (nobody
+# in it) has its engine off and its handbrake on.
+static func apply_drive(prop: Node3D, pedal: float, steer: float, handbrake: bool, parked: bool, limit: bool, delta: float) -> void:
 	var car: VehicleBody3D = prop.get_meta("bodies")[0]
 	if car.freeze:
 		return
@@ -499,39 +494,70 @@ static func apply_drive(prop: Node3D, pedal: float, steer: float, handbrake: boo
 			_rest(drive, delta)
 			return
 		car.sleeping = false
-	_step(drive, car, pedal, steer, handbrake, parked, delta)
+	_step(drive, car, pedal, steer, handbrake, parked, limit, delta)
 
 
 # A car standing asleep: only the engine ticks over (or stops when nobody is in it).
 static func _rest(drive: Drive, delta: float) -> void:
 	var alive := drive.running and drive.health > DEAD
-	var idle: float = float(drive.spec.engine.idle) * RPM if alive else 0.0
+	var idle: float = drive.values.idle_rpm * RPM if alive else 0.0
 	drive.engine = move_toward(drive.engine, idle, delta * (260.0 if alive else 140.0))
+	drive.motor.engine_angular_velocity = drive.engine
+	drive.motor.engine_rpm = drive.engine / RPM
 	drive.gas = 0.0
+	drive.hand = 0.0
 	drive.foot = 0.0
 	drive.brake_foot = 0.0
 	drive.gear = 0
-	drive.next_gear = 0
-	drive.shifting = 0.0
+	drive.want_gear = 0
+	drive.gearbox.current_gear = 1
+	drive.gearbox.current_gear_ratio = 0.0
+	drive.gearbox.is_shifting = false
 	drive.clutch = 0.0
+	drive.locked = false
 	drive.skid = 0.0
-	drive.torque = 0.0
-	drive.steering = move_toward(drive.steering, 0.0, float(drive.spec.steer_speed) * delta)
+	drive.rack.fl = move_toward(drive.rack.fl, 0.0, drive.values.tire_turn_speed * delta)
+	drive.rack.fr = move_toward(drive.rack.fr, 0.0, drive.values.tire_turn_speed * delta)
+	drive.steering = move_toward(drive.steering, 0.0, drive.values.tire_turn_speed * delta)
 	_wear_engine(drive, 0.0, delta)
 	for i in 4:
 		drive.spin[i] = 0.0
 		drive.slip[i] = 0.0
-		drive.climb[i] = 0.0
+		drive.wheels.wheel_angular_velocity[i] = 0.0
 
 
-static func _step(d: Drive, car: VehicleBody3D, pedal: float, steer: float, handbrake: bool, parked: bool, dt: float) -> void:
+# How far the front wheels may be asked to turn (rad) towards `way` (+1 left, -1 right)
+# with "Limit steering at speed" on: no further from the way the front of the car is
+# going than the slip angle at which the front tyres give nearly all they have (less of it
+# on slippery ground). Turning them further only makes them slide. In a corner the front
+# of the car is already going round it, so the wheels may turn that much more; and a car
+# whose tail is out is going off to one side of where it points, so they may turn as far
+# as that into the slide: opposite lock is never held back. Under 11 km/h it is the full
+# lock, and all of the limit is there by 29 km/h. `moving` is how the front axle moves.
+static func _steer_reach(d: Drive, way: float, moving: Vector3, nose: Vector3, right: Vector3) -> float:
+	var v := d.values
+	var lock := deg_to_rad(v.max_tire_turn_angle)
+	var along := moving.dot(nose)
+	if along < 3.0:
+		return lock
+	var grip := (v.brush_mu[0] * d.wheels.ground_grip[0] + v.brush_mu[1] * d.wheels.ground_grip[1]) * 0.5
+	var bite := atan(STEER_BITE * 3.0 * grip * d.standing[0] / v.brush_Csy[0])
+	var going := atan2(-moving.dot(right), along) # the front of the car goes this far to the left of where the car points
+	return lerpf(lock, clampf(way * going + bite, 0.0, lock), clampf((along - 3.0) / 5.0, 0.0, 1.0))
+
+
+static func _step(d: Drive, car: VehicleBody3D, pedal: float, steer: float, handbrake: bool, parked: bool, limit: bool, dt: float) -> void:
 	var state := PhysicsServer3D.body_get_direct_state(car.get_rid())
 	# (On the tick a car is made the physics has not taken its weight on yet, and forces
 	# meant for a car would throw the 1 kg body it still has into the sky.)
 	if state == null or absf(state.inverse_mass * car.mass - 1.0) > 0.01:
 		return
 	var spec := d.spec
-	var engine: Dictionary = spec.engine
+	var v := d.values
+	var wheels := d.wheels
+	var springs := d.springs
+	var motor := d.motor
+	var box := d.gearbox
 	var basis := car.global_basis.orthonormalized()
 	var right := basis.x
 	var up := basis.y
@@ -543,469 +569,243 @@ static func _step(d: Drive, car: VehicleBody3D, pedal: float, steer: float, hand
 	# (Whether it has come to rest is judged by how it arrived at this tick: a wreck lying
 	# on its body is held up by the ground, which this step knows nothing of.)
 	var still := velocity.length_squared() < 0.01 and turning.length_squared() < 0.01
-	var inverse_mass := 1.0 / car.mass
+	var mass := car.mass
+	var inverse_mass := 1.0 / mass
 	var inverse_inertia := state.inverse_inertia_tensor
 	var falling := state.total_gravity
 	var speed := velocity.dot(nose)
-	var idle: float = float(engine.idle) * RPM
-	var redline: float = float(engine.redline) * RPM
+	var idle := v.idle_rpm * RPM
+	var redline := v.max_rpm * RPM
 	var alive := d.running and d.health > DEAD
 
-	# ---- The pedals and the gear lever. W is a foot pushing the throttle to the floor and S
-	# one pushing the brake pedal there: all the way, as fast as a foot goes, whatever the
-	# tyres are doing. The lever is the driver's only help: W from a standstill takes first
-	# and S takes reverse, and while the car still rolls the other way the key is the brake.
+	# ---- The driver's feet and the gear lever. W is a foot pushing the throttle to the
+	# floor and S one pushing the brake pedal there. W from a standstill takes first and S
+	# takes reverse, and while the car still rolls the other way the key is the brake.
 	var gas := 0.0
 	var brake := 0.0
+	var gear := box.current_gear - 1 # -1 reverse, 0 neutral, 1.. the forward gears
 	if parked:
-		d.gear = 0
-		d.next_gear = 0
-		d.shifting = 0.0
+		d.want_gear = 0
 		handbrake = true
 	else:
 		var want := int(signf(pedal))
-		var going := d.next_gear if d.shifting > 0.0 else d.gear
 		if want != 0 and want * speed < -0.5:
 			brake = absf(pedal)
-		elif want != 0 and signi(going) != want:
-			_change_gear(d, want, 0.1)
+		elif want != 0 and signi(d.want_gear) != want:
+			d.want_gear = want
 		elif want != 0:
 			gas = absf(pedal)
 		d.still = d.still + dt if want == 0 and absf(speed) < 0.4 else 0.0
-		if d.still > 1.2 and d.shifting <= 0.0:
-			d.gear = 0 # left standing: out of gear
-			d.next_gear = 0
+		if d.still > 1.2:
+			d.want_gear = 0 # left standing: out of gear
 	d.foot = move_toward(d.foot, gas, dt * (PEDAL_DOWN if gas > d.foot else PEDAL_UP))
 	d.brake_foot = move_toward(d.brake_foot, brake, dt * (PEDAL_DOWN if brake > d.brake_foot else PEDAL_UP))
 	gas = d.foot
 	brake = d.brake_foot
 	d.braking = not parked and (brake > 0.05 or handbrake)
-	var gears: Array = spec.gears
-	if d.shifting > 0.0:
-		d.shifting -= dt
-		gas = 0.0 # the gearbox shuts the throttle while it changes gear
-		if d.shifting <= float(spec.shift) * 0.5:
-			d.gear = d.next_gear # the new gear goes in half-way through
-	elif d.gear > 0:
-		# The gearbox: changes up near the redline under full throttle and earlier with the
-		# foot off, changes down when the engine labours. It goes by the revs the road speed
-		# gives, so spinning wheels run into the rev limiter instead of changing up.
-		var road_revs := absf(speed) * float(gears[d.gear - 1]) * float(spec.final) / d.radius[2]
-		var on_limiter := d.engine > redline * 0.98 and road_revs > redline * 0.7
+	if gear > 0 and gear == d.want_gear and not box.is_shifting:
+		# Which gear: up near the redline under full throttle and earlier with the foot off,
+		# down when the engine labours. By the revs the road speed gives, so spinning wheels
+		# run into the rev limiter instead of changing up.
+		var road_revs := absf(speed) * v.gear_ratio[box.current_gear] * v.final_drive / v.wheel_radius[2]
+		var on_limiter := motor.engine_angular_velocity > redline * 0.98 and road_revs > redline * 0.7
 		# A foot that has only just come off the throttle may be about to go back on.
 		d.lifted = 0.0 if gas > 0.0 else d.lifted + dt
 		var foot := gas if d.lifted > 1.2 else 1.0
-		if brake <= 0.0 and (road_revs > lerpf(0.5, 0.95, foot) * redline or on_limiter) and d.gear < gears.size():
-			_change_gear(d, d.gear + 1, spec.shift)
-		elif road_revs < lerpf(0.2, 0.4, gas) * redline and d.gear > 1:
-			_change_gear(d, d.gear - 1, spec.shift)
+		if brake <= 0.0 and (road_revs > lerpf(0.5, 0.95, foot) * redline or on_limiter) and gear < v.gear_ratio.size() - 2:
+			d.want_gear = gear + 1
+		elif road_revs < lerpf(0.2, 0.4, gas) * redline and gear > 1:
+			d.want_gear = gear - 1
+	var changing := box.is_shifting or gear != d.want_gear
+	if changing:
+		gas = 0.0 # the foot comes off the throttle while a gear goes in
 	d.gas = gas
-
-	var ratio := 0.0
-	if d.gear > 0:
-		ratio = float(gears[d.gear - 1]) * float(spec.final)
-	elif d.gear < 0:
-		ratio = -float(spec.reverse) * float(spec.final)
-	# The clutch works itself, the way a centrifugal one does: it bites harder the faster the
-	# engine turns, so pulling away it slips until the car has caught up, and it lets go
-	# before the engine would stall. Space held at a standstill keeps it open, so the engine
-	# can be revved for a quick start.
-	var shaft := ratio * (d.share[0] * d.spin[0] + d.share[1] * d.spin[1] + d.share[2] * d.spin[2] + d.share[3] * d.spin[3])
+	# The clutch foot. Pressed for a gear change; pulling away it comes up as the revs
+	# rise, so the clutch slips until the car has caught up; and it goes down before the
+	# engine would stall. Space held at a standstill keeps it down, so the engine can be
+	# revved for a quick start.
+	var shaft := 0.0 # what the engine would turn at with the clutch closed
+	var turned := 0
+	for i in 4:
+		if d.driven[i]:
+			shaft += wheels.wheel_angular_velocity[i]
+			turned += 1
+	shaft *= box.current_gear_ratio * v.final_drive / turned
 	var launch: float = float(spec.launch) * RPM
 	var bite := 0.0
-	# (With no throttle it lets go sooner, so the car rolls to a stop instead of creeping.)
-	if d.gear == 0 or d.shifting > 0.0 or shaft < idle * (1.02 if gas > 0.0 else 1.5) or not alive:
+	# (With no throttle it goes down sooner, so the car rolls to a stop instead of creeping.)
+	if changing or gear == 0 or shaft < idle * (1.02 if gas > 0.0 else 1.5) or not alive:
 		d.locked = false
-	elif shaft >= d.engine * 0.97:
+	elif shaft >= motor.engine_angular_velocity * 0.97:
 		d.locked = true
 	if d.locked:
 		bite = 1.0
-	elif alive and d.gear != 0 and d.shifting <= 0.0 and gas > 0.0 and not (handbrake and absf(speed) < 1.5):
-		bite = clampf((d.engine - idle * 0.9) / (launch - idle * 0.9), 0.0, 1.0)
-	d.clutch = move_toward(d.clutch, bite, dt * (25.0 if bite < d.clutch else 14.0))
+	elif alive and not changing and gear != 0 and gas > 0.0 and not (handbrake and absf(speed) < 1.5):
+		# (The harder the throttle is pressed, the later it bites: flat out, the engine is
+		# let up to the revs where it pulls before the clutch loads it.)
+		var from := lerpf(idle * 0.9, launch * 0.55, gas)
+		bite = clampf((motor.engine_angular_velocity - from) / (launch - from), 0.0, 1.0)
+	d.clutch = move_toward(d.clutch, bite, dt * (40.0 if bite < d.clutch else 14.0))
+	var clutch_pedal := 1.0 - d.clutch # Shift's: 1 is pressed to the floor
 
-	# ---- The steering. A or D turns the front wheels towards the lock as fast as the
-	# driver's hands turn the steering wheel, and no key brings them back to the middle at
-	# the same speed. Where the keys put the wheels is where they point, whatever the tyres
-	# make of it.
-	var lock: float = spec.lock
-	var steering_to := move_toward(d.steering, -steer * lock, float(spec.steer_speed) * dt)
-
-	# ---- What each tyre stands on. Godot's wheel looks straight down from the top of the
-	# spring; two more rays, ahead of the tyre and behind it, find kerbs, steps and ramps
-	# before the middle of the tyre is on them.
+	# ---- What each tyre stands on, as Shift's ray would find it: Godot's wheel looks
+	# straight down from above the hub.
 	var space := car.get_world_3d().direct_space_state
 	var query := PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.ZERO, car.collision_mask, [car.get_rid()])
-	var bump: float = spec.travel[0]
-	var droop: float = spec.travel[1]
-	var touching := [false, false, false, false]
+	var touching := [false, false, false, false] # there is ground within the wheel's reach
+	var squeezed := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # m each spring is squeezed (Shift: the ray's rest length less the way to the ground)
 	var arm := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]) # hub from the centre of mass
 	var spot := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]) # contact patch from it
-	var normal := PackedVector3Array([up, up, up, up])
-	var along := PackedVector3Array([nose, nose, nose, nose])
-	var across := PackedVector3Array([right, right, right, right])
 	var ground_velocity := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
 	var ground: Array[RigidBody3D] = [null, null, null, null]
 	var surface := PackedInt32Array([d.surface, d.surface, d.surface, d.surface])
-	var grip := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # static friction of this tyre on this ground
-	var sliding := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # and its sliding friction, as a share of that
-	var stribeck := PackedFloat32Array([5.0, 5.0, 5.0, 5.0]) # m/s of sliding over which the one falls to the other
-	var bite_along := PackedFloat32Array([0.1, 0.1, 0.1, 0.1]) # the slip at which the whole contact patch slides
-	var bite_across := PackedFloat32Array([0.1, 0.1, 0.1, 0.1])
-	var tilt := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # each wheel's lean against the ground, as slip
-	var drag := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # N m of rolling resistance
-	var squash := d.squash.duplicate()
 	for i in 4:
-		var local := d.hub0[i] + d.shift[i]
-		local.y += d.rise[i]
-		var at := origin + basis * local
+		var at := origin + basis * (d.hub0[i] + d.shift[i]) # the hub, standing
 		arm[i] = at - center
 		spot[i] = arm[i] - up * d.radius[i]
-		squash[i] = 0.0
 		if d.gone[i]:
 			continue
-		var yaw := _wheel_yaw(d, i)
-		var heading := nose * cos(yaw) - right * sin(yaw)
-		var deepest := 0.0
+		var tall := d.radius[i] * ((1.0 - SIDEWALL * 0.93) if d.flat[i] else 1.0) # a flat tyre sits on its rim
+		var reach := tall + d.rest_drop[i]
 		var point := Vector3.ZERO
 		var under: Object = null
+		var found := false
 		var probe := d.probes[i]
-		var probed := false
 		if not d.resting and probe.is_in_contact():
-			var seen := probe.get_contact_normal()
 			var from_hub := probe.get_contact_point() - at
 			# (A car that has just been put somewhere else still knows the ground it left.)
 			if (from_hub - up * from_hub.dot(up)).length_squared() < 0.02:
-				probed = true
-				var depth := d.radius[i] + from_hub.dot(seen)
-				if depth > -0.04:
-					deepest = depth
-					point = probe.get_contact_point()
-					normal[i] = seen
-					under = probe.get_contact_body()
-					if under == null:
-						under = d.terrain
-					touching[i] = true
-		if not probed:
+				found = true
+				point = probe.get_contact_point()
+				under = probe.get_contact_body()
+				if under == null:
+					under = d.terrain
+		if not found:
 			# Godot's wheel is out (the car was resting) or has nothing to say yet: look
 			# straight down for the ground instead.
 			query.from = at + up * 0.25
-			query.to = at - up * (d.radius[i] + 0.06)
+			query.to = at - up * (reach + 0.1)
 			var hit := space.intersect_ray(query)
 			if not hit.is_empty():
-				var depth: float = d.radius[i] + (hit.position - at).dot(hit.normal)
-				if depth > -0.04:
-					deepest = depth
-					point = hit.position
-					normal[i] = hit.normal
-					under = hit.collider
-					touching[i] = true
-		if absf(speed) > 0.5:
-			for way: float in [0.62, -0.62]:
-				var spoke := (heading * way - up * 0.785).normalized()
-				query.from = at
-				query.to = at + spoke * d.radius[i]
-				var hit := space.intersect_ray(query)
-				if not hit.is_empty():
-					var depth := d.radius[i] - at.distance_to(hit.position)
-					if depth > deepest + 0.004 or not touching[i]:
-						deepest = depth
-						point = hit.position
-						normal[i] = -spoke
-						under = hit.collider
-						touching[i] = true
-		if not touching[i]:
+				found = true
+				point = hit.position
+				under = hit.collider
+		if not found:
 			continue
-		squash[i] = deepest
+		squeezed[i] = reach + (point - at).dot(up)
+		if squeezed[i] < -0.1:
+			continue
+		touching[i] = true
 		spot[i] = point - center
 		ground[i] = under as RigidBody3D
 		if ground[i]:
 			ground_velocity[i] = ground[i].linear_velocity + ground[i].angular_velocity.cross(point - ground[i].global_position)
 		surface[i] = Surfaces.of(under, point)
 		var kind: Dictionary = Surfaces.TYPES[surface[i]]
-		var loose: float = kind.loose
-		grip[i] = float(spec.grip[i >> 1]) * float(kind.grip) * (0.6 if d.flat[i] else 1.0)
-		sliding[i] = minf(float(kind.slide) * float(spec.slide), 1.0)
-		stribeck[i] = kind.stribeck
-		# (Loose ground gives under the tyre: it takes more slip to get the most out of it.)
-		bite_along[i] = float(spec.bite[0]) * (1.0 + 1.6 * loose)
-		bite_across[i] = float(spec.bite[1]) * (1.0 + 0.9 * loose) * (1.8 if d.flat[i] else 1.0)
-		drag[i] = d.standing[i] * float(kind.roll) * d.radius[i] * (9.0 if d.flat[i] else 1.0)
-		along[i] = (heading - normal[i] * heading.dot(normal[i])).normalized()
-		across[i] = along[i].cross(normal[i])
-		# The wheel's lean against the ground: its own, more as it rises, and the body's roll.
-		var leaning := d.lean[i] + d.lean_gain[i] * d.rise[i]
-		var axle := (right * cos(yaw) + nose * sin(yaw)) * cos(leaning) - up * sin(leaning)
-		tilt[i] = -asin(clampf(axle.dot(normal[i]), -1.0, 1.0)) * CAMBER_THRUST
+		wheels.ground_grip[i] = float(kind.grip) * (0.6 if d.flat[i] else 1.0)
+		wheels.ground_roll[i] = float(kind.roll) * (9.0 if d.flat[i] else 1.0)
 
-	# ---- The air: drag against the way the car moves, downforce on both axles.
-	var aero: Array = spec.aero
-	var wind := velocity.length()
-	var air := (-velocity * (0.5 * AIR_DENSITY * float(aero[0]) * wind) - up * (0.5 * AIR_DENSITY * float(aero[1]) * speed * speed)) * (dt / SUBSTEPS)
+	# ---- The steering keys.
+	var asked := -steer # Shift: +1 is full left
+	if limit:
+		# A hand on the wheel instead of a switch: it turns the wheel at its own pace, and
+		# only as far as the front tyres can use.
+		d.hand = move_toward(d.hand, asked, STEER_KEY * dt)
+		asked = d.hand
+		if asked != 0.0:
+			var front := (arm[0] + arm[1]) * 0.5
+			asked *= _steer_reach(d, signf(asked), velocity + turning.cross(front), nose, right) / deg_to_rad(v.max_tire_turn_angle)
+	else:
+		d.hand = asked
 
-	# ---- The wheels, the tyres and the powertrain, a few short steps per tick, with the
-	# body's own motion carried along so that the forces answer it at once. Every coupling
-	# in the powertrain is solved as "these speeds should match, with at most this much
-	# torque": the clutch, the differentials' locks, the brakes.
+	# ---- Shift's car, SUBSTEPS times, in the order its car.gd runs it. Each step's forces
+	# move the body's own motion on here, so that the next step answers them at once.
 	var h := dt / SUBSTEPS
-	var revs := d.engine
-	var engine_inertia: float = engine.inertia
-	var loss: Array = engine.friction
 	var power := clampf((d.health - DEAD) / (1.0 - DEAD), 0.0, 1.0)
-	power = sqrt(power) * (0.35 if randf() > 0.4 + 0.6 * d.health else 1.0) # a hurt engine misfires
-	if engine.turbo:
-		var blowing := gas * clampf((revs / RPM - 2000.0) / 2400.0, 0.0, 1.0)
-		d.boost = move_toward(d.boost, blowing, dt * (1.6 if blowing > d.boost else 4.0))
-		power *= 0.7 + 0.3 * d.boost
-	var wheel := d.spin.duplicate()
-	var rise := d.rise.duplicate()
-	var climb := d.climb.duplicate()
-	var pull := d.pull.duplicate()
-	var sway := d.sway.duplicate()
-	var slid := d.slid.duplicate()
-	var pressed := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # N s each tyre pressed on the ground
-	var pushed := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]) # N s each pushed it sideways
-	var clutch_limit := d.peak_torque * 1.7 * d.clutch * h if ratio != 0.0 else 0.0
-	var drive_mass := 1.0 / engine_inertia
-	for i in 4:
-		drive_mass += ratio * ratio * d.share[i] * d.share[i] / d.inertia[i]
-	var diff: Dictionary = spec.diff
-	var front_diff: Array = diff.front
-	var rear_diff: Array = diff.rear
-	var center_diff: Array = diff.center
-	var brakes: Array = spec.brake
-	var through := d.torque # N m through the clutch, from the step before
-	var passed := 0.0
+	motor.power = sqrt(power) * (0.35 if randf() > 0.4 + 0.6 * d.health else 1.0) # a hurt engine misfires
 	var push := Vector3.ZERO # N s on the body this tick
 	var twist := Vector3.ZERO # N m s about its centre of mass
-	var gravity_up := -falling.dot(up)
+	var pressed := PackedFloat32Array([0.0, 0.0, 0.0, 0.0]) # N s each spring pushed with
+	var pushed := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]) # N s each tyre pushed the car with
+	var bottomed := [false, false, false, false]
+	var colliding := [false, false, false, false]
 	var worst := 0.0
+	var throttle := 0.0
 	for step in SUBSTEPS:
-		# The engine: full-throttle torque scaled by the pedal, less its own friction. A
-		# stopped engine is turned by the starter until it fires.
-		if revs > redline:
-			d.fuel_cut = 0.07 # the rev limiter
-		d.fuel_cut = maxf(d.fuel_cut - h, 0.0)
-		var friction: float = float(loss[0]) + float(loss[1]) * revs
-		var turns := -friction
-		if alive and revs >= CRANK:
-			var pedal_now := gas if d.fuel_cut <= 0.0 else 0.0
-			pedal_now = maxf(pedal_now, clampf((idle - revs) * 0.03, 0.0, 0.5)) # keeps it ticking over
-			turns += pedal_now * (_torque_at(d.curve, revs) * power + friction)
-		elif alive:
-			turns += STARTER
-		elif not d.running:
-			turns -= friction * 3.0
-		var revs_before := revs
-		revs = maxf(revs + turns * h / engine_inertia, 0.0)
-
-		velocity += falling * h + air * inverse_mass
-		push += air
-		# The front wheels turn with the steering inside the tick.
-		var turned := (steering_to - d.steering) * float(step + 1) / SUBSTEPS
-		var cos_turned := cos(turned)
-		var sin_turned := sin(turned)
+		# The air.
+		var force := Shift.drag(v, velocity)
+		var lift := Shift.lift_and_downforce(v, velocity, d.hub0[0].z, d.hub0[2].z)
+		var air_at := basis * (Vector3(0.0, 0.0, lift.y) - car.center_of_mass)
+		var torque := air_at.cross(up * lift.x)
+		force += up * lift.x
+		# The gearbox, and the driver's hand on the lever.
+		gear = box.current_gear - 1
+		Shift.transmission_process(h, box, v, gear < d.want_gear, gear > d.want_gear, clutch_pedal)
+		# The springs.
 		for i in 4:
-			var body_velocity := velocity + turning.cross(arm[i])
-			var closing := climb[i] - body_velocity.dot(up) # m/s the spring is being squeezed
-			# The spring, the damper and the stops, between the hub and the body.
-			var spring := maxf(d.carried[i] + d.stiffness[i] * rise[i], 0.0)
-			var rate := d.squeezing[i] if closing > 0.0 else d.stretching[i]
-			spring += rate * (closing if absf(closing) < KNEE else signf(closing) * (KNEE + (absf(closing) - KNEE) * SOFTER))
-			var over := rise[i] - (bump - 0.025)
-			if over > 0.0:
-				spring += d.stiffness[i] * over * (8.0 + over * 600.0)
-			spring += d.bar[i >> 1] * (rise[i] - rise[i ^ 1])
-			var lift := 0.0
-			var onto_hub := 0.0
-			if touching[i]:
-				var hub_velocity := body_velocity + up * closing - ground_velocity[i]
-				var squeezing := -hub_velocity.dot(normal[i])
-				squash[i] += squeezing * h
-				var pressing := 0.0
-				if squash[i] > 0.0:
-					var wall := d.radius[i] * SIDEWALL
-					pressing = TYRE_SPRING * (0.12 if d.flat[i] else 1.0) * squash[i] + TYRE_DAMPING * squeezing
-					if squash[i] > wall:
-						pressing += (squash[i] - wall) * RIM_SPRING
-					pressing = maxf(pressing, 0.0)
-				if pressing > 0.0:
-					var forward := along[i]
-					var sideways := across[i]
-					if i < 2 and turned != 0.0:
-						forward = along[i] * cos_turned - across[i] * sin_turned
-						sideways = across[i] * cos_turned + along[i] * sin_turned
-					var rolling := hub_velocity.dot(forward)
-					var drifting := hub_velocity.dot(sideways)
-					var rim := wheel[i] * d.radius[i]
-					var slipping := rim - rolling
-					var pace := maxf(absf(rolling), absf(rim))
-					# The carcass winds up with the slip and unwinds as fresh tread rolls in.
-					var eased := maxf(1.0 - 0.8 * minf(slid[i], 1.0), 0.2)
-					var relax_along := RELAX_ALONG * eased
-					var relax_across := RELAX_ACROSS * eased
-					pull[i] = (pull[i] + slipping * h) / (1.0 + pace * h / relax_along)
-					sway[i] = (sway[i] - drifting * h) / (1.0 + pace * h / relax_across)
-					var slow := SLOW_DAMPING * clampf(1.0 - pace / SLOW, 0.0, 1.0)
-					var slip_along := pull[i] / relax_along + slipping * slow
-					var slip_across := sway[i] / relax_across - drifting * slow + tilt[i]
-					# The brush. How bent the bristles are at the back of the contact patch,
-					# against how bent friction lets them be: at 1 the whole patch slides. A
-					# heavier-loaded tyre has a longer patch and takes more slip angle to get there.
-					var loaded := pressing / d.standing[i]
-					var by_slip := slip_along / bite_along[i]
-					var by_angle := slip_across / (bite_across[i] * clampf(0.7 + 0.3 * loaded, 0.7, 1.5))
-					var total := sqrt(by_slip * by_slip + by_angle * by_angle)
-					slid[i] = total
-					var forward_push := 0.0
-					var side_push := 0.0
-					if total > 0.00001:
-						# What holds: static friction where the rubber sticks, and where it slides
-						# the sliding friction, less the faster it slides (Stribeck). Both a little
-						# less per newton the more the tyre carries.
-						var slide_speed := sqrt(slipping * slipping + drifting * drifting)
-						var holds := grip[i] * _load_sense(pressing) / d.sense[i]
-						var slides := holds * (sliding[i] + (1.0 - sliding[i]) * exp(-pow(slide_speed / stribeck[i], STRIBECK)))
-						var force := pressing * slides
-						if total < 1.0:
-							# The front of the patch sticks (its bristles bent in proportion to the
-							# slip, under a pressure that is a parabola along the patch) and the
-							# back of it slides.
-							var stuck := 1.0 - total
-							force = pressing * (3.0 * holds * total * stuck * stuck + slides * total * total * (3.0 - 2.0 * total))
-						var share_along := by_slip / total
-						var share_across := by_angle / total
-						if total > 1.0 and slide_speed > 0.1:
-							# Sliding: the force turns to point against the way the rubber slides.
-							var blend := minf((total - 1.0) * 0.5, 1.0)
-							share_along = lerpf(share_along, slipping / slide_speed, blend)
-							share_across = lerpf(share_across, -drifting / slide_speed, blend)
-							var size := sqrt(share_along * share_along + share_across * share_across)
-							share_along /= size
-							share_across /= size
-						forward_push = force * share_along
-						side_push = force * share_across
-						if step == SUBSTEPS - 1:
-							worst = maxf(worst, clampf((total - 0.9) / 1.3, 0.0, 1.0) * clampf(slide_speed / 5.0, 0.0, 1.0))
-					wheel[i] -= forward_push * d.radius[i] * h / d.inertia[i]
-					# The tyre's push on the ground reaches the body through the links.
-					var shove := (forward * forward_push + sideways * side_push) * d.sprung_share
-					lift = shove.dot(right) * d.jack[i] + shove.dot(nose) * d.anti[i]
-					onto_hub = pressing * normal[i].dot(up)
-					var through_links := (shove + (normal[i] - up * normal[i].dot(up)) * pressing) * h
-					velocity += through_links * inverse_mass
-					turning += inverse_inertia * spot[i].cross(through_links)
-					push += through_links
-					twist += spot[i].cross(through_links)
-					pressed[i] += pressing * h
-					pushed[i] += (forward * forward_push + sideways * side_push) * h
-				else:
-					slid[i] = 0.0
-			# The body feels the spring; the hub feels the spring, the tyre and its own weight.
-			var onto_body := up * ((spring + lift) * h)
-			velocity += onto_body * inverse_mass
-			turning += inverse_inertia * arm[i].cross(onto_body)
-			push += onto_body
-			twist += arm[i].cross(onto_body)
-			climb[i] += (onto_hub - spring - lift - d.unsprung[i] * gravity_up) * h / d.unsprung[i]
-			var body_rising := (velocity + turning.cross(arm[i])).dot(up)
-			rise[i] += (climb[i] - body_rising) * h
-			if rise[i] > bump + 0.012: # metal to metal
-				rise[i] = bump + 0.012
-				climb[i] = minf(climb[i], body_rising)
-			elif rise[i] < -droop:
-				rise[i] = -droop
-				climb[i] = maxf(climb[i], body_rising)
-
-		# The powertrain's couplings. A differential's lock is its preload, a share of the
-		# torque going through it (a limited slip), and what its fluid drags with for every
-		# rad/s its two sides turn apart (a viscous coupling). A welded one is all preload.
-		var power_side := 1 if through >= 0.0 else 2
-		var locked_front := (float(front_diff[0]) + absf(through * ratio * (d.share[0] + d.share[1])) * float(front_diff[power_side])
-				+ float(front_diff[3]) * absf(wheel[0] - wheel[1])) * h
-		var locked_rear := (float(rear_diff[0]) + absf(through * ratio * (d.share[2] + d.share[3])) * float(rear_diff[power_side])
-				+ float(rear_diff[3]) * absf(wheel[2] - wheel[3])) * h
-		var locked_center := (float(center_diff[0]) + absf(through * ratio) * float(center_diff[power_side])
-				+ float(center_diff[3]) * absf(wheel[0] + wheel[1] - wheel[2] - wheel[3]) * 0.5) * h
+			colliding[i] = touching[i] and squeezed[i] > 0.0
+			var rising := (velocity + turning.cross(spot[i]) - ground_velocity[i]).dot(up)
+			Shift.suspension_proccess(i, colliding[i], squeezed[i], rising, springs, mass, v)
+			var spring := up * springs.wheel_spring_force[i]
+			force += spring
+			torque += arm[i].cross(spring)
+			pressed[i] += springs.wheel_spring_force[i] * h
+			if squeezed[i] >= v.max_compression[i]:
+				bottomed[i] = true
+		# The steering and the brakes.
+		Shift.steering_proccess(h, d.rack, v, asked)
+		Shift.brake_process(h, d.brakes, d.assists, v, brake)
 		if handbrake:
-			locked_center = 0.0 # the handbrake lever opens the centre coupling, as on a rally car
-		# The brakes: the pedal squeezes all four as hard as it can, the handbrake the rear
-		# two, and each wheel is slowed by that much torque, to a stop if the road lets it.
-		var stopping := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+			d.brakes.wheel_brake_torque[2] += float(spec.handbrake)
+			d.brakes.wheel_brake_torque[3] += float(spec.handbrake)
+		# The tyres.
 		for i in 4:
-			var squeezed := brake * float(brakes[i >> 1])
-			if handbrake and i >= 2:
-				squeezed += float(spec.handbrake)
-			stopping[i] = (squeezed + drag[i]) * h
-		var clutch_sum := 0.0
-		var front_sum := 0.0
-		var rear_sum := 0.0
-		var center_sum := 0.0
-		var brake_sum := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
-		for pass_ in ITERATIONS:
-			if clutch_limit > 0.0:
-				# Engine speed against the gearbox's, through the gear and the differentials.
-				var apart := revs - ratio * (d.share[0] * wheel[0] + d.share[1] * wheel[1] + d.share[2] * wheel[2] + d.share[3] * wheel[3])
-				var before := clutch_sum
-				clutch_sum = clampf(clutch_sum - apart / drive_mass, -clutch_limit, clutch_limit)
-				var kick := clutch_sum - before
-				revs += kick / engine_inertia
-				for i in 4:
-					wheel[i] -= ratio * d.share[i] * kick / d.inertia[i]
-			if locked_front > 0.0:
-				var before := front_sum
-				front_sum = clampf(front_sum - (wheel[0] - wheel[1]) / (1.0 / d.inertia[0] + 1.0 / d.inertia[1]), -locked_front, locked_front)
-				wheel[0] += (front_sum - before) / d.inertia[0]
-				wheel[1] -= (front_sum - before) / d.inertia[1]
-			if locked_rear > 0.0:
-				var before := rear_sum
-				rear_sum = clampf(rear_sum - (wheel[2] - wheel[3]) / (1.0 / d.inertia[2] + 1.0 / d.inertia[3]), -locked_rear, locked_rear)
-				wheel[2] += (rear_sum - before) / d.inertia[2]
-				wheel[3] -= (rear_sum - before) / d.inertia[3]
-			if locked_center > 0.0:
-				var apart := (wheel[0] + wheel[1] - wheel[2] - wheel[3]) * 0.5
-				var before := center_sum
-				center_sum = clampf(center_sum - apart / (0.25 / d.inertia[0] + 0.25 / d.inertia[1] + 0.25 / d.inertia[2] + 0.25 / d.inertia[3]), -locked_center, locked_center)
-				var kick := (center_sum - before) * 0.5
-				wheel[0] += kick / d.inertia[0]
-				wheel[1] += kick / d.inertia[1]
-				wheel[2] -= kick / d.inertia[2]
-				wheel[3] -= kick / d.inertia[3]
-			for i in 4:
-				if stopping[i] > 0.0:
-					var before := brake_sum[i]
-					brake_sum[i] = clampf(before - wheel[i] * d.inertia[i], -stopping[i], stopping[i])
-					wheel[i] += (brake_sum[i] - before) / d.inertia[i]
-		through = -clutch_sum / h
-		passed += through
-		# Spinning the engine up or down twists the body the other way on its mounts.
-		twist += basis.z * (engine_inertia * (revs_before - revs) * 0.5)
+			var yaw := d.toe[i] + (0.0 if i >= 2 else d.rack.fl if i == 0 else d.rack.fr)
+			var forward := nose * cos(yaw) - right * sin(yaw)
+			var sideways := right * cos(yaw) + nose * sin(yaw)
+			var grip := Shift.get_wheel_forces(i, colliding[i], velocity + turning.cross(arm[i]) - ground_velocity[i], forward, sideways, wheels, springs, v)
+			force += grip
+			torque += spot[i].cross(grip)
+			pushed[i] += grip * h
+			if step == SUBSTEPS - 1:
+				d.slip[i] = wheels.theta[i] if colliding[i] else 0.0
+			if step == SUBSTEPS - 1 and colliding[i]:
+				var sliding := Vector2(wheels.wheel_surface_speed - wheels.forward_speed, wheels.side_velocity).length()
+				worst = maxf(worst, clampf((wheels.theta[i] - 0.9) / 1.3, 0.0, 1.0) * clampf(sliding / 5.0, 0.0, 1.0))
+		# The engine. It idles (Shift's would run down to a stop with the foot off).
+		throttle = maxf(gas, clampf((idle - motor.engine_angular_velocity) * 0.03, 0.0, 0.5)) if alive else 0.0
+		Shift.motor_process(h, motor, box, wheels, v, throttle, clutch_pedal)
+		# The wheels.
+		for i in 4:
+			Shift.get_wheel_angular_velocity(i, colliding[i], h, wheels, motor, d.brakes, springs, v)
+		Shift.abs_proccess(h, d.assists, d.brakes, wheels, v)
+		Shift.tc_proccess(h, d.assists, d.brakes, motor, wheels, v)
+		# The body moves on, and the springs with it.
+		velocity += falling * h + force * (h * inverse_mass)
+		turning += inverse_inertia * (torque * h)
+		push += force * h
+		twist += torque * h
+		for i in 4:
+			if touching[i]:
+				squeezed[i] -= (velocity + turning.cross(spot[i]) - ground_velocity[i]).dot(up) * h
 
 	# ---- Hand the tick's forces to the physics, and remember where everything got to.
 	car.apply_central_impulse(push)
 	car.apply_torque_impulse(twist)
-	d.engine = revs
-	d.torque = passed / SUBSTEPS
-	d.steering = steering_to
-	d.spin = wheel
-	d.rise = rise
-	d.climb = climb
-	d.pull = pull
-	d.sway = sway
-	d.slid = slid
-	d.squash = squash
+	d.engine = motor.engine_angular_velocity
+	d.gear = box.current_gear - 1
+	d.steering = move_toward(d.steering, d.rack.steering_amount, v.tire_turn_speed * dt)
 	for i in 4:
+		d.spin[i] = wheels.wheel_angular_velocity[i]
 		d.load[i] = pressed[i] / dt
+		d.squash[i] = d.load[i] / TYRE_SPRING
 		if not touching[i]:
 			d.slip[i] = 0.0
-			d.pull[i] = 0.0
-			d.sway[i] = 0.0
+			d.rise[i] = -d.rest_drop[i]
 			continue
-		var road := (velocity + turning.cross(arm[i]) - ground_velocity[i]).dot(along[i])
-		# (Measured against no less than a jogging pace.)
-		d.slip[i] = (wheel[i] * d.radius[i] - road) / maxf(absf(road), 5.0) / bite_along[i]
+		d.rise[i] = clampf(squeezed[i], 0.0, v.max_compression[i]) - d.rest_drop[i]
 		if ground[i] and not ground[i].freeze:
-			ground[i].apply_impulse(-(normal[i] * pressed[i] + pushed[i]), spot[i] + center - ground[i].global_position)
+			ground[i].apply_impulse(-(up * pressed[i] + pushed[i]), spot[i] + center - ground[i].global_position)
 		if i >= 2:
 			d.surface = surface[i]
 	d.skid = lerpf(d.skid, worst, clampf(dt * 12.0, 0.0, 1.0))
@@ -1021,7 +821,7 @@ static func _step(d: Drive, car: VehicleBody3D, pedal: float, steer: float, hand
 				_place_probe(d, car, i)
 			elif d.probes[i].get_parent():
 				car.remove_child(d.probes[i])
-	_overloads(d, car, squash, dt)
+	_overloads(d, car, bottomed, dt)
 
 	# ---- The body against whatever it is about to hit.
 	var crushed := Structure.crumple(d.frame, car, velocity, turning, inverse_inertia, dt)
@@ -1041,7 +841,7 @@ static func _step(d: Drive, car: VehicleBody3D, pedal: float, steer: float, hand
 # The engine's troubles: a holed radiator loses its water, an engine without water boils,
 # and a boiling engine wears out.
 static func _wear_engine(d: Drive, gas: float, dt: float) -> void:
-	var firing := d.running and d.health > DEAD and d.engine > CRANK
+	var firing := d.running and d.health > DEAD and d.engine > TURNING
 	if d.leaking:
 		d.coolant = maxf(d.coolant - dt / 35.0, 0.0)
 	if firing and d.coolant < 0.35:
@@ -1055,9 +855,9 @@ static func _wear_engine(d: Drive, gas: float, dt: float) -> void:
 			d.dirty = true
 
 
-# Hard landings and kerbs: a tyre squashed onto its rim bursts, a harder blow bends the
-# suspension, and a harder one still takes the wheel off.
-static func _overloads(d: Drive, car: VehicleBody3D, squash: PackedFloat32Array, dt: float) -> void:
+# Hard landings and kerbs: a tyre on a spring that has been squeezed as far as it goes
+# bursts, a harder blow bends the suspension, and a harder one still takes the wheel off.
+static func _overloads(d: Drive, car: VehicleBody3D, bottomed: Array, dt: float) -> void:
 	for i in 4:
 		if d.gone[i]:
 			continue
@@ -1072,7 +872,7 @@ static func _overloads(d: Drive, car: VehicleBody3D, squash: PackedFloat32Array,
 			if blow > WHEEL_TEARS_OFF or absf(d.bend[i].y) > 0.26:
 				_lose_wheel(d, car, i)
 				continue
-		if not d.flat[i] and blow > TYRE_BURSTS and squash[i] > d.radius[i] * SIDEWALL * 0.97:
+		if not d.flat[i] and blow > TYRE_BURSTS and bottomed[i]:
 			burst(d, car, i)
 
 
@@ -1095,6 +895,7 @@ static func _lose_wheel(d: Drive, car: VehicleBody3D, index: int) -> void:
 	var moving := car.linear_velocity + car.angular_velocity.cross(where.origin - car.global_position)
 	d.events.append(["wheel", index, where, moving, car.global_basis.x * d.spin[index]])
 	d.spin[index] = 0.0
+	d.wheels.wheel_angular_velocity[index] = 0.0
 	_show_damage(d)
 	if index < d.probes.size() and d.probes[index].get_parent():
 		car.remove_child(d.probes[index])
@@ -1191,7 +992,7 @@ static func _align(d: Drive) -> void:
 		var axle := i >> 1
 		var side := -1.0 if i % 2 == 0 else 1.0
 		var twisted := Structure.turned(d.frame, d.hub0[i]) if Structure.is_bent(d.frame) else Vector3.ZERO
-		d.toe[i] = deg_to_rad(float(d.spec.toe[axle])) * side + d.bend[i].x + twisted.y
+		d.toe[i] = d.bend[i].x + twisted.y
 		d.lean[i] = deg_to_rad(float(d.spec.camber[axle])) * side + d.bend[i].y - twisted.z
 
 
@@ -1340,11 +1141,6 @@ static func receive_damage(prop: Node3D, bytes: PackedByteArray) -> void:
 	_bent(d, prop.get_meta("bodies")[0], false)
 
 
-static func _change_gear(d: Drive, to: int, time: float) -> void:
-	d.next_gear = to
-	d.shifting = time
-
-
 static func _recover_upside_down(drive: Drive, car: RigidBody3D, delta: float) -> bool:
 	var flipped := car.global_basis.y.y < 0.25 and car.linear_velocity.length_squared() < 4.0
 	drive.flipped = drive.flipped + delta if flipped else 0.0
@@ -1374,7 +1170,13 @@ static func steering_of(prop: Node3D) -> float:
 # For the driver's readout: [gear, engine rpm, m/s over the ground (by the front wheels)].
 static func dash_of(prop: Node3D) -> Array:
 	var d: Drive = prop.get_meta("drive")
-	return [d.gear, d.engine / RPM, (absf(d.spin[0]) * d.radius[0] + absf(d.spin[1]) * d.radius[1]) * 0.5]
+	var rolling := 0.0
+	var wheels := 0
+	for i in 2:
+		if not d.gone[i]:
+			rolling += absf(d.spin[i]) * d.radius[i]
+			wheels += 1
+	return [d.gear, d.engine / RPM, rolling / maxi(wheels, 1)]
 
 
 # What guests need besides the body's pose: steering, the four wheel heights and speeds,
@@ -1388,7 +1190,7 @@ static func wheel_state(prop: Node3D) -> PackedFloat32Array:
 		state[1 + i] = snappedf(d.rise[i], 0.002)
 		state[5 + i] = snappedf(d.spin[i], 0.25)
 	state[9] = snappedf(d.engine / RPM, 20.0)
-	state[10] = snappedf(0.0 if d.fuel_cut > 0.0 else d.gas, 0.05)
+	state[10] = snappedf(d.gas, 0.05)
 	state[11] = d.gear
 	state[12] = snappedf(d.skid, 0.05)
 	state[13] = d.surface
@@ -1460,13 +1262,13 @@ static func animate(prop: Node3D, delta: float) -> void:
 
 	var rolling := 0.0 # m/s, the wheels that are on the ground
 	for i in 4:
-		if not d.gone[i] and d.rise[i] > -float(d.spec.travel[1]) + 0.004:
+		if not d.gone[i] and d.rise[i] > -d.rest_drop[i] + 0.004:
 			rolling += absf(d.spin[i]) * d.radius[i] * 0.25
-	d.sound.drive(d.engine / RPM, d.spec.engine.redline, 0.0 if d.fuel_cut > 0.0 else d.gas, d.gear, d.skid,
+	d.sound.drive(d.engine / RPM, d.spec.engine.redline, d.gas, d.gear, d.skid,
 			Surfaces.TYPES[d.surface], rolling, delta)
 
 	# Steam from a holed radiator, smoke from a hurt engine.
-	if d.engine > CRANK and (d.leaking or d.health < 0.7):
+	if d.engine > TURNING and (d.leaking or d.health < 0.7):
 		d.smoke_wait -= delta
 		if d.smoke_wait <= 0.0:
 			d.smoke_wait = 0.16
@@ -1482,7 +1284,7 @@ static func animate(prop: Node3D, delta: float) -> void:
 	d.puff_wait = 0.07
 	var kind: Dictionary = Surfaces.TYPES[d.surface]
 	for i in 4:
-		if d.gone[i] or (d.share[i] <= 0.0 and i < 2):
+		if d.gone[i] or (not d.driven[i] and i < 2):
 			continue # undriven front wheels rarely smoke
 		var at := d.hubs[i].global_position - car.global_basis.y * (d.radius[i] - 0.08)
 		PropEffects.puff(car, at, clampf(d.skid * 1.6, 0.5, 1.6), kind.dust)
