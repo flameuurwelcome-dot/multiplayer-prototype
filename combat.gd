@@ -28,6 +28,9 @@ var _hitmarker_tween: Tween
 
 func _ready() -> void:
 	hud.hide()
+	# The pilot's readout is wider and taller than a gun's: let it grow away from the corner it sits in.
+	_ammo.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_ammo.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_update_hud(FULL_HEALTH)
 
 
@@ -257,6 +260,18 @@ func show_dash(gear: int, revs: float, speed: float) -> void:
 	_ammo.visible = true
 	_ammo.modulate = Color.WHITE
 	_ammo.text = "%s   %d rpm\n%d km/h" % ["R" if gear < 0 else "N" if gear == 0 else str(gear), int(snappedf(revs, 100.0)), int(round(speed * 3.6))]
+
+
+# While you fly: airspeed, height and climb; the engine, the throttle lever and the flaps; and
+# a warning when the wing is about to stop lifting.
+func show_flight(dash: Dictionary, lever: float) -> void:
+	_ammo.visible = true
+	var stalling: bool = dash.stall > 0.25 and not dash.grounded
+	_ammo.modulate = Color("#ee7861") if stalling else Color.WHITE
+	var flaps := int(round(dash.flap))
+	_ammo.text = "%d km/h   %d m   %+.1f m/s\n%d rpm   throttle %d%%%s%s" % [int(round(dash.airspeed * 3.6)), int(round(dash.height)),
+			snappedf(dash.climb, 0.1) + 0.0, int(snappedf(dash.rpm, 10.0)), int(round(lever * 100.0)),
+			"   flaps %d" % flaps if flaps > 0 else "", "\nSTALL" if stalling else "\nbrakes" if dash.brake and dash.grounded else ""]
 
 
 func _show_hitmarker(headshot: bool) -> void:

@@ -10,6 +10,7 @@ signal prop_frozen(prop_name: String, holder: int)
 signal tool_received(tool_id: String) # the host handed us a tool we picked up (E)
 
 const Car := preload("res://car.gd")
+const Aircraft := preload("res://plane.gd")
 const Items := preload("res://items.gd")
 const Furniture := preload("res://furniture_props.gd")
 const Sfx := preload("res://sfx.gd")
@@ -102,8 +103,10 @@ var _received_pose_frames := {}
 var _grabs := {} # authoritative grabs, by peer ID
 var _grab_serial := 0
 var _targets := {} # (guests only) body -> [position, rotation] received from the host
+var _pose_period := SYNC_INTERVAL # (guests only) how far apart the host's updates really come, measured
 var _occupants := {} # seat prop name -> peer ID, kept on every computer
 var _drive_inputs := {} # (host only) car prop name -> [throttle, steer, brake, age]
+var _flight_inputs := {} # (host only) aeroplane prop name -> [[pitch, roll, yaw, throttle lever, flap notch, brakes], age]
 var _shockwaves: Array[Dictionary] = [] # (host only) nuke blasts still spreading
 var _hoop_scores := {} # (host only) path of a hoop's ring -> points scored in it
 var _last_minor_boom := 0
@@ -128,7 +131,7 @@ func _ready() -> void:
 
 
 func _is_known_kind(kind: String) -> bool:
-	return (KINDS.has(kind) or Car.is_car(kind) or Car.is_wheel(kind) or kind == "bot_ragdoll" or Furniture.ITEMS.has(kind) or PropModels.DATA.has(kind)
+	return (KINDS.has(kind) or Car.is_car(kind) or Car.is_wheel(kind) or Aircraft.is_plane(kind) or kind == "bot_ragdoll" or Furniture.ITEMS.has(kind) or PropModels.DATA.has(kind)
 			or Items.pickup_kinds().has(kind)
 			or (kind.begins_with(CORPSE_PREFIX) and kind.trim_prefix(CORPSE_PREFIX).is_valid_int()))
 
@@ -174,6 +177,15 @@ func send_drive_input(car: String, throttle: float, steer: float, brake: bool) -
 		_drive_input.rpc_id(1, car, throttle, steer, brake)
 
 
+# The pilot calls this every physics frame: the yoke (pitch +1 pulls, roll +1 right), the
+# pedals (+1 right), where the throttle lever stands (0..1), the flap notch (0..3), the brakes.
+func send_flight_input(plane: String, pitch: float, roll: float, yaw: float, lever: float, notch: int, brake: bool) -> void:
+	if multiplayer.is_server():
+		_set_flight_input(1, plane, pitch, roll, yaw, lever, notch, brake)
+	else:
+		_flight_input.rpc_id(1, plane, pitch, roll, yaw, lever, notch, brake)
+
+
 @rpc("any_peer", "call_remote", "reliable")
 func _ask_host_to_enter(seat: String) -> void:
 	if multiplayer.is_server():
@@ -192,11 +204,18 @@ func _drive_input(car: String, throttle: float, steer: float, brake: bool) -> vo
 		_set_drive_input(multiplayer.get_remote_sender_id(), car, throttle, steer, brake)
 
 
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _flight_input(plane: String, pitch: float, roll: float, yaw: float, lever: float, notch: int, brake: bool) -> void:
+	if multiplayer.is_server():
+		_set_flight_input(multiplayer.get_remote_sender_id(), plane, pitch, roll, yaw, lever, notch, brake)
+
+
 func _enter_seat_as_host(peer_id: int, seat: String) -> void:
 	if not _valid_prop_name(seat) or _occupants.has(seat) or seat_of_player(peer_id) != "":
 		return
 	var kind := kind_of(seat)
-	var car := Car.is_car(kind)
+	var plane := Aircraft.is_plane(kind)
+	var car := Car.is_car(kind) or plane
 	if not car and not Furniture.ITEMS.has(kind):
 		return
 	var player = get_node_or_null("../Players/%d" % peer_id)
@@ -205,7 +224,7 @@ func _enter_seat_as_host(peer_id: int, seat: String) -> void:
 		return
 	var distance := body.global_position.distance_to(player.global_position + Vector3.UP)
 	# The player's ray can hit the bumper well before it reaches the chassis center.
-	if not is_finite(distance) or distance > player.INTERACT_RANGE + (2.5 if car else 0.75):
+	if not is_finite(distance) or distance > player.INTERACT_RANGE + (4.5 if plane else 2.5 if car else 0.75): # (a wing tip is 5.5 m out)
 		return
 	if not car and body.global_basis.y.dot(Vector3.UP) < 0.65:
 		return
@@ -230,8 +249,18 @@ func _set_drive_input(peer_id: int, car: String, throttle: float, steer: float, 
 	_drive_inputs[car] = [clampf(throttle, -1.0, 1.0), clampf(steer, -1.0, 1.0), brake, 0.0]
 
 
+func _set_flight_input(peer_id: int, plane: String, pitch: float, roll: float, yaw: float, lever: float, notch: int, brake: bool) -> void:
+	if _occupants.get(plane, 0) != peer_id or not Aircraft.is_plane(kind_of(plane)):
+		return
+	if not (is_finite(pitch) and is_finite(roll) and is_finite(yaw) and is_finite(lever)):
+		return
+	_flight_inputs[plane] = [[clampf(pitch, -1.0, 1.0), clampf(roll, -1.0, 1.0), clampf(yaw, -1.0, 1.0), clampf(lever, 0.0, 1.0),
+			clampi(notch, 0, 3), brake], 0.0]
+
+
 func _set_seat_as_host(seat: String, peer_id: int) -> void:
 	_drive_inputs.erase(seat)
+	_flight_inputs.erase(seat)
 	_set_seat_occupant.rpc(seat, peer_id)
 
 
@@ -256,6 +285,22 @@ func _drive_cars(delta: float) -> void:
 			_drive_inputs[prop.name] = input
 		Car.apply_drive(prop, input[0], input[1], input[2], not _occupants.has(prop.name), delta)
 		_tell_of_car(prop)
+
+
+# Host only: fly every aeroplane (plane.gd): the air on its wings, its engine and its wheels.
+# Nobody in it = engine switched off, parking brake on.
+func _fly_planes(delta: float) -> void:
+	for prop in get_tree().get_nodes_in_group(&"plane_props"):
+		if prop.get_parent() != self or not prop.has_meta("bodies"):
+			continue
+		var input: Array = [0.0, 0.0, 0.0, 0.0, 0, false]
+		if _flight_inputs.has(prop.name):
+			var sent: Array = _flight_inputs[prop.name]
+			sent[1] += delta
+			input = sent[0]
+			if sent[1] > 0.3: # the pilot stopped sending (lag or left): hands and feet off, levers where they were
+				input = [0.0, 0.0, 0.0, input[3], input[4], false]
+		Aircraft.fly(prop, input, not _occupants.has(prop.name), delta)
 
 
 # Host: tells everyone what has just happened to a car (a crash, a burst tyre, broken
@@ -1102,6 +1147,7 @@ func _remove(prop: Node) -> void:
 	_received_pose_frames.erase(prop.name)
 	_occupants.erase(prop.name)
 	_drive_inputs.erase(prop.name)
+	_flight_inputs.erase(prop.name)
 	for body in _bodies_of(prop):
 		_targets.erase(body)
 	remove_child(prop)
@@ -1297,6 +1343,7 @@ func _physics_process(delta: float) -> void:
 				_model_import_reply.rpc_id(peer_id, "Model transfer timed out.")
 		_apply_grabs(delta)
 		_drive_cars(delta)
+		_fly_planes(delta)
 		_remove_fallen()
 		_detect_impacts()
 		_steady_ragdolls()
@@ -1313,11 +1360,21 @@ func _physics_process(delta: float) -> void:
 				_targets.erase(body)
 				continue
 			var goal: Array = _targets[body]
+			if goal.size() > 2:
+				# An aeroplane's copy keeps going the way it was between updates (for a fifth of a
+				# second at most): chasing each update, as the others do, moves in fits and starts,
+				# which nobody sees on a crate but everybody sees from a cockpit.
+				goal[4] += delta
+				if goal[4] < 0.2:
+					goal[0] += goal[2] * delta
+					goal[1] = (Quaternion.IDENTITY.slerp(goal[3], delta / _pose_period) * goal[1]).normalized()
 			body.global_position = body.global_position.lerp(goal[0], t)
 			body.quaternion = body.quaternion.slerp(goal[1], t)
 	for prop in get_tree().get_nodes_in_group(&"car_props"):
 		Car.animate(prop, delta)
 	Car.draw_structures()
+	for prop in get_tree().get_nodes_in_group(&"plane_props"):
+		Aircraft.animate(prop, delta)
 	_send_model_chunks()
 
 
@@ -1332,6 +1389,8 @@ func _capture_prop_pose(prop: Node) -> Array:
 		pose.append(_cube_size(_bodies_of(prop)[0]))
 	elif Car.is_car(prop.get_meta("kind", "")):
 		pose.append(Car.wheel_state(prop))
+	elif Aircraft.is_plane(prop.get_meta("kind", "")):
+		pose.append(Aircraft.state_of(prop))
 	return pose
 
 
@@ -1368,11 +1427,13 @@ func _receive_positions(frame: int, states: Array) -> void:
 		var prop := get_node_or_null(str(state[0]))
 		# Packets can contain different props, so order each prop independently.
 		if prop and frame > int(_received_pose_frames.get(prop.name, 0)):
+			var since := frame - int(_received_pose_frames.get(prop.name, frame))
 			_received_pose_frames[prop.name] = frame
-			_update_prop_pose(prop, state[1])
+			_update_prop_pose(prop, state[1], since)
 
 
-func _update_prop_pose(prop: Node, pose: Array) -> void:
+# `since`: how many of the host's updates ago this prop's last one was (0: not known).
+func _update_prop_pose(prop: Node, pose: Array, since := 0) -> void:
 	if prop.get_meta("kind", "") == "sparring_bot":
 		if pose.size() == 4:
 			prop.get_node("Bot").receive_pose(pose)
@@ -1383,6 +1444,8 @@ func _update_prop_pose(prop: Node, pose: Array) -> void:
 		_set_cube_size(bodies[0], pose[2])
 	if Car.is_car(prop.get_meta("kind", "")) and pose.size() == 3 and pose[2] is PackedFloat32Array:
 		Car.receive_state(prop, pose[2])
+	elif Aircraft.is_plane(prop.get_meta("kind", "")) and pose.size() == 3 and pose[2] is PackedFloat32Array:
+		Aircraft.receive_state(prop, pose[2])
 	for i in mini(bodies.size(), pose.size() >> 1):
 		var body: RigidBody3D = bodies[i]
 		var goal := [pose[i * 2], pose[i * 2 + 1]]
@@ -1390,6 +1453,19 @@ func _update_prop_pose(prop: Node, pose: Array) -> void:
 			body.global_position = goal[0]
 			body.quaternion = goal[1]
 			body.reset_physics_interpolation()
+		if Aircraft.is_plane(prop.get_meta("kind", "")):
+			# [.., .., its speed, how far it turns between updates, how long ago this was, the update itself]
+			var before: Array = _targets.get(body, [])
+			if before.size() > 2 and since > 0 and since < 5:
+				# (The host's updates come a tick later than SYNC_INTERVAL says, so go by the clock.)
+				_pose_period = lerpf(_pose_period, clampf(before[4] / since, 0.02, 0.2), 0.05)
+				var turned: Quaternion = (goal[1] * (before[6] as Quaternion).inverse()).normalized()
+				goal.append_array([(goal[0] - before[5]) / (since * _pose_period), Quaternion.IDENTITY.slerp(turned, 1.0 / since), 0.0, goal[0], goal[1]])
+				# Updates arrive a tick early or late, so each one only nudges where it is heading.
+				goal[0] = (before[0] as Vector3).lerp(goal[0], 0.3)
+				goal[1] = (before[1] as Quaternion).slerp(goal[1], 0.3)
+			else:
+				goal.append_array([Vector3.ZERO, Quaternion.IDENTITY, 0.0, goal[0], goal[1]])
 		_targets[body] = goal
 
 
@@ -1899,6 +1975,8 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 		prop.add_to_group(&"basketball_props")
 	elif Car.is_car(kind):
 		prop.add_to_group(&"car_props")
+	elif Aircraft.is_plane(kind):
+		prop.add_to_group(&"plane_props")
 	prop.set_meta("pose_slot", int(prop_name.trim_prefix("prop_")) % POSE_REFRESH_FRAMES)
 	add_child(prop)
 	var bodies := []
@@ -1938,6 +2016,12 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 			bodies = Car.build(prop, where, simulate)
 		_ when Car.is_wheel(kind):
 			bodies = Car.build_wheel(prop, where, simulate)
+		_ when Aircraft.is_plane(kind):
+			bodies = Aircraft.build(prop, where, simulate)
+			# The walls that keep walkers on the map (they stand 350 m tall) are not there for an aeroplane.
+			var world := get_parent().get_node_or_null("World")
+			for edge in world.find_children("MapEdge*", "StaticBody3D", false, false) if world else []:
+				(bodies[0] as RigidBody3D).add_collision_exception_with(edge)
 		_:
 			var options_for_prop: Dictionary = PropModels.DATA.get(kind, Furniture.ITEMS.get(kind, {}))
 			var path: String = options_for_prop.get("scene", PROP_SCENES.get(kind, "res://scenes/props/%s.tscn" % kind))

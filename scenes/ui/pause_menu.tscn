@@ -367,7 +367,7 @@ text = "E"
 
 [node name="PickUpATool_SitOrStand_EnterOrExitACar" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=147924935]
 layout_mode = 2
-text = "Pick up a tool or ball / sit or stand / use a car"
+text = "Pick up a tool or ball / sit / get in or out of a car or plane"
 
 [node name="E_Space" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=1827073292]
 layout_mode = 2
@@ -413,6 +413,46 @@ text = "`"
 [node name="SandboxConsole" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer2/GridContainer" unique_id=702741863]
 layout_mode = 2
 text = "Sandbox console"
+
+[node name="VBoxContainer3" type="VBoxContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer" unique_id=357698652]
+layout_mode = 2
+
+[node name="InACar" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer3" unique_id=2125242269]
+layout_mode = 2
+theme_type_variation = &"AccentLabel"
+text = "In a car"
+
+[node name="GridContainer" type="GridContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer3" unique_id=171492672]
+layout_mode = 2
+theme_override_constants/h_separation = 16
+columns = 2
+
+[node name="W_S" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer3/GridContainer" unique_id=1439845185]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "W / S"
+
+[node name="Drive_Reverse" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer3/GridContainer" unique_id=1019620815]
+layout_mode = 2
+text = "Accelerate / brake, then reverse"
+
+[node name="A_D" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer3/GridContainer" unique_id=1460106561]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "A / D"
+
+[node name="Steer" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer3/GridContainer" unique_id=297599078]
+layout_mode = 2
+text = "Steer"
+
+[node name="Space" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer3/GridContainer" unique_id=1925593152]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "Space"
+
+[node name="Brake" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer/VBoxContainer3/GridContainer" unique_id=379013284]
+layout_mode = 2
+text = "Handbrake (hold it and steer to slide the tail)"
 
 [node name="VBoxContainer2" type="VBoxContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer" unique_id=1763546783]
 layout_mode = 2
@@ -527,54 +567,72 @@ text = "R"
 layout_mode = 2
 text = "Reload"
 
-[node name="VBoxContainer3" type="VBoxContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2" unique_id=357698652]
+[node name="VBoxContainer3" type="VBoxContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2"]
 layout_mode = 2
 
-[node name="InACar" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3" unique_id=2125242269]
+[node name="InAPlane" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3"]
 layout_mode = 2
 theme_type_variation = &"AccentLabel"
-text = "In a car"
+text = "In a plane"
 
-[node name="GridContainer" type="GridContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3" unique_id=171492672]
+[node name="GridContainer" type="GridContainer" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3"]
 layout_mode = 2
 theme_override_constants/h_separation = 16
 columns = 2
 
-[node name="W_S" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=1439845185]
+[node name="PlanePitchKey" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
 layout_mode = 2
 theme_type_variation = &"KeyLabel"
 text = "W / S"
 
-[node name="Drive_Reverse" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=1019620815]
+[node name="PlanePitch" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
 layout_mode = 2
-text = "Accelerate / brake, then reverse"
+text = "Nose down / nose up"
 
-[node name="A_D" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=1460106561]
+[node name="PlaneRollKey" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
 layout_mode = 2
 theme_type_variation = &"KeyLabel"
 text = "A / D"
 
-[node name="Steer" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=297599078]
+[node name="PlaneRoll" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
 layout_mode = 2
-text = "Steer"
+text = "Roll left / right (on the ground: steer)"
 
-[node name="Space" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=1925593152]
+[node name="PlanePedalsKey" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "Z / C"
+
+[node name="PlanePedals" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
+layout_mode = 2
+text = "Rudder pedals"
+
+[node name="PlaneThrottleKey" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "Shift / Ctrl"
+
+[node name="PlaneThrottle" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
+layout_mode = 2
+text = "More / less throttle"
+
+[node name="PlaneFlapsKey" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "F / R"
+
+[node name="PlaneFlaps" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
+layout_mode = 2
+text = "Flaps down / up a notch"
+
+[node name="PlaneBrakesKey" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
 layout_mode = 2
 theme_type_variation = &"KeyLabel"
 text = "Space"
 
-[node name="Brake" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=379013284]
+[node name="PlaneBrakes" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
 layout_mode = 2
-text = "Handbrake (hold it and steer to slide the tail)"
-
-[node name="E" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=1944739517]
-layout_mode = 2
-theme_type_variation = &"KeyLabel"
-text = "E"
-
-[node name="GetOut" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer" unique_id=1083459486]
-layout_mode = 2
-text = "Get out"
+text = "Wheel brakes"
 
 [node name="ControlsBack" type="Button" parent="ControlsRoot/PanelContainer/VBoxContainer" unique_id=729797093]
 unique_name_in_owner = true

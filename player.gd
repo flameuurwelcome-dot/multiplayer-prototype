@@ -36,6 +36,7 @@ const REMOTE_SMOOTHING := 15.0 # higher = remote players snap faster to where th
 const EYE_HEIGHT := 1.6
 const CROUCH_EYE_HEIGHT := 0.98
 const SHOULDER_OFFSET := Vector3(0.55, 0.25, 1.9) # third person while aiming a gun
+const PLANE_FOLLOW := Vector3(0.0, 1.0, 11.5) # where the camera rides behind an aeroplane
 const THIRD_PERSON_PITCH := Vector2(-1.2, 0.3) # how far down/up you can look
 const FIRST_PERSON_PITCH := Vector2(-1.5, 1.5)
 
@@ -99,6 +100,7 @@ const LAUNCH_BEAM := [Vector3(0.15, 0.55, 1.0), Vector3(0.70, 0.90, 1.0)] # edge
 const REMOVE_BEAM := [Vector3(1.0, 0.15, 0.15), Vector3(1.0, 0.65, 0.60)]
 
 const Car := preload("res://car.gd")
+const Aircraft := preload("res://plane.gd")
 const Furniture := preload("res://furniture_props.gd")
 const Items := preload("res://items.gd")
 const Sfx := preload("res://sfx.gd")
@@ -123,7 +125,12 @@ var seated_prop := ""
 var leaving_seat := "" # Ignore the old seat while the host catches up to a respawn.
 var chair_seat := {} # sitting: where the hips go (above the feet) and how far the back leans
 var seat_floor := Vector3.ZERO # where the feet are, in the chair's or the car's own space
-var driving := false # the seat is a car's
+var driving := false # the seat is a car's, or an aeroplane's
+var flying := false # the seat is an aeroplane's
+var _plane_lever := 0.0 # where you have the throttle lever, 0..1
+var _plane_flap := 0 # the notch you have the flap lever in, 0..3
+var _plane_heading := 0.0 # which way the aeroplane pointed last frame: the camera turns with it
+var _camera_locked := false # the camera is being carried by an aeroplane
 var _dash_gear := 0 # gear on the driver's readout
 var grab_mode := "" # "gravity" or "launcher": which gun is holding the prop. "ball": a basketball in your hands
 var grab_line: MeshInstance3D
@@ -250,7 +257,9 @@ func _process(delta: float) -> void:
 		_show_scope(_scoped())
 		if not first_person:
 			var offset := _third_person_offset.lerp(Vector3.ZERO if held_spec.has("scope") else SHOULDER_OFFSET, eased_aim)
-			if driving:
+			if flying:
+				offset = PLANE_FOLLOW
+			elif driving:
 				offset *= 1.45 # stand further back from a car than from a person
 			if clip_follow_camera:
 				var origin := cam_pitch.global_position
@@ -271,11 +280,12 @@ func _process(delta: float) -> void:
 		if not seated_prop.is_empty():
 			if driving:
 				# From outside, the camera looks over the roof of a low car.
-				eye_height = float(Car.spec_of(props.kind_of(seated_prop)).eye) + (0.0 if first_person else 0.4)
+				eye_height = float(_vehicle_spec(props.kind_of(seated_prop)).eye) + (0.0 if first_person else 1.6 if flying else 0.4)
 			else:
 				eye_height = float(chair_seat.get("seat", Vector3.ZERO).y) + 0.74
 		step_camera_offset *= exp(-18.0 * delta)
 		cam_yaw.position.y = move_toward(cam_yaw.position.y, eye_height + step_camera_offset, 5.0 * delta)
+		_fly_camera()
 		if settings.camera_first_person != first_person:
 			_set_first_person(settings.camera_first_person)
 		if settings.protogen != protogen:
@@ -871,6 +881,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		_drop_tool()
 		get_viewport().set_input_as_handled()
 		return
+	if flying and key and key.pressed and not key.echo and key.physical_keycode in [KEY_F, KEY_R, KEY_Z, KEY_C]:
+		# The flap lever, a notch at a time. (Z and C are the pedals in here, not Undo.)
+		if key.physical_keycode == KEY_F:
+			_plane_flap = mini(_plane_flap + 1, 3)
+		elif key.physical_keycode == KEY_R:
+			_plane_flap = maxi(_plane_flap - 1, 0)
+		get_viewport().set_input_as_handled()
+		return
 	if key and key.pressed and not key.echo and key.physical_keycode == KEY_R and Guns.DATA.has(_gun):
 		_start_reload()
 		get_viewport().set_input_as_handled()
@@ -1000,7 +1018,8 @@ func _use_tool(pressed: bool) -> void:
 				return
 			var hit := _aim_at_prop(LAUNCH_RANGE)
 			if not hit.is_empty():
-				var speed := LAUNCH_SPEED * (0.3 if Car.is_car(props.kind_of(hit.collider.get_meta("prop_name"))) else 1.0)
+				var heavy: String = props.kind_of(hit.collider.get_meta("prop_name"))
+				var speed := LAUNCH_SPEED * (0.3 if Car.is_car(heavy) or Aircraft.is_plane(heavy) else 1.0)
 				props.request_push(hit.collider.get_meta("prop_name"), direction * speed)
 				_flash_beam(hit.position)
 				_kick_speed += Vector2(1.1, 2.8)
@@ -1088,7 +1107,7 @@ func _interact() -> void:
 		return
 	var prop_name: String = hit.collider.get_meta("prop_name")
 	var kind: String = props.kind_of(prop_name)
-	if Car.is_car(kind) or Furniture.ITEMS.has(kind):
+	if Car.is_car(kind) or Aircraft.is_plane(kind) or Furniture.ITEMS.has(kind):
 		props.request_enter_seat(prop_name)
 		return
 	if kind == "basketball":
@@ -1126,10 +1145,19 @@ func _seat_changed(seat: String) -> void:
 	var was_in_chair := not chair_seat.is_empty() and not driving
 	seated_prop = seat
 	chair_seat = {}
-	driving = Car.is_car(props.kind_of(seat)) if not seat.is_empty() else false
+	flying = Aircraft.is_plane(props.kind_of(seat)) if not seat.is_empty() else false
+	driving = flying or (Car.is_car(props.kind_of(seat)) if not seat.is_empty() else false)
+	if flying and is_multiplayer_authority():
+		# Throttle closed, the flap lever where the flaps are, looking out over the nose.
+		_plane_lever = 0.0
+		_plane_flap = Aircraft.flap_notch_of(props.get_node(seat))
+		var nose: Vector3 = -props.car_chassis(seat).global_basis.z
+		_plane_heading = atan2(-nose.x, -nose.z)
+		cam_yaw.rotation.y = _plane_heading
+		cam_pitch.rotation.x = 0.0 if first_person else -0.12
 	if driving:
 		# Sits the way a chair is sat in: hips in the seat, leaning back, feet on the floor.
-		var spec := Car.spec_of(props.kind_of(seat))
+		var spec := _vehicle_spec(props.kind_of(seat))
 		var hips: Vector3 = spec.seat
 		seat_floor = Vector3(hips.x, spec.floor, hips.z)
 		chair_seat = {"seat": Vector3(0.0, hips.y - float(spec.floor), 0.0), "recline": spec.recline}
@@ -1159,7 +1187,7 @@ func _seat_changed(seat: String) -> void:
 		global_position = _stand_position(old_body)
 	elif old_body:
 		# Step out on the driver's side, or onto the roof if blocked.
-		global_position = old_body.to_global(Car.spec_of(old_kind).exit)
+		global_position = old_body.to_global(_vehicle_spec(old_kind).exit)
 		if test_move(global_transform, Vector3.ZERO):
 			global_position = old_body.global_position + Vector3.UP
 	reset_physics_interpolation()
@@ -1184,8 +1212,65 @@ func _stand_position(chair: RigidBody3D) -> Vector3:
 	return spawn_position
 
 
+func _vehicle_spec(kind: String) -> Dictionary:
+	return Aircraft.SPEC if Aircraft.is_plane(kind) else Car.spec_of(kind)
+
+
+# In an aeroplane the view goes with it. The camera turns as the aeroplane turns, and from
+# the pilot's seat it also climbs, dives and banks with the cabin; the mouse looks around.
+func _fly_camera() -> void:
+	var plane: RigidBody3D = props.car_chassis(seated_prop) if flying else null
+	if plane == null:
+		if _camera_locked:
+			_camera_locked = false
+			camera.transform = Transform3D(Basis.IDENTITY, Vector3.ZERO if first_person else _third_person_offset)
+		return
+	var cabin := plane.get_global_transform_interpolated()
+	cabin.basis = cabin.basis.orthonormalized()
+	var nose := -cabin.basis.z
+	if absf(nose.y) < 0.98:
+		var heading := atan2(-nose.x, -nose.z)
+		cam_yaw.rotation.y += angle_difference(_plane_heading, heading)
+		_plane_heading = heading
+	_camera_locked = true
+	if first_person:
+		var look := Basis(Vector3.UP, cam_yaw.rotation.y - _plane_heading) * Basis(Vector3.RIGHT, cam_pitch.rotation.x)
+		var seat: Vector3 = Aircraft.SPEC.seat
+		# (Against where its parent is drawn this frame, which is between two physics ticks.)
+		camera.transform = cam_pitch.get_global_transform_interpolated().affine_inverse() 				* cabin * Transform3D(look, Vector3(seat.x, float(Aircraft.SPEC.floor) + float(Aircraft.SPEC.eye), seat.z))
+	else:
+		camera.basis = Basis.IDENTITY
+
+
+# In an aeroplane: W and S push and pull the yoke, A and D turn it, Z and C are the pedals,
+# Shift and Ctrl move the throttle lever, F and R the flap lever, Space is the brakes. The
+# host flies it from these (plane.gd): nothing here moves the aeroplane.
+func _fly() -> void:
+	var plane: RigidBody3D = props.car_chassis(seated_prop)
+	if plane == null:
+		_seat_changed("") # it was deleted
+		return
+	var pitch := 0.0
+	var roll := 0.0
+	var yaw := 0.0
+	var brake := false
+	if not settings.menu_open and not settings.spawn_menu_open:
+		pitch = float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
+		roll = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
+		yaw = float(Input.is_physical_key_pressed(KEY_C)) - float(Input.is_physical_key_pressed(KEY_Z))
+		brake = Input.is_physical_key_pressed(KEY_SPACE)
+		var push := float(Input.is_key_pressed(KEY_SHIFT)) - float(Input.is_key_pressed(KEY_CTRL))
+		_plane_lever = clampf(_plane_lever + push * 0.6 * get_physics_process_delta_time(), 0.0, 1.0)
+	props.send_flight_input(seated_prop, pitch, roll, yaw, _plane_lever, _plane_flap, brake)
+	if combat:
+		combat.show_flight(Aircraft.dash_of(plane.get_parent()), _plane_lever)
+
+
 # While seated: sit in the seat, and send WASD/Space to the host as throttle/steer/brake.
 func _drive() -> void:
+	if flying:
+		_fly()
+		return
 	var chassis: RigidBody3D = props.car_chassis(seated_prop)
 	if chassis == null:
 		_seat_changed("") # car was deleted
@@ -1734,7 +1819,8 @@ func _try_grab(mode: String, max_range: float) -> void:
 	var hit := _aim_ray(max_range)
 	if hit.is_empty() or not hit.collider.has_meta("prop_name"):
 		return
-	if mode == "launcher" and Car.is_car(props.kind_of(hit.collider.get_meta("prop_name"))):
+	var carried: String = props.kind_of(hit.collider.get_meta("prop_name"))
+	if mode == "launcher" and (Car.is_car(carried) or Aircraft.is_plane(carried)):
 		return # too heavy to carry
 	grab_mode = mode
 	grab_body = hit.collider

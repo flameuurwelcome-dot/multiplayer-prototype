@@ -69,7 +69,10 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `surfaces.gd` | What the ground under a tyre is (grip, drag, loose or hard, which rolling noise, dust colour): from the Terrain3D paint, a `surface` meta on the object, or a word in its name such as "Ice" or "Gravel" |
 | `car_audio.gd`, `assets/audio/cars/`, `tools/build_car_audio.py` | One car's engine, tyre and gearbox sounds on every computer. The engine is six loops that play in step (three revs, on and off the throttle), pitched to the rev counter. The Blender-Python script synthesizes all of it except the recorded tyre squeal, and also the crash, breaking-glass and tyre-burst sounds that `sfx.gd` plays (`-- <folder> --only crash` makes just those) |
 | `scenes/props/car.scn`, `scenes/props/drift_car.scn`, `tools/build_cars.py`, `tools/build_cars.gd`, `assets/vehicles/` | The two car scenes, written by the builder scripts from open models (sources in the scripts' headers). Do not edit the scenes by hand: change the scripts and run them again. The two shaders paint the body, light the brake lamps, bend the body and the glass with the structure's grid (that code is written out in both: keep them alike), wrinkle crumpled metal and crack the windows |
-| `props.gd`, `prop_effects.gd` | Spawned physics props (ragdoll, crate, ball, basketball, cars and the wheels that come off them, bomb, nuke, pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, pickups, hoops and scores, bomb blasts and the nuke's shockwave; the explosion, mushroom cloud (`nuke_cloud.gdshader`, `nuke_wave.gdshader`) and smoke effects |
+| `plane.gd` | The Cessna 172 (kind `plane`): a plain `RigidBody3D` that the host flies from forces every tick, with no flying mode. Wing, tailplane and fin are 21 strips of a lifting line (lift, induced drag, the wing's wash on the tail, the stall and the spin all come out of one sum); a blade-element propeller with its slipstream; an engine; the fuselage; three sprung legs whose tyres grip by `surfaces.gd`. The keys are a pilot who only moves the yoke, pedals, throttle, flaps, brakes and trim wheel. While `Flight.careful` is on (always, in the game) that pilot keeps the wings where they were left, steadies the nose, eases a pull off before the wing stalls and trims forward when it flies too slowly. Its header says which numbers are measured from the model and which are the real aeroplane's |
+| `plane_audio.gd`, `assets/audio/plane/`, `tools/build_plane_audio.py` | The plane's sounds on every computer: three engine loops pitched to the revs, wind, wheel rumble and a stall horn. The Blender-Python script synthesizes them |
+| `scenes/props/plane.scn`, `tools/build_plane.py`, `tools/build_plane.gd`, `assets/vehicles/plane/` | The plane's scene, written by the builder scripts from FlightGear's Cessna 172P (GNU GPL v2; the licence is beside the textures). The Python script also measures what `plane.gd` flies it with (wing and tail strips, propeller blades, fuselage, wheels, hinges; kept on the body as the meta `facts`). Do not edit the scene by hand |
+| `props.gd`, `prop_effects.gd` | Spawned physics props (ragdoll, crate, ball, basketball, cars and the wheels that come off them, the plane, bomb, nuke, pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, the plane's pilot, pickups, hoops and scores, bomb blasts and the nuke's shockwave; the explosion, mushroom cloud (`nuke_cloud.gdshader`, `nuke_wave.gdshader`) and smoke effects |
 | `furniture_props.gd` | Furniture catalog entries, GLB models and compound collision shapes for each prop |
 | `prop_models.gd`, `tools/build_props.py` | Scanned Poly Haven props (wooden crate, cardboard box, barrel, propane tank, trash can, tyre, football, road barrier, floor sign, table, sofa): weight, collision shape and which ones explode. The Blender script downloads and converts them into `assets/props/`. Also builds the framed plain crate. |
 | `ragdoll_skin.gd`, `mannequin_look.gd` | Draws a ragdoll as the mannequin by moving its bones onto the eleven physics bodies each frame, and starts one in a character's current pose. The shell and joint materials shared by players, bots and ragdolls. |
@@ -127,6 +130,14 @@ Static layouts live in scenes. Scripts handle session state, input, animation an
 - Explosive props (`blast` in `prop_models.gd`: the red barrel and the propane tank) go off when the host sees a
   bullet hit them (`shot_as_host`) or a blast reaches them. They use the bomb's blast code with their own radius
   and speed, and do not go off from knocks.
+- The plane is entered like a car (E, from up to 7.5 m: a wing tip is 5.5 m out). Its pilot sends the yoke,
+  pedals, throttle lever, flap notch and brakes every physics frame (`send_flight_input`) and the host flies it
+  (`_fly_planes` calling `Aircraft.fly`); with nobody aboard the engine is off and the brakes are on. Only the
+  body is synced; fourteen numbers ride along at the end of the pose (`Aircraft.state_of`) and every computer
+  moves the control surfaces, turns the propeller, squashes the legs and plays the sounds from them
+  (`Aircraft.animate`). A guest's copy of a plane keeps moving between the host's updates (`_update_prop_pose`
+  and the loop in `_physics_process`): chasing each update, as other props do, stutters from a cockpit. The
+  plane's body ignores the map's invisible edge walls (`MapEdge*`), so it can leave the valley.
 - Bombs (kind `bomb`): the host sets one off when it hits something hard (contact plus a
   sudden velocity change; while held on the Gravity Gun only a sudden stop counts), not
   for 1 s after spawning or right after a Launcher/Hands push. `_explode_as_host` removes
@@ -222,6 +233,12 @@ has in memory, not what's on disk.
   160 km/h, at an angle, backwards and sideways, and poles; drops onto the wheels, roof, nose and side, and
   kerbs; crashes into a parked car. Each crash prints what is left of the car, and a line starting `!!` says
   where a tyre burst or a wheel came off.
+- `tools/test_plane.gd` (headless, with `--fixed-fps 60`; after `--` give the parts to run: `ground`, `takeoff`,
+  `short`, `climb`, `cruise`, `stall`, `glide`, `roll`, `turn`, `keys`, `spin`, `landing`, `hands`; nothing
+  given runs them all, about ten minutes, and several copies can run side by side): a pretend pilot on a flat
+  runway of its own, printing what happened next to a real Cessna 172's book figures. `stall` and `spin`
+  switch the pilot's care off (`Flight.careful`) to reach the wing's real stall; `short` and `keys` fly it
+  the way a player does, with S held.
   `--test-bomb`: a bomb must survive lying still, a Launcher toss and being waved on the
   Gravity Gun, then go off when slammed down; prints how fast nearby props flew. Both play
   offline (no `--host` needed, so port 7777 can be in use by a copy of the game the owner is playing).
@@ -252,6 +269,10 @@ has in memory, not what's on disk.
 - `--test-ui` (not headless, same as above) saves `ui_test_*.png` of every menu (main menu,
   settings, HUD, spawn menu, pause, controls). Doesn't open the network port. It changes the
   saved graphics settings in `settings.cfg`: back that file up and put it back afterwards.
+- When port 7777 is busy (the owner is playing), a host and a guest can still be tried: give each a small
+  `--script` that adds `main.tscn`, makes its own `ENetMultiplayerPeer` on another port and sets it as
+  `multiplayer.multiplayer_peer` (the host then calls `_apply_session(_host_draft)`, `_spawn_player(1)` and
+  `_enter_game`). The update's plane was checked this way, the guest flying it with real key presses.
 - Read the output for `SCRIPT ERROR` / `ERROR` lines.
 - Windows shows a firewall prompt the first time a new exe hosts. The owner has to click Allow.
 
@@ -303,6 +324,16 @@ brakes but no traction or stability control, and the driver in the middle. Floor
 the tail swings out and stays out, about 25 degrees, for as long as both are held; let go of the steering
 and it straightens, press the other way and it swings across. Space with a steering key starts a slide
 too. The rear tyres smoke while they slide.
+Cessna 172 (Q menu > Vehicles): E by the cabin to get in or out. W pushes the nose down and S pulls it up,
+A/D roll it (and steer it on the ground), Z/C are the rudder pedals, Shift/Ctrl move the throttle, F/R lower
+and raise the flaps a notch (10, 20, 30 degrees), Space is the wheel brakes. The engine starts when you get
+in and stops when you get out. The bottom right shows speed, height, climb, revs, throttle and flaps, and
+STALL in red. F5 switches between the pilot's seat and a view from behind; the mouse looks around. The wings
+stay banked the way you leave them, and the pilot will not pull it into a stall, so holding S is safe.
+Taking off on the Range: spawn it at the east end of the grey test grid facing the spawn platform, F twice
+(flaps 20), hold Shift to full throttle, hold S. It is off the ground in about 125 m; then turn inside the
+valley as it climbs. The invisible walls at the map's edge do not stop a plane; the mountains do. Getting out
+in the air leaves it gliding with the engine off. It has no damage: it bounces off what it hits.
 Explosive Barrel and Propane Tank (Q menu > Explosives): shoot one and it blows up; a blast sets off the others nearby.
 Bomb (Q menu): smack it into something (drop it, slam it with the Gravity Gun, launch it at
 a wall) and it blows everything nearby away.
@@ -350,6 +381,19 @@ While `WINTER` is on the Range is snowed in, with a decorated tree 20 m north of
   tick, and `Engine.time_scale` lengthens every physics step instead of running more of them. Time a tick
   from the `physics_frame` signal to the next `process_frame`.
 - `tools/make_update.py` does not pack `.gdshaderinc` files, so shaders cannot share code through includes.
+- The plane's body has `can_sleep` off: Godot's own falling asleep fights the impulses of its legs. `plane.gd`
+  puts it to sleep itself (nobody aboard, propeller stopped, still for 1.5 s) and wakes it when the ground
+  under a wheel changes.
+- The player's camera rig (`Yaw`) has physics interpolation off under an interpolated player. A camera placed
+  each frame against another body (the cockpit view) must be set relative to
+  `cam_pitch.get_global_transform_interpolated()`, or it sits a metre behind where it should while moving.
+- A ray cast straight down at whole-number x and z misses Terrain3D's collision in places. Sample a little off
+  the grid (x + 0.37).
+- `props.gd` sends positions every fourth physics tick, 15 times a second, not the 20 that `SYNC_INTERVAL`
+  says: its timer is a hair above zero on the third tick. Guests measure the real spacing (`_pose_period`).
+- A remote player's body slides in a straight line to wherever it was teleported, and on the host it throws
+  props that are in the way. The car part of `--test-items` flips the starter car like this (it did on
+  update 83 too), so that test's "drove the car" distance says little.
 
 ## Status (keep this short and current)
 
@@ -372,6 +416,15 @@ While `WINTER` is on the Range is snowed in, with a decorated tree 20 m north of
 - The cars' sounds are synthesized and were checked by recording a test drive and measuring it (loudness, pitch
   against the revs, no clipping), not by ear. `ENGINE_DB` and its neighbours in `car_audio.gd` set the mix.
   The crash, glass and tyre-burst sounds were only measured for loudness and clipping.
+- The plane has only been flown on one PC (host and guest side by side). It has no damage, working gauges,
+  fuel or passenger seats, and its stall horn has not been heard in a test. The Range has no runway: the test
+  grid is the only flat strip and the valley is about 700 m across. Its sounds were measured (loudness, pitch
+  against the revs, no clipping), not judged by ear. Figures from `tools/test_plane.gd` with one pilot (817 kg;
+  the book's are for 1089 kg): 123 kt flat out at 2750 rpm (book 123), climbs 5.5 m/s at 76 kt (book 3.7), the
+  wing stalls at 47 kt clean and 44 with full flap (book, at this weight, about 44 and 40), glides 10.9 to 1
+  with a dead engine (book 9), rolls 44 to 55 degrees a second, off the ground in 125 m with flaps 20 and S
+  held, stops 155 m after touching down at 50 kt. With the pilot's care on it will not fly slower than about
+  56 kt clean in the air, so a player cannot stall or spin it by holding keys.
 - A car's soft body is one grid that bends the whole car. Doors, bonnets and bumpers do not come off, and
   there is no fire or fuel. Figures from `tools/test_car.gd`: the Sports Car stops against a wall in 0.33 m
   from 30 km/h, 0.60 m from 56 and 0.82 m from 100 (front wheels off); the Drift Car holds a 26 degree slide

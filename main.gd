@@ -544,6 +544,10 @@ func _on_spawn_requested(kind: String, bomb_settings := Vector2.ZERO) -> void:
 		var where: Transform3D = me.get_spawn_transform()
 		if PropsScript.Car.is_car(kind):
 			where.basis = where.basis.rotated(Vector3.UP, PI) # facing away from you, ready to drive
+		elif PropsScript.Aircraft.is_plane(kind):
+			# Nose away from you, and far enough off that the tail and the wings clear you.
+			where.basis = where.basis.rotated(Vector3.UP, PI)
+			where.origin -= where.basis.z * 7.0
 		props.request_spawn(kind, where, bomb_settings)
 
 
@@ -863,7 +867,7 @@ func _run_sandbox_command(text: String) -> void:
 				sandbox_console.write("Tools and guns added to your hotbar.")
 		"spawn":
 			if not props._is_known_kind(argument):
-				sandbox_console.write("Props: " + ", ".join(PropsScript.KINDS + PropsScript.Car.SPECS.keys() + PropsScript.Furniture.ITEMS.keys()))
+				sandbox_console.write("Props: " + ", ".join(PropsScript.KINDS + PropsScript.Car.SPECS.keys() + [PropsScript.Aircraft.KIND] + PropsScript.Furniture.ITEMS.keys()))
 			else:
 				_on_spawn_requested(argument)
 		_:

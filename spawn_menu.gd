@@ -20,7 +20,7 @@ const CATALOG := {
 	"Explosives": [["Bomb", "bomb"], ["Custom Bomb…", "custom_bomb"], ["Explosive Barrel", "barrel"],
 		["Propane Tank", "propane_tank"], ["Nuke", "nuke"]],
 	"Characters": [["Ragdoll Dummy", "ragdoll"], ["Sparring Bot", "sparring_bot"]],
-	"Vehicles": [["Sports Car", "car"], ["Drift Car", "drift_car"]],
+	"Vehicles": [["Sports Car", "car"], ["Drift Car", "drift_car"], ["Cessna 172", "plane"]],
 }
 # Slot order in the baked sheet. Append new icons when rebaking with tools/bake_spawn_thumbnails.gd.
 const THUMBNAILS := ["crate", "resize_cube", "ball", "donut", "bomb", "ragdoll", "sparring_bot", "car",
@@ -28,7 +28,7 @@ const THUMBNAILS := ["crate", "resize_cube", "ball", "donut", "bomb", "ragdoll",
 	"pickup_pistol", "pickup_shotgun", "pickup_rifle", "_model",
 	"chair_wood", "chair_patio", "chair_lounge", "chair_office",
 	"wooden_crate", "cardboard_box", "football", "tyre", "trash_can", "road_barrier", "floor_sign",
-	"table", "sofa", "barrel", "propane_tank", "basketball"]
+	"table", "sofa", "barrel", "propane_tank", "basketball", "plane"]
 const THUMBNAIL_SIZE := Vector2i(180, 116)
 const SHEET_COLUMNS := 4
 const SHEET_PATH := "res://assets/spawn_thumbnails.webp"
