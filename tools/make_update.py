@@ -62,7 +62,7 @@ def main():
     zip_name = f"update-{version}.zip"
     zip_path = os.path.join(dist, zip_name)
     files = list(game_files())
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for rel in files:
             z.write(os.path.join(PROJECT, rel), rel)
     with open(zip_path, "rb") as f:
