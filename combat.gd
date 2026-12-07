@@ -266,6 +266,14 @@ func show_dash(gear: int, revs: float, speed: float) -> void:
 # a warning when the wing is about to stop lifting.
 func show_flight(dash: Dictionary, lever: float) -> void:
 	_ammo.visible = true
+	if dash.has("jet"):
+		_ammo.modulate = Color.WHITE
+		var wheels := "gear down" if dash.gear > 0.995 else "" if dash.gear < 0.005 else "gear moving"
+		var slowing := "brakes" if dash.brake and dash.grounded else "speed brakes" if dash.panels > 0.5 else ""
+		_ammo.text = "%d km/h   Mach %.2f   %d m   %+d m/s\n%.1f g   %s%s%s" % [int(round(dash.airspeed * 3.6)), dash.mach, int(round(dash.height)),
+				int(round(dash.climb)), dash.load, "AFTERBURNER" if dash.burn > 0.05 else "power %d%%" % int(round(dash.power * 100.0)),
+				"   " + wheels if wheels != "" else "", "\n" + slowing if slowing != "" else ""]
+		return
 	var stalling: bool = dash.stall > 0.25 and not dash.grounded
 	_ammo.modulate = Color("#ee7861") if stalling else Color.WHITE
 	var flaps := int(round(dash.flap))

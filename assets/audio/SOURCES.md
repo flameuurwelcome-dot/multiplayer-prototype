@@ -17,3 +17,4 @@
 - Drift Car inline-six recordings: Dan_AudioFile, [E-type Jaguar, car engine, rev, idle](https://freesound.org/people/Dan_AudioFile/sounds/614700/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); editboy23, [Import car revs on Chassis Dyno with Turbo](https://freesound.org/people/editboy23/sounds/496171/) (CC0, Toyota Supra). The engine recordings were trimmed, filtered, pitch-matched, and crossfaded into mono WAV loops by `tools/prepare_engine_loops.py`.
 - The rolling noise, reverse gear whine, gear change, turbo blow-off, crash, breaking glass, and tyre burst are synthesized by `tools/build_car_audio.py`.
 - The plane's engine (three loops at rising revs), the wind over it and the stall horn are synthesized by `tools/build_plane_audio.py`. Its wheels use the cars' road rumble.
+- The jet's engine whine, roar, afterburner and sonic boom are synthesized by `tools/build_jet_audio.py`. Its wind is the plane's and its wheels use the cars' road rumble.

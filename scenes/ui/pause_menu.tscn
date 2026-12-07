@@ -623,7 +623,7 @@ text = "F / R"
 
 [node name="PlaneFlaps" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
 layout_mode = 2
-text = "Flaps down / up a notch"
+text = "Flaps down / up a notch (Cessna)"
 
 [node name="PlaneBrakesKey" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
 layout_mode = 2
@@ -632,7 +632,16 @@ text = "Space"
 
 [node name="PlaneBrakes" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
 layout_mode = 2
-text = "Wheel brakes"
+text = "Wheel brakes (F-16: and speed brakes)"
+
+[node name="JetGearKey" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
+layout_mode = 2
+theme_type_variation = &"KeyLabel"
+text = "G"
+
+[node name="JetGear" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer/GridContainer/VBoxContainer2/VBoxContainer3/GridContainer"]
+layout_mode = 2
+text = "F-16: wheels up / down (in the air)"
 
 [node name="ControlsBack" type="Button" parent="ControlsRoot/PanelContainer/VBoxContainer" unique_id=729797093]
 unique_name_in_owner = true

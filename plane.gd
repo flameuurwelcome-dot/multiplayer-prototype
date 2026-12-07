@@ -41,6 +41,9 @@ extends RefCounted
 const Surfaces := preload("res://surfaces.gd")
 const PlaneAudio := preload("res://plane_audio.gd")
 const SCENE := preload("res://scenes/props/plane.scn")
+# The other aeroplane, the F-16 (kind "jet"), has a script of its own. The game asks this
+# one about either: the functions it calls from outside pass a jet on to jet.gd.
+const Jet := preload("res://jet.gd")
 
 const KIND := "plane"
 # Where the pilot sits (hips), the cabin floor, how far the seat leans back, where they
@@ -224,7 +227,11 @@ class Flight extends RefCounted:
 
 
 static func is_plane(kind: String) -> bool:
-	return kind == KIND
+	return kind == KIND or kind == Jet.KIND
+
+
+static func spec_of(kind: String) -> Dictionary:
+	return Jet.SPEC if kind == Jet.KIND else SPEC
 
 
 # A point given the way the maker gives them (inches aft of, right of and above their datum).
@@ -237,6 +244,8 @@ static func _point(of: Array) -> Vector3:
 
 
 static func build(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
+	if prop.get_meta("kind", "") == Jet.KIND:
+		return Jet.build(prop, where, simulate)
 	var plane := SCENE.instantiate() as RigidBody3D
 	plane.transform = where * plane.transform
 	plane.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
@@ -475,6 +484,9 @@ static func _torque_at(speed: float) -> float:
 # yaw (+1 right pedal), throttle lever 0..1, flap notch 0..3, wheel brakes]. `parked`: nobody
 # is in it, so the engine is off and the brakes are on.
 static func fly(prop: Node3D, input: Array, parked: bool, delta: float) -> void:
+	if prop.get_meta("flight") is Jet.Flight:
+		Jet.fly(prop, input, parked, delta)
+		return
 	var plane: RigidBody3D = prop.get_meta("bodies")[0]
 	if plane.freeze:
 		return
@@ -972,17 +984,24 @@ static func _slipstream(d: Flight, i: int, arriving: float, whirl: float) -> Vec
 
 # For the pilot's readout.
 static func dash_of(prop: Node3D) -> Dictionary:
+	if prop.get_meta("flight") is Jet.Flight:
+		return Jet.dash_of(prop)
 	var d: Flight = prop.get_meta("flight")
 	return {"airspeed": d.airspeed, "climb": d.climb, "height": (prop.get_meta("bodies")[0] as Node3D).global_position.y, "rpm": d.spin / RPM, "lever": d.lever, "flap": d.flap,
 			"stall": d.stall, "grounded": d.grounded, "brake": maxf(d.brake.x, d.brake.y) > 0.5}
 
 
+# (For the jet: where its undercarriage lever is, 1 down.)
 static func flap_notch_of(prop: Node3D) -> int:
+	if prop.get_meta("flight") is Jet.Flight:
+		return Jet.lever_of(prop)
 	return int(round((prop.get_meta("flight") as Flight).flap / FLAP_NOTCH))
 
 
 # What guests need besides the body's pose.
 static func state_of(prop: Node3D) -> PackedFloat32Array:
+	if prop.get_meta("flight") is Jet.Flight:
+		return Jet.state_of(prop)
 	var d: Flight = prop.get_meta("flight")
 	var state := PackedFloat32Array()
 	state.resize(STATE_SIZE)
@@ -1004,6 +1023,9 @@ static func state_of(prop: Node3D) -> PackedFloat32Array:
 
 # Guest: take the host's numbers for this aeroplane.
 static func receive_state(prop: Node3D, state: PackedFloat32Array) -> void:
+	if prop.get_meta("flight") is Jet.Flight:
+		Jet.receive_state(prop, state)
+		return
 	if state.size() != STATE_SIZE:
 		return
 	var d: Flight = prop.get_meta("flight")
@@ -1035,6 +1057,9 @@ static func _hinged(d: Flight, part: String, hinge: Array, angle: float, slide :
 
 # Every computer, every physics tick: turn the propeller and move the control surfaces and the legs.
 static func animate(prop: Node3D, delta: float) -> void:
+	if prop.get_meta("flight") is Jet.Flight:
+		Jet.animate(prop, delta)
+		return
 	var d: Flight = prop.get_meta("flight")
 	var plane: RigidBody3D = prop.get_meta("bodies")[0]
 	if plane.freeze:
