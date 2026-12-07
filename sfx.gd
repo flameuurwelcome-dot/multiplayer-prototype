@@ -4,6 +4,8 @@ const BLAST_BUS := &"Bomb Blasts"
 const GUN_BUS := &"Gunfire"
 const GARAGE_BUS := &"Garage Reverb"
 const GUN_SHOTS := ["pistol_shot", "shotgun_shot", "rifle_shot", "sniper_shot", "admin_shot"]
+const MAX_VOICES := 32
+const LOUD_VOICE_RESERVE := 8
 
 const STREAMS := {
 	"impact": preload("res://assets/audio/prop-impact.wav"),
@@ -39,6 +41,7 @@ const STREAMS := {
 }
 const CRASHES := ["car_crash", "glass_break", "tyre_burst"]
 static var _garage_reverb := false
+static var _voices: Node3D
 
 
 static func positional_bus() -> StringName:
@@ -71,48 +74,82 @@ static func set_garage_reverb(enabled: bool) -> void:
 static func play(parent: Node, sound: String, where: Vector3, strength := 1.0) -> void:
 	if not parent.is_inside_tree() or not STREAMS.has(sound):
 		return
-	var player := AudioStreamPlayer3D.new()
-	player.stream = STREAMS[sound]
+	var gunshot := sound in GUN_SHOTS
+	var blast := sound == "boom" or sound == "nuke"
+	var crash := sound in CRASHES
+	var reach := 55.0
+	if gunshot:
+		reach = 420.0
+	elif blast:
+		reach = 2000.0 if sound == "nuke" else 250.0
+	elif crash:
+		reach = 160.0
+	var window := parent.get_tree().root
+	var listener: Node3D = window.get_audio_listener_3d()
+	if not listener:
+		listener = window.get_camera_3d()
+	if listener and listener.global_position.distance_squared_to(where) > reach * reach:
+		return
+	var player := _available_voice(window, gunshot or blast or crash)
+	if not player:
+		return
+	if player.stream != STREAMS[sound]:
+		player.stream = STREAMS[sound]
+	player.global_position = where
+	player.max_distance = reach
 	player.bus = positional_bus()
-	if sound in GUN_SHOTS:
+	player.max_db = 3.0
+	player.pitch_scale = 1.0
+	player.attenuation_filter_cutoff_hz = 5000.0
+	player.attenuation_filter_db = -24.0
+	if gunshot:
 		# Loud and far-carrying; distance muffles the crack. A limiter keeps rapid fire clean.
 		_prepare_bus(GUN_BUS, -1.5)
 		player.bus = GUN_BUS
 		player.volume_db = linear_to_db(clampf(strength, 0.05, 1.0)) - 2.0
-		player.max_db = 3.0
 		player.unit_size = 14.0
-		player.max_distance = 420.0
 		player.attenuation_filter_cutoff_hz = 2600.0
 		player.attenuation_filter_db = -18.0
-		player.max_polyphony = 1
-	elif sound == "boom" or sound == "nuke":
+	elif blast:
 		_prepare_blast_bus()
 		player.bus = BLAST_BUS
 		player.volume_db = linear_to_db(clampf(strength, 0.05, 1.0))
-		player.max_db = 0.0
-		player.unit_size = 32.0
+		player.max_db = 3.0 if sound == "nuke" else 0.0
+		player.unit_size = 260.0 if sound == "nuke" else 32.0
 		player.attenuation_filter_db = 0.0
-		player.max_distance = 250.0
-		if sound == "nuke": # heard across the whole map
-			player.max_db = 3.0
-			player.unit_size = 260.0
-			player.max_distance = 2000.0
-	elif sound in CRASHES:
+	elif crash:
 		# A wreck is heard across the yard, a tap only close by.
 		player.volume_db = -3.0 + linear_to_db(clampf(strength, 0.05, 1.0))
-		player.max_db = 3.0
 		player.unit_size = 9.0 + 9.0 * clampf(strength, 0.0, 1.0)
-		player.max_distance = 160.0
 	else:
 		player.volume_db = (-14.0 if sound == "impact" else -10.0) + linear_to_db(clampf(strength, 0.05, 1.0))
 		player.unit_size = 5.0
-		player.max_distance = 55.0
 	player.pitch_scale = randf_range(0.95, 1.05)
-	# Props keeps only physics props as children.
-	parent.get_tree().root.add_child(player)
-	player.global_position = where
-	player.finished.connect(player.queue_free)
 	player.play()
+
+
+static func _available_voice(window: Window, loud: bool) -> AudioStreamPlayer3D:
+	if not is_instance_valid(_voices):
+		_voices = Node3D.new()
+		_voices.name = "OneShotAudio"
+		window.add_child(_voices)
+	var limit := MAX_VOICES if loud else MAX_VOICES - LOUD_VOICE_RESERVE
+	for index in mini(limit, _voices.get_child_count()):
+		var voice := _voices.get_child(index) as AudioStreamPlayer3D
+		if not voice.playing:
+			return voice
+	# Let the current sounds finish. Restarting voices here would still flood the audio queue.
+	if _voices.get_child_count() >= limit:
+		return null
+	var player := AudioStreamPlayer3D.new()
+	_voices.add_child(player)
+	return player
+
+
+static func stop_one_shots() -> void:
+	if is_instance_valid(_voices):
+		for voice: AudioStreamPlayer3D in _voices.get_children():
+			voice.stop()
 
 
 static func _prepare_blast_bus() -> void:

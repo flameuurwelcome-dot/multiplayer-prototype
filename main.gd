@@ -16,6 +16,7 @@ const PORT := 7777
 const ENET_CLIENT_CAPACITY := 4095
 const FPS_REPORT_PATH := "user://focus-performance.txt"
 
+const Sfx := preload("res://sfx.gd")
 const PlayerScene := preload("res://scenes/player/player.tscn")
 const SettingsScript := preload("res://settings.gd")
 const PauseMenuScene := preload("res://scenes/ui/pause_menu.tscn")
@@ -637,6 +638,7 @@ func _set_world(map_id: String) -> void:
 func _unload_world() -> void:
 	if not world:
 		return
+	Sfx.stop_one_shots()
 	remove_child(world)
 	world.queue_free()
 	world = null
