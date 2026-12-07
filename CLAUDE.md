@@ -391,9 +391,13 @@ While `WINTER` is on the Range is snowed in, with a decorated tree 20 m north of
   the grid (x + 0.37).
 - `props.gd` sends positions every fourth physics tick, 15 times a second, not the 20 that `SYNC_INTERVAL`
   says: its timer is a hair above zero on the third tick. Guests measure the real spacing (`_pose_period`).
-- A remote player's body slides in a straight line to wherever it was teleported, and on the host it throws
-  props that are in the way. The car part of `--test-items` flips the starter car like this (it did on
-  update 83 too), so that test's "drove the car" distance says little.
+- A player's body is kinematic: put somewhere else in one go, the physics engine has it travel there within
+  that tick, and whatever it touched where it stood is flung at that speed (a chair left at 57 m/s when its
+  sitter stood up, and a guest stepping out threw the car). Every such jump in `player.gd` (out of a seat, a
+  respawn, a teleport) goes through `_arrive()`, which keeps the capsule off for two ticks. A copy of another
+  player that is further than `REMOTE_SNAP` (5 m) from where it really is jumps there instead of gliding
+  through whatever is in between, and a copy that leaves a seat is stepped out on every computer at once
+  rather than waiting inside the car for its owner's new position.
 
 ## Status (keep this short and current)
 

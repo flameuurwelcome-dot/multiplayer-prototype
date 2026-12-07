@@ -32,6 +32,7 @@ const AIR_SPEED_CAP := 1.15
 const STEP_HEIGHT := 0.28
 const MOUSE_SENSITIVITY := 0.003 # multiplied by the "Mouse sensitivity" setting
 const REMOTE_SMOOTHING := 15.0 # higher = remote players snap faster to where they really are
+const REMOTE_SNAP := 5.0 # further than this (m) from where they really are, a remote player was moved there (not walking), and is put there
 
 const EYE_HEIGHT := 1.6
 const CROUCH_EYE_HEIGHT := 0.98
@@ -149,6 +150,8 @@ var grab_rotation_goal := Quaternion(0, 0, 0, 0)
 
 # Latest position/facing/animation we got over the network (other people's players)
 var target_position := Vector3.ZERO
+var _stepped_out := 0.0 # (a copy of someone else) seconds it still stays where it stepped out of a seat
+var _capsule_wait := 0 # physics ticks until the body is solid again after a jump (_arrive)
 var target_yaw := 0.0
 var spawn_position: Vector3
 var spawn_revision := 0
@@ -388,7 +391,9 @@ func _physics_process(delta: float) -> void:
 		seat = ""
 	else:
 		leaving_seat = ""
-	capsule_node.disabled = seat != "" or health == 0
+	if _capsule_wait > 0:
+		_capsule_wait -= 1
+	capsule_node.disabled = seat != "" or health == 0 or _capsule_wait > 0
 	if health == 0:
 		return
 	if seat != seated_prop:
@@ -428,6 +433,13 @@ func _physics_process(delta: float) -> void:
 		var held_prop := grab_prop if grabbing else ""
 		_receive_state.rpc(position, body_pivot.rotation.y, current_anim, motion_velocity, look, crouched, held_prop, grab_part, grab_local_point, spawn_revision, motion.phase if motion else 0.0, protogen, vclip, motion.static_pose if motion else &"", _aim)
 	elif chair_seat.is_empty():
+		_stepped_out = maxf(_stepped_out - delta, 0.0)
+		if position.distance_squared_to(target_position) > REMOTE_SNAP * REMOTE_SNAP:
+			# Moved a long way at once (a teleport): go straight there. Gliding across would, on
+			# the host, shove every car and crate in between.
+			position = target_position
+			body_pivot.rotation.y = target_yaw
+			_arrive()
 		var t := clampf(delta * REMOTE_SMOOTHING, 0.0, 1.0)
 		position = position.lerp(target_position, t)
 		body_pivot.rotation.y = lerp_angle(body_pivot.rotation.y, target_yaw, t)
@@ -441,7 +453,9 @@ func _receive_state(new_position: Vector3, new_yaw: float, anim: int, travel: Ve
 		return
 	vclip = flying and props.session_rules.vclip
 	set_protogen(new_protogen)
-	target_position = new_position
+	if _stepped_out <= 0.0 or new_position.distance_squared_to(position) < 0.25:
+		target_position = new_position
+		_stepped_out = 0.0
 	target_yaw = new_yaw
 	target_look = look
 	target_aim = clampf(aim_fraction, 0.0, 1.0) if is_finite(aim_fraction) else 0.0
@@ -450,7 +464,7 @@ func _receive_state(new_position: Vector3, new_yaw: float, anim: int, travel: Ve
 		_reset_motion()
 		position = new_position
 		body_pivot.rotation.y = new_yaw
-		reset_physics_interpolation()
+		_arrive()
 	if held_prop != grab_prop or held_part != grab_part:
 		grab_body = null
 	if remote_holding and held_prop.is_empty():
@@ -492,7 +506,7 @@ func set_player_health(next_health: int, respawned: bool) -> void:
 		else:
 			position = spawn_position
 			target_position = spawn_position
-			reset_physics_interpolation()
+			_arrive()
 	elif health == 0:
 		_fire_held = false
 		remote_holding = false
@@ -546,7 +560,7 @@ func _respawn_at_spawn() -> void:
 	_reset_motion()
 	position = spawn_position
 	spawn_revision += 1
-	reset_physics_interpolation()
+	_arrive()
 	inventory.reset_loadout()
 
 
@@ -933,7 +947,7 @@ func _toggle_vclip() -> void:
 		_set_crouched(false)
 	elif global_position.y < -30.0 or test_move(global_transform, Vector3.ZERO, null, safe_margin, true):
 		global_position = vclip_start
-		reset_physics_interpolation()
+		_arrive()
 
 
 # What's in the middle of the screen? Returns the ray hit (or {} if nothing).
@@ -1180,9 +1194,10 @@ func _seat_changed(seat: String) -> void:
 			motion.static_pose = &""
 		return
 	body_pivot.rotation = Vector3(0, body_pivot.rotation.y, 0)
-	if not is_multiplayer_authority():
-		return
-	_refresh_ammo() # the driver's readout goes
+	if is_multiplayer_authority():
+		_refresh_ammo() # the driver's readout goes
+	# Every computer steps them out, not only their own. Left in the seat until its owner's
+	# new place arrived, a copy would turn solid inside the car and, on the host, throw it.
 	if was_in_chair and old_body:
 		global_position = _stand_position(old_body)
 	elif old_body:
@@ -1190,7 +1205,11 @@ func _seat_changed(seat: String) -> void:
 		global_position = old_body.to_global(_vehicle_spec(old_kind).exit)
 		if test_move(global_transform, Vector3.ZERO):
 			global_position = old_body.global_position + Vector3.UP
-	reset_physics_interpolation()
+	if not is_multiplayer_authority():
+		# Places sent from the seat are still on their way: stay here until one from close by comes.
+		target_position = position
+		_stepped_out = 1.0
+	_arrive()
 
 
 func _stand_position(chair: RigidBody3D) -> Vector3:
@@ -1210,6 +1229,16 @@ func _stand_position(chair: RigidBody3D) -> Vector3:
 		if space.intersect_ray(path).is_empty() and space.intersect_shape(clearance, 1).is_empty():
 			return feet
 	return spawn_position
+
+
+# The body has just been put somewhere else in one go (out of a seat, a respawn, a teleport).
+# To the physics engine it travels there within the tick, and whatever it was touching where
+# it stood (the car it sat in, the chair, a crate) would be flung away at that speed. So it
+# is not solid until it has arrived.
+func _arrive() -> void:
+	capsule_node.disabled = true
+	_capsule_wait = 2
+	reset_physics_interpolation()
 
 
 func _vehicle_spec(kind: String) -> Dictionary:
