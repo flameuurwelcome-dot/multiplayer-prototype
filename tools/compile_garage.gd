@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --script res://tools/compile_garage.gd
-## Bake LightmapGI in the compiled scene after regenerating it.
+## Bake LightmapGI in the compiled scene, then run this script with -- --finalize.
 
 const SOURCE := "res://scenes/maps/garage.scn"
 const OUTPUT := "res://scenes/maps/garage_compiled.scn"
@@ -11,14 +11,23 @@ var _batches := {}
 var _brushes := {}
 var _paint_materials := {}
 var _painted_meshes := {}
+var _collision := {}
 
 
 func _initialize() -> void:
-	_compile.call_deferred()
+	if "--finalize" in OS.get_cmdline_user_args():
+		_strip_bake_helpers.call_deferred()
+	else:
+		_compile.call_deferred()
 
 
 func _compile() -> void:
-	_garage = (load(SOURCE) as PackedScene).instantiate(PackedScene.GEN_EDIT_STATE_INSTANCE)
+	var source := load(SOURCE) as PackedScene
+	if not source:
+		push_error("Unable to load the garage source scene. Import the project in Godot first.")
+		quit(1)
+		return
+	_garage = source.instantiate(PackedScene.GEN_EDIT_STATE_INSTANCE)
 	var script := _garage.get_script() as Script
 	_garage.set_script(null)
 	var lightmap := _garage.get_node("LightmapGI") as LightmapGI
@@ -30,13 +39,15 @@ func _compile() -> void:
 		if not section.has_meta(&"occlusion_bounds"):
 			continue
 		for visual: MeshInstance3D in section.find_children("*", "MeshInstance3D"):
-			if visual.mesh and visual.visible:
+			if visual.mesh and visual.is_visible_in_tree():
 				_add_mesh(section, visual)
-				for child: Node3D in visual.get_children():
+				for child in visual.get_children():
 					child.reparent(visual.get_parent())
 					child.owner = _garage
 				visual.free()
 				count += 1
+		for body: StaticBody3D in section.find_children("*", "StaticBody3D"):
+			_add_collision(section, body)
 	await process_frame
 	await process_frame
 	for key in _brushes:
@@ -48,19 +59,42 @@ func _compile() -> void:
 			return
 		_append_brush(_surface(key), mesh)
 		combiner.free()
-	var index := 0
+	for section: Node3D in _collision:
+		var combiner: CSGCombiner3D = _collision[section]
+		var shape := combiner.bake_collision_shape()
+		if not shape or shape.get_faces().is_empty():
+			push_error("Unable to compile garage collision in %s." % section.name)
+			quit(1)
+			return
+		combiner.free()
+		var body := StaticBody3D.new()
+		body.name = "Compiled collision"
+		section.add_child(body)
+		body.owner = _garage
+		var collision := CollisionShape3D.new()
+		collision.shape = shape
+		body.add_child(collision)
+		collision.owner = _garage
+	var meshes := {}
 	for key in _batches:
 		var surface: SurfaceTool = _batches[key]
 		surface.deindex()
 		surface.index()
-		var mesh := surface.commit()
+		# Keep the material surfaces in the same sector mesh so Godot can cull it together.
+		var chunk := [key[0], key[1], key[2], key[3], key[5]]
+		if not meshes.has(chunk):
+			meshes[chunk] = ArrayMesh.new()
+		surface.commit(meshes[chunk])
+	var index := 0
+	for key in meshes:
+		var mesh: ArrayMesh = meshes[key]
 		if key[2] == GeometryInstance3D.GI_MODE_STATIC:
 			if mesh.lightmap_unwrap(Transform3D.IDENTITY, ATLAS_TEXEL) != OK:
 				push_error("Unable to unwrap garage batch %d." % index)
 				quit(1)
 				return
 		var visual := MeshInstance3D.new()
-		visual.name = "Batch %03d" % index
+		visual.name = "Geometry %03d" % index
 		visual.mesh = mesh
 		visual.layers = key[1]
 		visual.gi_mode = key[2]
@@ -72,6 +106,33 @@ func _compile() -> void:
 	root.remove_child(_garage)
 	_garage.add_to_group("garage_lighting", true)
 	_garage.set_script(script)
+	print("Compiled %d garage meshes into %d sector meshes and %d collision meshes." % [count, index, _collision.size()])
+	_save()
+
+
+func _strip_bake_helpers() -> void:
+	var compiled := load(OUTPUT) as PackedScene
+	if not compiled:
+		push_error("Compile the garage before finalizing.")
+		quit(1)
+		return
+	_garage = compiled.instantiate(PackedScene.GEN_EDIT_STATE_INSTANCE)
+	var lightmap := _garage.get_node("LightmapGI") as LightmapGI
+	if not lightmap.light_data or lightmap.light_data.lightmap_textures.is_empty():
+		push_error("Bake the compiled garage lightmap before finalizing.")
+		_garage.free()
+		quit(1)
+		return
+	# LightmapGIData already stores probe positions and lighting. Hidden fill lights only affect the bake.
+	for probe in _garage.find_children("*", "LightmapProbe"):
+		probe.free()
+	for light: Light3D in _garage.find_children("*", "Light3D"):
+		if light.light_bake_mode == Light3D.BAKE_STATIC and not light.visible and light.light_cull_mask == 0:
+			light.free()
+	_save()
+
+
+func _save() -> void:
 	var packed := PackedScene.new()
 	var result := packed.pack(_garage)
 	if result == OK:
@@ -81,8 +142,32 @@ func _compile() -> void:
 		push_error("Unable to save the compiled garage scene (%s)." % error_string(result))
 		quit(1)
 		return
-	print("Compiled %d garage meshes into %d material batches." % [count, index])
 	quit()
+
+
+func _add_collision(section: Node3D, body: StaticBody3D) -> void:
+	# Preserve authored collision bodies with custom behavior, layers or materials.
+	if body.get_script() or body.collision_layer != 1 or body.collision_mask != 1 \
+			or body.physics_material_override or not body.get_groups().is_empty() or not body.get_meta_list().is_empty():
+		return
+	var shapes := body.find_children("*", "CollisionShape3D", false)
+	if shapes.size() != 1 or shapes[0].disabled or not shapes[0].shape is BoxShape3D:
+		return
+	var original: CollisionShape3D = shapes[0]
+	if not _collision.has(section):
+		var combiner := CSGCombiner3D.new()
+		combiner.calculate_tangents = false
+		section.add_child(combiner)
+		_collision[section] = combiner
+	var brush := CSGBox3D.new()
+	brush.size = original.shape.size
+	brush.transform = section.global_transform.affine_inverse() * original.global_transform
+	_collision[section].add_child(brush)
+	for child in body.get_children():
+		if child != original:
+			child.reparent(section)
+			child.owner = _garage
+	body.free()
 
 
 func _add_mesh(section: Node3D, visual: MeshInstance3D) -> void:

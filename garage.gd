@@ -11,6 +11,7 @@ const SHADOW_HANDOFF := 0.70
 const STRUCTURE_LAYER := 1 << 18
 const MOVING_LAYER := 1
 const BAKED_SHADOW_STRENGTH := 0.62
+const Sfx := preload("res://sfx.gd")
 
 var _shadow_fixtures: Array[Light3D] = []
 var _active_shadows: Array[Light3D] = []
@@ -28,6 +29,7 @@ var _old_atlas_layout := PackedInt32Array()
 
 
 func _ready() -> void:
+	Sfx.set_garage_reverb(true)
 	_collect_scene_occluders()
 	for fixture in get_tree().get_nodes_in_group("garage_shadow_fixture"):
 		if is_ancestor_of(fixture):
@@ -41,6 +43,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	Sfx.set_garage_reverb(false)
 	var viewport := get_viewport()
 	if viewport:
 		viewport.positional_shadow_atlas_size = _old_atlas_size

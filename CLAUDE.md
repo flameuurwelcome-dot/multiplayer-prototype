@@ -176,7 +176,9 @@ and occluder stay aligned. A new garage fixture can join the nearest-light shado
 by adding it to the `garage_shadow_fixture` group. After saving edits, run
 `godot --headless --script res://tools/compile_garage.gd` from the project folder.
 Open `garage_compiled.scn`, select **LightmapGI**, click **Bake Lightmaps**, and save.
-Host the map to preview gameplay.
+Then run `godot --headless --script res://tools/compile_garage.gd -- --finalize`
+to remove the bake inputs already stored in the lightmap. Host the map to preview
+gameplay. Geometry and collision compile by section so Godot can cull hidden sections.
 
 The court and the Christmas decorations are ordinary scenes written by builder scripts
 (`tools/build_court.gd`, `tools/build_winter.gd`): edit them in the editor, or change the

@@ -3,6 +3,7 @@ extends SceneTree
 const Garage := preload("res://garage.gd")
 const Car := preload("res://car.gd")
 const Rules := preload("res://session_rules.gd")
+const Sfx := preload("res://sfx.gd")
 
 
 func _initialize() -> void:
@@ -20,6 +21,10 @@ func run() -> void:
 	await physics_frame
 	var world: Node3D = game.world
 	assert(world.scene_file_path == "res://scenes/maps/garage_compiled.scn")
+	var reverb := AudioServer.get_bus_index(Sfx.GARAGE_BUS)
+	assert(reverb >= 0 and AudioServer.is_bus_effect_enabled(reverb, 0))
+	assert(AudioServer.get_bus_effect(reverb, 0) is AudioEffectReverb)
+	assert(Sfx.positional_bus() == Sfx.GARAGE_BUS)
 	var lightmap: LightmapGI = world.get_node("LightmapGI")
 	assert(lightmap.light_data and not lightmap.light_data.lightmap_textures.is_empty())
 	if DisplayServer.get_name() != "headless":
@@ -30,13 +35,16 @@ func run() -> void:
 	for index in range(0, users.size(), 4):
 		baked_meshes[users[index]] = true
 	var meshes := world.find_children("*", "MeshInstance3D")
-	assert(meshes.size() < 1600, "Garage visual batches must stay compact.")
+	assert(meshes.size() < 90, "Garage meshes must be compiled by section.")
+	assert(world.find_children("*", "StaticBody3D").size() < 40, "Garage collision must be compiled by section.")
+	assert(world.find_children("*", "LightmapProbe").is_empty())
 	for mesh: MeshInstance3D in meshes:
 		assert(mesh.layers == Garage.STRUCTURE_LAYER)
 		if mesh.gi_mode != GeometryInstance3D.GI_MODE_DISABLED:
 			assert(baked_meshes.has(lightmap.get_path_to(mesh)), "Missing garage lightmap for %s." % mesh.name)
 	for fixture: Light3D in world.find_children("*", "Light3D"):
 		assert(fixture.light_bake_mode == Light3D.BAKE_STATIC)
+		assert(fixture.visible or fixture.light_cull_mask != 0, "Bake-only fixture shipped in the garage.")
 	var baked_concrete := false
 	for visual: MeshInstance3D in meshes:
 		for surface in visual.mesh.get_surface_count():
@@ -129,6 +137,7 @@ func run() -> void:
 	game._leave_game("")
 	await create_timer(0.25).timeout
 	assert(root.positional_shadow_atlas_size == original_atlas)
+	assert(Sfx.positional_bus() == &"Master" and not AudioServer.is_bus_effect_enabled(reverb, 0))
 	game.queue_free()
 	await process_frame
 	print("GARAGE: fully baked structure, walkable stairs, camera clearance and nearest-fixture shadows passed.")

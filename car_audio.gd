@@ -1,5 +1,7 @@
 extends Node3D
 
+const Sfx := preload("res://sfx.gd")
+
 ## What one car sounds like, on every computer: its engine, its tyres and its gearbox.
 ## Engine recordings are looped at four RPMs, with separate load and coast takes.
 ## Blend the two closest RPMs and use the throttle to mix load and coast.
@@ -54,6 +56,7 @@ func _player(stream: AudioStream, unit: float, reach: float) -> AudioStreamPlaye
 	player.unit_size = unit
 	player.max_distance = reach
 	player.area_mask = 0
+	player.bus = Sfx.positional_bus()
 	add_child(player)
 	return player
 

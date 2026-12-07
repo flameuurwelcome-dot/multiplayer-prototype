@@ -2,6 +2,7 @@ extends RefCounted
 
 const BLAST_BUS := &"Bomb Blasts"
 const GUN_BUS := &"Gunfire"
+const GARAGE_BUS := &"Garage Reverb"
 const GUN_SHOTS := ["pistol_shot", "shotgun_shot", "rifle_shot", "sniper_shot", "admin_shot"]
 
 const STREAMS := {
@@ -37,12 +38,42 @@ const STREAMS := {
 	"tyre_burst": preload("res://assets/audio/cars/tyre_burst.wav"),
 }
 const CRASHES := ["car_crash", "glass_break", "tyre_burst"]
+static var _garage_reverb := false
+
+
+static func positional_bus() -> StringName:
+	return GARAGE_BUS if _garage_reverb else &"Master"
+
+
+static func set_garage_reverb(enabled: bool) -> void:
+	var index := AudioServer.get_bus_index(GARAGE_BUS)
+	if enabled and index < 0:
+		# Gunfire and blast buses must be to the right of this send target.
+		index = 1
+		AudioServer.add_bus(index)
+		AudioServer.set_bus_name(index, GARAGE_BUS)
+		var reverb := AudioEffectReverb.new()
+		reverb.room_size = 0.94
+		reverb.predelay_msec = 75.0
+		reverb.predelay_feedback = 0.30
+		reverb.damping = 0.38
+		reverb.hipass = 0.22
+		reverb.wet = 0.34
+		AudioServer.add_bus_effect(index, reverb)
+	_garage_reverb = enabled
+	for bus in [GUN_BUS, BLAST_BUS]:
+		var existing := AudioServer.get_bus_index(bus)
+		if existing >= 0:
+			AudioServer.set_bus_send(existing, positional_bus())
+	if index >= 0:
+		AudioServer.set_bus_effect_enabled(index, 0, enabled)
 
 static func play(parent: Node, sound: String, where: Vector3, strength := 1.0) -> void:
 	if not parent.is_inside_tree() or not STREAMS.has(sound):
 		return
 	var player := AudioStreamPlayer3D.new()
 	player.stream = STREAMS[sound]
+	player.bus = positional_bus()
 	if sound in GUN_SHOTS:
 		# Loud and far-carrying; distance muffles the crack. A limiter keeps rapid fire clean.
 		_prepare_bus(GUN_BUS, -1.5)
@@ -94,7 +125,7 @@ static func _prepare_bus(bus: StringName, ceiling: float) -> void:
 	var index := AudioServer.bus_count
 	AudioServer.add_bus()
 	AudioServer.set_bus_name(index, bus)
-	AudioServer.set_bus_send(index, &"Master")
+	AudioServer.set_bus_send(index, positional_bus())
 	var limiter := AudioEffectHardLimiter.new()
 	limiter.ceiling_db = ceiling
 	AudioServer.add_bus_effect(index, limiter)

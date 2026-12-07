@@ -1,5 +1,7 @@
 extends Node3D
 
+const Sfx := preload("res://sfx.gd")
+
 ## What one aeroplane sounds like, on every computer: its engine and propeller, the wind
 ## over it, its wheels on the ground and the stall warning in the cabin.
 ## The engine is three loops made at steady revs (LAYERS, tools/build_plane_audio.py). All
@@ -37,6 +39,7 @@ func _player(stream: AudioStream, unit: float, reach: float) -> AudioStreamPlaye
 	player.unit_size = unit
 	player.max_distance = reach
 	player.area_mask = 0
+	player.bus = Sfx.positional_bus()
 	add_child(player)
 	return player
 
