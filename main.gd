@@ -33,6 +33,7 @@ const MAP_SCENES := {
 	"market": "res://scenes/maps/market_world.scn",
 	"garage": "res://scenes/maps/garage_compiled.scn",
 	"range": "res://scenes/maps/range.scn",
+	"flat": "res://scenes/maps/flat.tscn",
 }
 const StudioWorld := preload("res://studio.gd")
 const GarageWorld := preload("res://garage.gd")
@@ -548,7 +549,7 @@ func _on_spawn_requested(kind: String, bomb_settings := Vector2.ZERO) -> void:
 		elif PropsScript.Aircraft.is_plane(kind):
 			# Nose away from you, and far enough off that the tail and the wings clear you.
 			where.basis = where.basis.rotated(Vector3.UP, PI)
-			where.origin -= where.basis.z * 7.0
+			where.origin -= where.basis.z * float(PropsScript.Aircraft.spec_of(kind).get("clear", 7.0))
 		props.request_spawn(kind, where, bomb_settings)
 
 

@@ -48,6 +48,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `assets/range/terrain.tscn`, `range_terrain.gd` | Terrain3D regions and native loading for older exports |
 | `meadow.gd`, `meadow_particles.gdshader`, `meadow.gdshader` | GPU-planted curved grass. Terrain3D paint layers and slopes control placement |
 | `scenes/maps/market_world.scn`, `scenes/maps/studio.tscn` | Editable Wide Awake Market and Studio, including their fixtures and environment |
+| `scenes/maps/flat.tscn`, `flat.gd`, `flat_ground.gdshader`, `tools/build_flat.gd` | The Flat Test Map: level ground with no edges under the Range's sky, written by the builder script (run it again after changing it; it copies the sky out of `range.scn`). The ground is a `WorldBoundaryShape3D`; the picture is one 60 km sheet that `flat.gd` keeps under the camera, with a grid the shader draws from each pixel's place in the world (a line every 1, 10 and 100 m, yellow every kilometre) |
 | `scenes/maps/garage.scn`, `scenes/maps/garage_compiled.scn`, `garage.gd` | Editable garage source, compiled garage with baked lighting, and live shadows from moving objects |
 | `scenes/player/`, `scenes/props/` | Editable player, bot, vehicle, ragdoll, furniture and pickup templates. Chair `Seat` markers set hip position and recline |
 | `host_setup.gd`, `session_rules.gd`, `sandbox_console.gd` | Map and server setup, validated join rules, and the backtick console |
@@ -72,7 +73,11 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `plane.gd` | The Cessna 172 (kind `plane`): a plain `RigidBody3D` that the host flies from forces every tick, with no flying mode. Wing, tailplane and fin are 21 strips of a lifting line (lift, induced drag, the wing's wash on the tail, the stall and the spin all come out of one sum); a blade-element propeller with its slipstream; an engine; the fuselage; three sprung legs whose tyres grip by `surfaces.gd`. The keys are a pilot who only moves the yoke, pedals, throttle, flaps, brakes and trim wheel. While `Flight.careful` is on (always, in the game) that pilot keeps the wings where they were left, steadies the nose, eases a pull off before the wing stalls and trims forward when it flies too slowly. Its header says which numbers are measured from the model and which are the real aeroplane's |
 | `plane_audio.gd`, `assets/audio/plane/`, `tools/build_plane_audio.py` | The plane's sounds on every computer: three engine loops pitched to the revs, wind, wheel rumble and a stall horn. The Blender-Python script synthesizes them |
 | `scenes/props/plane.scn`, `tools/build_plane.py`, `tools/build_plane.gd`, `assets/vehicles/plane/` | The plane's scene, written by the builder scripts from FlightGear's Cessna 172P (GNU GPL v2; the licence is beside the textures). The Python script also measures what `plane.gd` flies it with (wing and tail strips, propeller blades, fuselage, wheels, hinges; kept on the body as the meta `facts`). Do not edit the scene by hand |
-| `props.gd`, `prop_effects.gd` | Spawned physics props (ragdoll, crate, ball, basketball, cars and the wheels that come off them, the plane, bomb, nuke, pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, the plane's pilot, pickups, hoops and scores, bomb blasts and the nuke's shockwave; the explosion, mushroom cloud (`nuke_cloud.gdshader`, `nuke_wave.gdshader`) and smoke effects |
+| `jet.gd` | The F-16 (kind `jet`), flown by the host from forces every tick like the Cessna, with no flying mode: 29 strips of the same lifting line with the air's compressibility on top (more lift per degree towards Mach 1, less beyond it, the lift moving aft, wave drag), a slender-body fuselage, an F110 engine worked out from the air it swallows (ram pressure, the intake's shock, the afterburner, the nozzle), three sprung legs that fold away, and a flight computer: the stick asks for g, roll rate and no sideslip, and the computer moves the tailplanes, flaperons and rudder to get them, keeping the wing under 25 degrees to the air and the load under 9 g. It also works out where cloud forms (over the wings, in the tip vortices, the cone near Mach 1) from how far the air's pressure drops there. `plane.gd` hands a jet on to it (`Aircraft.Jet`), so the rest of the game treats it as a plane |
+| `jet_effects.gd`, `jet_mist.gdshader`, `jet_flame.gdshader` | What that looks like on every computer: mist streaming back over the wings, the strakes' vortex ropes, lines from the wing tips that stay in the air behind it, the cloud cone, and the afterburner's flame with its shock diamonds and light |
+| `jet_audio.gd`, `assets/audio/jet/`, `tools/build_jet_audio.py` | The jet's sounds on every computer, late by the time sound takes to arrive: it remembers where the jet was for 14 s and plays the engine where the sound now reaching the camera was made, with Doppler. A jet coming faster than sound is silent until its shock passes, and then the boom plays. The Blender-Python script synthesizes the whine, roar, afterburner and boom with `build_plane_audio.py`'s functions |
+| `scenes/props/jet.scn`, `tools/build_jet.py`, `tools/build_jet.gd`, `assets/vehicles/jet/` | The jet's scene, written by the builder scripts from FlightGear's F-16 (GNU GPL v2 or later; the licence and the authors are beside the textures). The Python script also measures what `jet.gd` flies it with and how each piece of the undercarriage folds away (kept on the body as the meta `facts`). Do not edit the scene by hand |
+| `props.gd`, `prop_effects.gd` | Spawned physics props (ragdoll, crate, ball, basketball, cars and the wheels that come off them, the plane, the jet, bomb, nuke, pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, the plane's pilot, pickups, hoops and scores, bomb blasts and the nuke's shockwave; the explosion, mushroom cloud (`nuke_cloud.gdshader`, `nuke_wave.gdshader`) and smoke effects |
 | `furniture_props.gd` | Furniture catalog entries, GLB models and compound collision shapes for each prop |
 | `prop_models.gd`, `tools/build_props.py` | Scanned Poly Haven props (wooden crate, cardboard box, barrel, propane tank, trash can, tyre, football, road barrier, floor sign, table, sofa): weight, collision shape and which ones explode. The Blender script downloads and converts them into `assets/props/`. Also builds the framed plain crate. |
 | `ragdoll_skin.gd`, `mannequin_look.gd` | Draws a ragdoll as the mannequin by moving its bones onto the eleven physics bodies each frame, and starts one in a character's current pose. The shell and joint materials shared by players, bots and ragdolls. |
@@ -138,6 +143,11 @@ Static layouts live in scenes. Scripts handle session state, input, animation an
   (`Aircraft.animate`). A guest's copy of a plane keeps moving between the host's updates (`_update_prop_pose`
   and the loop in `_physics_process`): chasing each update, as other props do, stutters from a cockpit. The
   plane's body ignores the map's invisible edge walls (`MapEdge*`), so it can leave the valley.
+- The jet (kind `jet`) uses the plane's seat and messages: `plane.gd` passes it on to `jet.gd`. In
+  `send_flight_input` the flap notch is its undercarriage lever (1 down, 0 up) and the brake is the wheel
+  brakes and the speed brakes together. Twenty-six numbers ride along at the end of the pose (`Jet.state_of`),
+  among them how much mist, tip trail and cone there is, so every computer draws the same cloud. Each
+  computer works out for itself when the jet's sound and its boom reach its own camera (`jet_audio.gd`).
 - Bombs (kind `bomb`): the host sets one off when it hits something hard (contact plus a
   sudden velocity change; while held on the Gravity Gun only a sudden stop counts), not
   for 1 s after spawning or right after a Launcher/Hands push. `_explode_as_host` removes
@@ -250,7 +260,12 @@ has in memory, not what's on disk.
   runway of its own, printing what happened next to a real Cessna 172's book figures. `stall` and `spin`
   switch the pilot's care off (`Flight.careful`) to reach the wing's real stall; `short` and `keys` fly it
   the way a player does, with S held.
-  `--test-bomb`: a bomb must survive lying still, a Launcher toss and being waved on the
+- `tools/test_jet.gd` (headless, with `--fixed-fps 60`; parts: `polar`, `ground`, `engine`, `takeoff`, `climb`,
+  `speed`, `high`, `turn`, `roll`, `slow`, `hang`, `loop`, `hands`, `gear`, `landing`; nothing given runs them
+  all, and several copies can run side by side): a pretend pilot in the F-16 on a flat runway of its own,
+  printing what happened next to the real aeroplane's figures and what one tick of its flight cost. `high`
+  flies for six minutes to reach Mach 2.
+- `--test-bomb`: a bomb must survive lying still, a Launcher toss and being waved on the
   Gravity Gun, then go off when slammed down; prints how fast nearby props flew. Both play
   offline (no `--host` needed, so port 7777 can be in use by a copy of the game the owner is playing).
 - `--protogen` (any run) turns the protogen look on without saving it; the client test
@@ -345,6 +360,20 @@ Taking off on the Range: spawn it at the east end of the grey test grid facing t
 (flaps 20), hold Shift to full throttle, hold S. It is off the ground in about 125 m; then turn inside the
 valley as it climbs. The invisible walls at the map's edge do not stop a plane; the mountains do. Getting out
 in the air leaves it gliding with the engine off. It has no damage: it bounces off what it hits.
+F-16 (Q menu > Vehicles): E by the cockpit to get in or out. W pushes the nose down and S pulls it up: the
+stick asks for g, the computer gives up to 9 g and will not let the wing stall, so holding S is safe. A/D
+roll it (and steer the nose wheel on the ground), Z/C are the rudder pedals, Shift/Ctrl move the throttle,
+and the last third of the lever is the afterburner. G raises and lowers the wheels (only in the air). Space
+is the wheel brakes on the ground and the speed brakes in the air. The bottom right shows speed, Mach
+number, height, climb, g, power or AFTERBURNER, and the wheels. With the stick let go it keeps its bank;
+banked, its nose slowly drops, so keep a little S in a turn. F5 switches between the cockpit and a view
+from behind.
+It needs about 350 m to take off and the grey test grid is 150 m. From the east end facing the spawn
+platform hold Shift and S: it runs off the end of the grid at about 115 kt and climbs away on its engine;
+then ease off S and press G. Low down in afterburner it is through Mach 1 in seconds. A cloud cone forms
+round it near Mach 1, mist streams back over the wings and lines trail from the tips when it pulls hard at
+speed, a flame with shock diamonds comes out of the nozzle in afterburner, and whoever it passes faster
+than sound hears nothing until the boom. It has no damage: it stops dead against what it hits.
 Explosive Barrel and Propane Tank (Q menu > Explosives): shoot one and it blows up; a blast sets off the others nearby.
 Bomb (Q menu): smack it into something (drop it, slam it with the Gravity Gun, launch it at
 a wall) and it blows everything nearby away.
@@ -360,6 +389,10 @@ hangs 500 m above the spawn at 4.5% opacity on purpose (`world.gd`); it is meant
 barely visible. The host spawns one donut near the spawn box with the starting items.
 A basketball court with two hoops and two balls is on the test grid (southwest part, at x 96, z 44).
 While `WINTER` is on the Range is snowed in, with a decorated tree 20 m north of the spawn platform.
+
+Flat Test Map (pick it where the map is chosen when hosting): nothing but level grey ground in every
+direction, as grippy as a runway, with a yellow cross where you spawn. Made for the planes and for speed runs.
+Things start to shake many tens of kilometres from the middle: the game's numbers get coarse out there.
 
 ## Gotchas
 
@@ -409,6 +442,15 @@ While `WINTER` is on the Range is snowed in, with a decorated tree 20 m north of
   player that is further than `REMOTE_SNAP` (5 m) from where it really is jumps there instead of gliding
   through whatever is in between, and a copy that leaves a seat is stepped out on every computer at once
   rather than waiting inside the car for its owner's new position.
+- `ground.height_at()` is NaN beyond the Range's Terrain3D regions, 512 m from the centre. `_catch_tunneling`
+  in `props.gd` takes NaN as "no ground here"; before that, every prop that got so far (the Cessna too) was
+  pinned at the terrain's edge. Anything else that asks for the ground's height out there must check `is_nan`.
+- The jet's effects and sounds are only made when there is a display, and `JetEffects.build` runs before the
+  jet is in the tree, so nothing in it may use global transforms. The side of a `CylinderMesh` only uses the
+  top half of its UVs (v from 0 to 0.5): the flame's shader goes by the vertex's height instead.
+- The Flat Test Map's `flat.gd` raises the camera's `far` to 30 km every frame, over the view distance
+  setting, so its ground reaches the horizon from the air (one sheet, so it costs nothing). `player.gd` sets
+  `far` from the setting every frame, so `flat.gd` runs after it (`process_priority`).
 
 ## Status (keep this short and current)
 
@@ -445,3 +487,13 @@ While `WINTER` is on the Range is snowed in, with a decorated tree 20 m north of
   there is no fire or fuel. Figures from `tools/test_car.gd`: the Sports Car stops against a wall in 0.33 m
   from 30 km/h, 0.60 m from 56 and 0.82 m from 100 (front wheels off); the Drift Car holds a 26 degree slide
   flat out with a steering key held. Eight cars piling into a wall take about 3.5 ms per physics tick.
+- The F-16 has only been flown on one PC (host and guest side by side). It has no damage, weapons, fuel use
+  or working instruments, its pilot walks away from any crash, and its sounds were measured (the delay, the
+  Doppler shift, when the boom arrives), not judged by ear. The Range is too small for it: the terrain ends
+  512 m from the centre with only cloud beyond, and it gets there in seconds; there is no runway. The Flat
+  Test Map has the room (it takes off there in about 390 m). Figures from
+  `tools/test_jet.gd` (10.7 t with its pilot): in afterburner Mach 1.29 at 300 m (real 1.2) and 2.13 at 11 km
+  (real 2.0); on dry power Mach 0.98 at 300 m and 1.17 at 11 km (real about 0.95, so a little generous);
+  climbs 301 m/s (real about 250); pulls 9 g from about 440 kt and 7.4 g at 350 kt; turns 22 degrees a second
+  for 12 s; rolls 255 to 330 degrees a second; loops in 16 s; off the ground in 352 m at 171 kt; touches down
+  at 140 kt and stops in 621 m; the wheels fold away in 4 s. One tick of its flight costs about 0.3 ms.

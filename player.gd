@@ -129,7 +129,9 @@ var seat_floor := Vector3.ZERO # where the feet are, in the chair's or the car's
 var driving := false # the seat is a car's, or an aeroplane's
 var flying := false # the seat is an aeroplane's
 var _plane_lever := 0.0 # where you have the throttle lever, 0..1
-var _plane_flap := 0 # the notch you have the flap lever in, 0..3
+var _plane_flap := 0 # the notch you have the flap lever in, 0..3 (in the jet: its undercarriage lever, 1 down)
+var _plane_spec: Dictionary = Aircraft.SPEC # the seat and views of the aeroplane you are in
+var _jet := false # and whether it is the jet
 var _plane_heading := 0.0 # which way the aeroplane pointed last frame: the camera turns with it
 var _camera_locked := false # the camera is being carried by an aeroplane
 var _dash_gear := 0 # gear on the driver's readout
@@ -261,7 +263,7 @@ func _process(delta: float) -> void:
 		if not first_person:
 			var offset := _third_person_offset.lerp(Vector3.ZERO if held_spec.has("scope") else SHOULDER_OFFSET, eased_aim)
 			if flying:
-				offset = PLANE_FOLLOW
+				offset = _plane_spec.get("follow", PLANE_FOLLOW)
 			elif driving:
 				offset *= 1.45 # stand further back from a car than from a person
 			if clip_follow_camera:
@@ -892,14 +894,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if key and key.pressed and not key.echo and (key.physical_keycode == KEY_G or key.keycode == KEY_G):
-		_drop_tool()
+		if flying and _jet:
+			# The undercarriage lever. It is locked while the jet stands on its wheels.
+			var jet: Node3D = props.get_node_or_null(seated_prop)
+			if jet and not Aircraft.dash_of(jet).grounded:
+				_plane_flap = 1 - _plane_flap
+		else:
+			_drop_tool()
 		get_viewport().set_input_as_handled()
 		return
 	if flying and key and key.pressed and not key.echo and key.physical_keycode in [KEY_F, KEY_R, KEY_Z, KEY_C]:
 		# The flap lever, a notch at a time. (Z and C are the pedals in here, not Undo.)
-		if key.physical_keycode == KEY_F:
+		# (The jet's flaps are its flight computer's.)
+		if key.physical_keycode == KEY_F and not _jet:
 			_plane_flap = mini(_plane_flap + 1, 3)
-		elif key.physical_keycode == KEY_R:
+		elif key.physical_keycode == KEY_R and not _jet:
 			_plane_flap = maxi(_plane_flap - 1, 0)
 		get_viewport().set_input_as_handled()
 		return
@@ -1161,6 +1170,9 @@ func _seat_changed(seat: String) -> void:
 	chair_seat = {}
 	flying = Aircraft.is_plane(props.kind_of(seat)) if not seat.is_empty() else false
 	driving = flying or (Car.is_car(props.kind_of(seat)) if not seat.is_empty() else false)
+	_jet = flying and props.kind_of(seat) == Aircraft.Jet.KIND
+	if flying:
+		_plane_spec = Aircraft.spec_of(props.kind_of(seat))
 	if flying and is_multiplayer_authority():
 		# Throttle closed, the flap lever where the flaps are, looking out over the nose.
 		_plane_lever = 0.0
@@ -1242,7 +1254,7 @@ func _arrive() -> void:
 
 
 func _vehicle_spec(kind: String) -> Dictionary:
-	return Aircraft.SPEC if Aircraft.is_plane(kind) else Car.spec_of(kind)
+	return Aircraft.spec_of(kind) if Aircraft.is_plane(kind) else Car.spec_of(kind)
 
 
 # In an aeroplane the view goes with it. The camera turns as the aeroplane turns, and from
@@ -1264,16 +1276,18 @@ func _fly_camera() -> void:
 	_camera_locked = true
 	if first_person:
 		var look := Basis(Vector3.UP, cam_yaw.rotation.y - _plane_heading) * Basis(Vector3.RIGHT, cam_pitch.rotation.x)
-		var seat: Vector3 = Aircraft.SPEC.seat
+		var seat: Vector3 = _plane_spec.seat
 		# (Against where its parent is drawn this frame, which is between two physics ticks.)
-		camera.transform = cam_pitch.get_global_transform_interpolated().affine_inverse() 				* cabin * Transform3D(look, Vector3(seat.x, float(Aircraft.SPEC.floor) + float(Aircraft.SPEC.eye), seat.z))
+		camera.transform = cam_pitch.get_global_transform_interpolated().affine_inverse() 				* cabin * Transform3D(look, Vector3(seat.x, float(_plane_spec.floor) + float(_plane_spec.eye), seat.z))
 	else:
 		camera.basis = Basis.IDENTITY
 
 
 # In an aeroplane: W and S push and pull the yoke, A and D turn it, Z and C are the pedals,
-# Shift and Ctrl move the throttle lever, F and R the flap lever, Space is the brakes. The
-# host flies it from these (plane.gd): nothing here moves the aeroplane.
+# Shift and Ctrl move the throttle lever, F and R the flap lever, Space is the brakes. In
+# the jet the last third of the throttle is the afterburner, G is the undercarriage lever
+# and Space also opens the speed brakes. The host flies it from these (plane.gd, jet.gd):
+# nothing here moves the aeroplane.
 func _fly() -> void:
 	var plane: RigidBody3D = props.car_chassis(seated_prop)
 	if plane == null:

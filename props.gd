@@ -1532,6 +1532,8 @@ func _detect_impacts() -> void:
 func _catch_tunneling(body: RigidBody3D, ground: Node) -> bool:
 	var spot := body.global_position
 	var floor_height: float = ground.height_at(spot.x, spot.z)
+	if is_nan(floor_height):
+		return false # past the edge of the terrain there is no ground to have fallen through
 	if spot.y >= floor_height:
 		body.set_meta("above_ground", spot)
 		return false

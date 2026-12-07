@@ -74,6 +74,19 @@ Snyder's numerical form, blade-element and momentum theory for the propeller, an
 FlightGear's flight model gives for the real aeroplane. Its sounds are synthesized by
 tools/build_plane_audio.py.
 
+F-16 model
+"General Dynamics F-16" for the FlightGear flight simulator by Erik Hofman, Nikolai V. Chr.,
+J Maverick 16 and others (assets/vehicles/jet/AUTHORS.txt), GNU General Public License version 2
+or later (assets/vehicles/jet/LICENSE.txt)
+https://github.com/NikolaiVChr/f16
+Changed for the game by tools/build_jet.py and tools/build_jet.gd, which are part of this
+game's public source: parts merged and separated, the textures shrunk, the game's own materials
+put on them. The converted model stays under the same licence.
+How it flies is this game's own code (jet.gd): the Cessna's lifting line with the air's
+compressibility after Prandtl, Glauert and Ackeret, slender-body theory for the fuselage, a
+flight computer, and the figures FlightGear's flight model and NASA TP-1538 give for the real
+aeroplane. Its sounds are synthesized by tools/build_jet_audio.py.
+
 Car sounds
 The tyre squeal is "Car tire squeal skid loop" by audible-edge (Tom Haigh), CC BY 3.0
 https://opengameart.org/content/car-tire-squeal-skid-loop

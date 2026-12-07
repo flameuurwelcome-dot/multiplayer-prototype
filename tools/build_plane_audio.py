@@ -137,7 +137,8 @@ def horn():
     return level(note * (0.85 + 0.15 * np.sin(2.0 * np.pi * 6.0 * time)), 0.15)
 
 
-for index, revs in enumerate(LAYERS):
-    save("engine_%d" % index, engine(revs))
-save("wind", wind())
-save("stall", horn())
+if __name__ == "__main__": # (tools/build_jet_audio.py borrows the functions above)
+    for index, revs in enumerate(LAYERS):
+        save("engine_%d" % index, engine(revs))
+    save("wind", wind())
+    save("stall", horn())
