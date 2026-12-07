@@ -95,6 +95,11 @@ static func _apply_material_response(state: GLTFState, source_rig: bool) -> void
 		if not material or not entries[i] is Dictionary:
 			continue
 		var diffuse := material.albedo_texture
+		# Some imports wire the whole base color into a default-strength glow.
+		if diffuse and material.emission_enabled and material.emission_texture == diffuse \
+				and not material.emission_on_uv2 and material.emission_operator == BaseMaterial3D.EMISSION_OP_MULTIPLY \
+				and material.emission == Color.WHITE and is_equal_approx(material.emission_energy_multiplier, 1.0):
+			material.emission_enabled = false
 		if diffuse and maxi(diffuse.get_width(), diffuse.get_height()) <= 128 and diffuse.get_width() * diffuse.get_height() > 1:
 			if material.texture_filter in [BaseMaterial3D.TEXTURE_FILTER_LINEAR, BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS,
 					BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC]:

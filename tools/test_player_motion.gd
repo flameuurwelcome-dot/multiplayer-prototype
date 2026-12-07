@@ -231,16 +231,22 @@ func _check_imported_materials() -> void:
 	skin.emission_enabled = true
 	skin.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 	skin.emission_texture = pixels
-	var materials: Array[Material] = [shoe, metal, skin]
+	var masked := skin.duplicate() as StandardMaterial3D
+	var glow_mask := ImageTexture.create_from_image(Image.create_empty(64, 64, false, Image.FORMAT_RGBA8))
+	masked.emission_texture = glow_mask
+	var materials: Array[Material] = [shoe, metal, skin, masked]
 	state.set_materials(materials)
 	var specular := {"extensions": {"KHR_materials_specular": {"specularFactor": 0.09}}}
-	state.json = {"materials": [specular, specular, {}]}
+	state.json = {"materials": [specular, specular, {}, {}]}
 	AvatarModel._apply_material_response(state, true)
 	assert(is_equal_approx(shoe.roughness, 0.28) and is_equal_approx(shoe.metallic_specular, 0.15))
 	assert(is_equal_approx(metal.roughness, 0.045) and is_equal_approx(metal.metallic, 1.0))
 	assert(skin.texture_filter == BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS)
-	var view := Viewmodel.material(skin) as ShaderMaterial
-	assert(view.get_shader_parameter("emission_texture") == pixels and view.get_shader_parameter("emission_multiply"))
+	assert(not skin.emission_enabled and masked.emission_enabled)
+	var muted_view := Viewmodel.material(skin) as ShaderMaterial
+	assert(is_zero_approx(muted_view.get_shader_parameter("emission_energy")))
+	var view := Viewmodel.material(masked) as ShaderMaterial
+	assert(view.get_shader_parameter("emission_texture") == glow_mask and view.get_shader_parameter("emission_multiply"))
 	assert(view.shader.code.contains("filter_nearest_mipmap, hint_default_white"))
 
 
