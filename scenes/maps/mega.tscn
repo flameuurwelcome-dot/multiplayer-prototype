@@ -1,0 +1,95 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://mega.gd" id="1_w0tw4"]
+[ext_resource type="Script" path="res://atmosphere.gd" id="2_e0ich"]
+[ext_resource type="Shader" path="res://atmosphere.gdshader" id="3_rvcoc"]
+[ext_resource type="Texture2D" path="res://scenes/maps/star_map.res" id="4_fdht0"]
+[ext_resource type="Shader" path="res://clouds.gdshader" id="5_i2ti6"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_pfaek"]
+resource_local_to_scene = true
+shader = ExtResource("3_rvcoc")
+shader_parameter/stars = ExtResource("4_fdht0")
+shader_parameter/sun_direction = Vector3(0.13266394, 0.98768836, 0.08289765)
+
+[sub_resource type="Sky" id="Sky_73xy3"]
+resource_local_to_scene = true
+sky_material = SubResource("ShaderMaterial_pfaek")
+process_mode = 2
+radiance_size = 2
+
+[sub_resource type="Environment" id="Environment_j04si"]
+resource_local_to_scene = true
+background_mode = 2
+sky = SubResource("Sky_73xy3")
+ambient_light_source = 2
+ambient_light_color = Color(0.7882353, 0.8392157, 0.92156863, 1)
+ambient_light_energy = 0.44
+tonemap_mode = 2
+fog_enabled = true
+fog_light_color = Color(0.52156866, 0.61960787, 0.7254902, 1)
+fog_density = 0.00011
+fog_aerial_perspective = 0.25
+fog_sky_affect = 0.0
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_e7she"]
+seed = 315039
+frequency = 0.014
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_134vm"]
+width = 256
+height = 256
+noise = SubResource("FastNoiseLite_e7she")
+seamless = true
+seamless_blend_skirt = 0.18
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_glgbn"]
+resource_local_to_scene = true
+render_priority = -100
+shader = ExtResource("5_i2ti6")
+shader_parameter/cover_texture = SubResource("NoiseTexture2D_134vm")
+shader_parameter/sun_direction = Vector3(0.13266394, 0.98768836, 0.08289765)
+shader_parameter/daylight = 1.0
+shader_parameter/warmth = 0.0
+
+[sub_resource type="ArrayMesh" id="ArrayMesh_u33b1"]
+_surfaces = [{
+"aabb": AABB(-1, -1, 0, 4, 4, 1e-05),
+"format": 34359738369,
+"primitive": 3,
+"uv_scale": Vector4(0, 0, 0, 0),
+"vertex_count": 3,
+"vertex_data": PackedByteArray(0, 0, 128, 191, 0, 0, 128, 191, 0, 0, 0, 0, 0, 0, 64, 64, 0, 0, 128, 191, 0, 0, 0, 0, 0, 0, 128, 191, 0, 0, 64, 64, 0, 0, 0, 0)
+}]
+
+[node name="World" type="Node3D" unique_id=822797209]
+script = ExtResource("1_w0tw4")
+
+[node name="Atmosphere" type="Node3D" parent="." unique_id=1994770831]
+script = ExtResource("2_e0ich")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="Atmosphere" unique_id=726442022 groups=["world_environment"]]
+environment = SubResource("Environment_j04si")
+metadata/indoor = false
+metadata/base_fog_density = 0.00011
+metadata/base_volumetric_fog_density = 0.05
+
+[node name="Sun" type="DirectionalLight3D" parent="Atmosphere" unique_id=632884429 groups=["sun"]]
+transform = Transform3D(0.5299193, -0.83760715, 0.13266394, 0, 0.15643446, 0.98768836, -0.84804803, -0.5233952, 0.08289765, 0, 0, 0)
+light_color = Color(1, 0.9490196, 0.89411765, 1)
+light_energy = 1.1
+shadow_enabled = true
+directional_shadow_max_distance = 140.0
+
+[node name="Moon" type="DirectionalLight3D" parent="Atmosphere" unique_id=12762400]
+transform = Transform3D(-0.5299193, -0.83760715, -0.13266394, 0, 0.15643446, -0.98768836, 0.84804803, -0.5233952, -0.08289765, 0, 0, 0)
+light_color = Color(0.68235296, 0.7490196, 0.9254902, 1)
+light_energy = 0.0
+sky_mode = 1
+
+[node name="CloudDeck" type="MeshInstance3D" parent="Atmosphere" unique_id=1425515955]
+material_override = SubResource("ShaderMaterial_glgbn")
+cast_shadow = 0
+custom_aabb = AABB(-10000, -10000, -10000, 20000, 20000, 20000)
+ignore_occlusion_culling = true
+mesh = SubResource("ArrayMesh_u33b1")

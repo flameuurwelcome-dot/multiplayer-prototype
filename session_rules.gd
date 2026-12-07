@@ -1,7 +1,7 @@
 extends RefCounted
 
 const MAPS := {"range": "Test Range", "market": "Wide Awake Market", "studio": "Soundstage Studio",
-	"garage": "Parking Garage", "flat": "Flat Test Map"}
+	"garage": "Parking Garage", "flat": "Flat Test Map", "mega": "Mega Map"}
 const INDOOR_MAPS := ["studio", "garage"]
 const TOGGLES := {
 	"guest_spawn": "Guests can spawn props",
@@ -30,6 +30,10 @@ static func validate(value: Variant) -> Dictionary:
 		if not value.get(key) is bool:
 			return {}
 		rules[key] = value[key]
+	# The seed a map built from code is made with (the Mega Map). The host sends its own.
+	var map_seed = value.get("seed")
+	if (map_seed is float or map_seed is int) and is_finite(map_seed):
+		rules.seed = int(map_seed)
 	return rules
 
 

@@ -34,6 +34,7 @@ const MAP_SCENES := {
 	"garage": "res://scenes/maps/garage_compiled.scn",
 	"range": "res://scenes/maps/range.scn",
 	"flat": "res://scenes/maps/flat.tscn",
+	"mega": "res://scenes/maps/mega.tscn",
 }
 const StudioWorld := preload("res://studio.gd")
 const GarageWorld := preload("res://garage.gd")
@@ -57,6 +58,8 @@ var atmosphere: AtmosphereScript
 var session_rules := SessionRules.DEFAULTS.duplicate()
 var _host_draft := SessionRules.DEFAULTS.duplicate()
 var _world_map := ""
+var _player_numbers := {} # peer ID -> the number the Esc menu and the console's "tp" know them by (the host is 1)
+var _next_player_number := 1
 var _loaded_maps: Dictionary[String, PackedScene] = {}
 var _clock_sync_left := 12.0
 var game_version: String
@@ -183,6 +186,7 @@ func _ready() -> void:
 	game_version = FileAccess.get_file_as_string("res://version.txt").strip_edges()
 	var scene_multiplayer := multiplayer as SceneMultiplayer
 	scene_multiplayer.auth_callback = _check_peer_version
+	scene_multiplayer.auth_timeout = 30.0 # a guest builds the map before it answers: the Mega Map takes seconds
 	scene_multiplayer.peer_authenticating.connect(_send_session_auth)
 	scene_multiplayer.peer_authentication_failed.connect(_on_peer_version_failed)
 
@@ -234,8 +238,14 @@ func _input(event: InputEvent) -> void:
 # Lets a shortcut start the game already hosting or joining (used by "Test multiplayer.bat"):
 #   Godot.exe --path <project folder> -- --host
 #   Godot.exe --path <project folder> -- --join 127.0.0.1
+# "--map mega" picks the map that --host and the offline tests start on, and "--at city" has the
+# frame-rate test stand at one of the map's places.
 func _handle_launch_args() -> void:
 	var args := OS.get_cmdline_user_args()
+	var map_index := args.find("--map")
+	if map_index != -1 and map_index + 1 < args.size() and SessionRules.MAPS.has(args[map_index + 1]):
+		_host_draft.map = args[map_index + 1]
+		session_rules.map = args[map_index + 1]
 	if "--host" in args:
 		_host.call_deferred()
 	if "--test-props" in args:
@@ -377,11 +387,22 @@ func _leave_game(message: String) -> void:
 # ---------------------------------------------------------------------------
 
 func _send_session_auth(id: int) -> void:
+	# A computer building a big map answers nothing for some seconds: wait longer than
+	# ENet's usual five before taking it for gone.
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if enet and enet.get_peer(id):
+		enet.get_peer(id).set_timeout(0, 20000, 40000)
 	var payload := game_version
 	if multiplayer.is_server():
 		var rules := session_rules.duplicate()
 		rules.hour = atmosphere.hour
-		payload += "\n" + JSON.stringify(rules)
+		if "map_seed" in world:
+			rules.seed = world.map_seed
+		# The newcomer's number goes along, so that it knows where to stand before it is in.
+		if not _player_numbers.has(id):
+			_player_numbers[id] = _next_player_number # in the order they joined
+			_next_player_number += 1
+		payload += "\n" + JSON.stringify(rules) + "\n" + str(_player_numbers[id])
 	(multiplayer as SceneMultiplayer).send_auth(id, payload.to_utf8_buffer())
 
 
@@ -397,6 +418,7 @@ func _check_peer_version(id: int, data: PackedByteArray) -> void:
 			var rules := SessionRules.validate(JSON.parse_string(payload.get_slice("\n", 1)))
 			if not rules.is_empty():
 				_apply_session(rules)
+				_player_numbers[multiplayer.get_unique_id()] = maxi(payload.get_slice("\n", 2).to_int(), 2)
 				scene_multiplayer.complete_auth(id)
 				return
 	if not multiplayer.is_server() and other_version.is_valid_int() and other_version != game_version:
@@ -407,7 +429,7 @@ func _check_peer_version(id: int, data: PackedByteArray) -> void:
 func _apply_session(rules: Dictionary) -> void:
 	session_rules = rules.duplicate()
 	props.session_rules = session_rules
-	_set_world(rules.map)
+	_set_world(rules.map, int(rules.get("seed", 0)))
 	atmosphere.configure(rules.hour, rules.cycle)
 	_clock_sync_left = 12.0
 
@@ -419,8 +441,11 @@ func _apply_clock(hour: float, advance: bool) -> void:
 	atmosphere.configure(hour, advance)
 
 
-func _on_peer_version_failed(_id: int) -> void:
+func _on_peer_version_failed(id: int) -> void:
 	if multiplayer.is_server():
+		if _player_numbers.get(id, 0) == _next_player_number - 1:
+			_next_player_number -= 1 # never got in: the next one to join gets this number
+		_player_numbers.erase(id)
 		_notify("A player couldn’t join", "Restart both games to use the same version.")
 		return
 	if online.compatibility_error.is_empty():
@@ -434,6 +459,7 @@ func _on_peer_version_failed(_id: int) -> void:
 func _on_peer_connected(id: int) -> void:
 	_spawn_player(id)
 	if multiplayer.is_server():
+		_apply_player_numbers.rpc(_player_numbers)
 		props.send_everything_to(id) # show the newcomer what's already been spawned
 		combat.send_state_to(id)
 		if world is StudioWorld:
@@ -444,6 +470,9 @@ func _on_peer_connected(id: int) -> void:
 
 func _on_peer_disconnected(id: int) -> void:
 	combat.player_removed(id)
+	if multiplayer.is_server():
+		_player_numbers.erase(id) # the others keep their numbers, and this one is not given out again
+		_apply_player_numbers.rpc(_player_numbers)
 	var player := players_root.get_node_or_null(str(id))
 	if player:
 		players_root.remove_child(player)
@@ -589,12 +618,20 @@ func _spawn_player(id: int) -> void:
 		return # already have this one
 	var player = PlayerScene.instantiate()
 	player.name = str(id) # same name on every computer, so network messages find it
+	if multiplayer.is_server() and not _player_numbers.has(id):
+		_player_numbers[id] = _next_player_number # in the order they joined
+		_next_player_number += 1
 	player.set_multiplayer_authority(id) # only this person controls it
 	player.settings = settings
 	player.props = props
 	player.combat = combat
-	var spawn_x := -3.0 if id == 1 else 3.0
-	player.position = world.get_node("PlayerSpawn").position + Vector3.RIGHT * spawn_x
+	# Everyone starts on a spot of their own: two players standing in one another lift each other
+	# off the ground. The host and the first guest are 3 m either side of the marker, the next two
+	# between them, and further ones in rows behind and in front. (A guest only knows its own number
+	# this early; where it puts the copies of the others does not matter.)
+	var slot: int = _player_numbers.get(id, 1 if id == 1 else 2) - 1
+	var spot := Vector3([-3.0, 3.0, -1.0, 1.0][slot % 4], 0.0, [0.0, 1.3, -1.3][(slot / 4) % 3])
+	player.position = world.get_node("PlayerSpawn").position + spot
 	player.clip_follow_camera = world is GarageWorld
 	player.use_baked_light_probes = world is GarageWorld
 	players_root.add_child(player)
@@ -607,7 +644,16 @@ func _spawn_player(id: int) -> void:
 	_update_player_count()
 
 
+# From the host: who has which number.
+@rpc("authority", "call_remote", "reliable")
+func _apply_player_numbers(numbers: Dictionary) -> void:
+	_player_numbers = numbers
+	_update_player_count()
+
+
 func _remove_all_players() -> void:
+	_player_numbers.clear()
+	_next_player_number = 1
 	for player in players_root.get_children():
 		players_root.remove_child(player)
 		player.queue_free()
@@ -617,13 +663,13 @@ func _remove_all_players() -> void:
 # World
 # ---------------------------------------------------------------------------
 
-func _set_world(map_id: String) -> void:
+func _set_world(map_id: String, map_seed := 0) -> void:
 	if not MAP_SCENES.has(map_id):
 		map_id = "range"
 	if map_id == _world_map:
 		return
-	if map_id == "range" and not RangeTerrain.ensure_available():
-		push_error("Terrain3D could not be loaded for the Range.")
+	if map_id in ["range", "mega"] and not RangeTerrain.ensure_available():
+		push_error("Terrain3D could not be loaded for this map.")
 		return
 	_unload_world()
 	_world_map = map_id
@@ -631,6 +677,8 @@ func _set_world(map_id: String) -> void:
 		_loaded_maps[map_id] = load(MAP_SCENES[map_id])
 	world = _loaded_maps[map_id].instantiate()
 	world.name = "World"
+	if map_seed != 0 and "map_seed" in world:
+		world.map_seed = map_seed # a guest builds the map from the host's seed
 	add_child(world)
 	atmosphere = world.get_node("Atmosphere")
 	settings.apply_graphics(get_viewport())
@@ -801,7 +849,69 @@ func _enter_game(title: String, details := "") -> void:
 
 
 func _update_player_count() -> void:
-	pause_menu.match_players.text = "%s   ·   %d players" % [SessionRules.MAPS[_world_map], players_root.get_child_count()]
+	for player in players_root.get_children():
+		player.set_number(_player_numbers.get(str(player.name).to_int(), 0))
+	pause_menu.match_players.text = "%s   ·   %d players\n%s" % [SessionRules.MAPS[_world_map], players_root.get_child_count(), _player_list()]
+
+
+# Everyone here with their number: "1 Host (you)     2 Guest".
+func _player_list() -> String:
+	var entries := []
+	var ids := _player_numbers.keys()
+	ids.sort_custom(func(a: int, b: int) -> bool: return _player_numbers[a] < _player_numbers[b])
+	for id: int in ids:
+		if players_root.has_node(str(id)):
+			entries.append("%d %s%s" % [_player_numbers[id], "Host" if id == 1 else "Guest", " (you)" if id == multiplayer.get_unique_id() else ""])
+	# Four to a line, so that a full room does not stretch the Esc menu.
+	var lines := []
+	for from in range(0, entries.size(), 4):
+		lines.append("     ".join(entries.slice(from, from + 4)))
+	return "\n".join(lines)
+
+
+# The console's "tp": to a player by number, or to one of the map's named places.
+func _teleport(player: Node, argument: String) -> void:
+	if player == null:
+		return
+	var places: Array = world.place_names() if world.has_method("place_names") else []
+	var spot := Vector3.ZERO
+	var facing := NAN
+	if argument.is_valid_int():
+		var target: Node3D = null
+		for id: int in _player_numbers:
+			if _player_numbers[id] == argument.to_int():
+				target = players_root.get_node_or_null(str(id))
+		if target == null:
+			sandbox_console.write("There is no player %s. Type players to list them." % argument)
+			return
+		if target == player:
+			sandbox_console.write("That is you.")
+			return
+		# Beside them, a little above the ground, facing the way they face.
+		facing = target.body_pivot.rotation.y
+		spot = target.global_position + Basis(Vector3.UP, facing) * Vector3(2.4, 0.0, 0.0) + Vector3.UP * 0.4
+	elif places.has(argument):
+		var found: Array = world.place(argument)
+		spot = found[0]
+		facing = found[1]
+	else:
+		sandbox_console.write("Use tp and a player's number%s." % ("" if places.is_empty() else ", or a place: " + ", ".join(places)))
+		return
+	# Not into somebody who already stands there (everyone typing "tp city" would): two players in
+	# one spot lift each other off the ground. Try the spots around it instead.
+	var wanted := spot
+	for attempt in 13:
+		var taken := false
+		for other: Node3D in players_root.get_children():
+			var apart := other.global_position - spot
+			taken = taken or (other != player and absf(apart.y) < 3.0 and Vector2(apart.x, apart.z).length() < 1.3)
+		if not taken:
+			break
+		spot = wanted + Vector3(1.6 + 1.5 * (attempt / 6), 0.0, 0.0).rotated(Vector3.UP, attempt * TAU / 6.0 + attempt / 6 * 0.5)
+	if player.teleport(spot, facing):
+		sandbox_console.close()
+	else:
+		sandbox_console.write("Get out of your seat first.")
 
 
 func _run_sandbox_command(text: String) -> void:
@@ -814,7 +924,7 @@ func _run_sandbox_command(text: String) -> void:
 	var can_cheat: bool = multiplayer.is_server() and session_rules.cheats
 	match command:
 		"help":
-			sandbox_console.write("help, info, respawn, perf, perf copy")
+			sandbox_console.write("help, info, respawn, players, tp <number or place>, perf, perf copy")
 			if can_cheat:
 				sandbox_console.write("time <0–24>, cycle <on|off>, clear, give, spawn <prop>")
 			return
@@ -826,6 +936,12 @@ func _run_sandbox_command(text: String) -> void:
 			if player:
 				player.respawn()
 				sandbox_console.close()
+			return
+		"players":
+			sandbox_console.write(_player_list())
+			return
+		"tp":
+			_teleport(player, argument)
 			return
 		"perf":
 			if argument == "copy":
@@ -1053,6 +1169,11 @@ func _run_fps_test() -> void:
 	_start_offline_test_game()
 	while not pause_menu.in_game:
 		await get_tree().process_frame
+	var args := OS.get_cmdline_user_args()
+	var place_index := args.find("--at")
+	if place_index != -1 and place_index + 1 < args.size():
+		_teleport(players_root.get_node("1"), args[place_index + 1])
+		await get_tree().create_timer(3.0).timeout # let what is near be filled in before measuring
 	await _capture_fps()
 	get_tree().quit()
 

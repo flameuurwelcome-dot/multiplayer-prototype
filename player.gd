@@ -154,6 +154,7 @@ var grab_rotation_goal := Quaternion(0, 0, 0, 0)
 var target_position := Vector3.ZERO
 var _stepped_out := 0.0 # (a copy of someone else) seconds it still stays where it stepped out of a seat
 var _capsule_wait := 0 # physics ticks until the body is solid again after a jump (_arrive)
+var _placed := false # a copy of another player: its owner has said where it is
 var target_yaw := 0.0
 var spawn_position: Vector3
 var spawn_revision := 0
@@ -403,7 +404,9 @@ func _physics_process(delta: float) -> void:
 		leaving_seat = ""
 	if _capsule_wait > 0:
 		_capsule_wait -= 1
-	capsule_node.disabled = seat != "" or health == 0 or _capsule_wait > 0
+	# A copy of another player is at the spawn until its owner's first message, which may be where
+	# this computer's own player stands: it is not solid before then.
+	capsule_node.disabled = seat != "" or health == 0 or _capsule_wait > 0 or not (_placed or is_multiplayer_authority())
 	if health == 0:
 		return
 	if seat != seated_prop:
@@ -469,7 +472,9 @@ func _receive_state(new_position: Vector3, new_yaw: float, anim: int, travel: Ve
 	target_yaw = new_yaw
 	target_look = look
 	target_aim = clampf(aim_fraction, 0.0, 1.0) if is_finite(aim_fraction) else 0.0
-	if spawn_revision != revision:
+	if spawn_revision != revision or not _placed:
+		_placed = true
+		target_position = new_position
 		spawn_revision = revision
 		_reset_motion()
 		position = new_position
@@ -1258,6 +1263,13 @@ func _stand_position(chair: RigidBody3D) -> Vector3:
 func _arrive() -> void:
 	capsule_node.disabled = true
 	_capsule_wait = 2
+	# To the physics engine a kinematic body that is put somewhere travelled there within the tick, and
+	# whoever stood on it is carried along at that speed, capsule or no capsule (a guest who joined on
+	# top of another player's copy, as it went from the spawn to where that player really was, landed
+	# 9 km away). Starting the body afresh puts it there at rest.
+	PhysicsServer3D.body_set_mode(get_rid(), PhysicsServer3D.BODY_MODE_STATIC)
+	PhysicsServer3D.body_set_mode(get_rid(), PhysicsServer3D.BODY_MODE_KINEMATIC)
+	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, global_transform)
 	reset_physics_interpolation()
 
 
@@ -2272,6 +2284,30 @@ func _setup_body() -> void:
 	name_tag = $NameTag
 	name_tag.text = ("Host" if owner_id == 1 else "Guest") + (" (you)" if is_me else "")
 	_update_name_tag_visibility()
+
+
+# The number the Esc menu and the console's "tp" know this player by (0: not known yet).
+func set_number(number: int) -> void:
+	var owner_id := get_multiplayer_authority()
+	name_tag.text = ("Host" if owner_id == 1 else "Guest") + (" %d" % number if number > 1 else "") \
+			+ (" (you)" if is_multiplayer_authority() else "")
+
+
+# The console's "tp": go somewhere else in one go, facing `facing` if one is given. Not
+# from a seat, and not while knocked out.
+func teleport(to: Vector3, facing := NAN) -> bool:
+	if not is_multiplayer_authority() or seated_prop != "" or not chair_seat.is_empty() or health <= 0:
+		return false
+	_release_grab()
+	velocity = Vector3.ZERO
+	blast_kick = Vector3.ZERO
+	fall_speed = 0.0
+	global_position = to
+	vclip_start = to
+	if not is_nan(facing):
+		cam_yaw.rotation.y = facing
+	_arrive()
+	return true
 
 
 # The first-person arms copy the body's colours (they keep their own fading copies).

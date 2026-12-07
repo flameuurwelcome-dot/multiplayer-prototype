@@ -50,14 +50,16 @@ static func of(collider: Object, at: Vector3) -> int:
 	var known: int = _known.get(id, -1)
 	if known >= 0:
 		return known
-	if collider.is_class("Terrain3D"):
+	# A body can stand in for a Terrain3D's own collision (the Mega Map's ground does).
+	var terrain: Object = collider.get_meta(&"terrain") if collider.has_meta(&"terrain") else collider
+	if terrain.is_class("Terrain3D"):
 		# The paint under the tyre. Not remembered: it changes from place to place.
-		var data: Object = collider.get("data")
+		var data: Object = terrain.get("data")
 		if data == null:
 			return GRASS
 		var paint: Vector3 = data.call("get_texture_id", at)
 		var layer := int(paint.y if paint.z > 0.5 else paint.x)
-		var layers: Array = TERRAIN_WINTER if collider.get_meta(&"winter", false) else TERRAIN
+		var layers: Array = TERRAIN_WINTER if terrain.get_meta(&"winter", false) else TERRAIN
 		return layers[layer] if layer >= 0 and layer < layers.size() else GRASS
 	var found := CONCRETE
 	var node := collider as Node

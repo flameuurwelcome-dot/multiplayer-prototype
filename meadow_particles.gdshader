@@ -11,6 +11,8 @@ uniform float vertex_spacing = 1.0;
 uniform uint rows = 37u;
 uniform float spacing = 0.216216;
 uniform bool mid_tier = false;
+uniform float extent = 353.0; // no grass further than this from the middle of the map
+uniform vec2 grass_line = vec2(34.0, 47.0); // grass thins out between these heights and stops
 
 ivec3 terrain_texel(ivec2 point) {
 	ivec2 tile = ivec2(floor(vec2(point) / float(region_size)));
@@ -49,7 +51,7 @@ void start() {
 	ivec3 b = terrain_texel(p + ivec2(1, 0));
 	ivec3 c = terrain_texel(p + ivec2(0, 1));
 	ivec3 d = terrain_texel(p + ivec2(1, 1));
-	ACTIVE = min(min(a.z, b.z), min(c.z, d.z)) >= 0 && max(abs(xz.x), abs(xz.y)) <= 353.0;
+	ACTIVE = min(min(a.z, b.z), min(c.z, d.z)) >= 0 && max(abs(xz.x), abs(xz.y)) <= extent;
 	if (ACTIVE) {
 		float mask = mix(mix(ground_cover(a), ground_cover(b), t.x),
 			mix(ground_cover(c), ground_cover(d), t.x), t.y);
@@ -62,7 +64,7 @@ void start() {
 		float patch = sin(dot(xz, vec2(0.65, 0.37))) * sin(dot(xz, vec2(-0.47, 0.66)));
 		float coverage = smoothstep(0.24, 0.96, mask) * (0.87 + patch * 0.13);
 		coverage *= 1.0 - smoothstep(0.37, 0.71, length(slope));
-		coverage *= 1.0 - smoothstep(34.0, 47.0, height);
+		coverage *= 1.0 - smoothstep(grass_line.x, grass_line.y, height);
 		ACTIVE = mask >= 0.28 && hash_cell(cell, 3u) <= coverage;
 		float yaw = hash_cell(cell, 4u) * TAU;
 		float width = mix(0.79, 1.34, hash_cell(cell, 5u));

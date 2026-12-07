@@ -15,6 +15,7 @@ var _snowfall: ShaderMaterial
 var _sun: DirectionalLight3D
 var _glows: Array[OmniLight3D] = []
 var _roofed := false
+var _repainted: Array[Array] = [] # what _cover_trees changed: [mesh, surface, its plain material] or [picture material, -1, null]
 var _shelter := 0.0
 var _check := 0.0
 
@@ -45,6 +46,17 @@ func _cover_ground(terrain: Node) -> void:
 	textures[1].set("albedo_color", Color(0.74, 0.72, 0.69))
 
 
+# The firs' meshes and pictures are shared with other maps (the Mega Map's forest): when the
+# Range is left, they get their green needles back.
+func _exit_tree() -> void:
+	for change: Array in _repainted:
+		if change[1] < 0:
+			change[0].set_shader_parameter("snow", 0.0)
+		else:
+			change[0].surface_set_material(change[1], change[2])
+	_repainted.clear()
+
+
 func _cover_trees(vegetation: Node) -> void:
 	var snowy := {} # needle material -> the same needles under snow
 	for grove in vegetation.get_children():
@@ -55,8 +67,11 @@ func _cover_trees(vegetation: Node) -> void:
 			var picture := mesh.surface_get_material(surface) as ShaderMaterial
 			var plain := mesh.surface_get_material(surface) as BaseMaterial3D
 			if picture:
+				if picture.get_shader_parameter("snow") != 1.0:
+					_repainted.append([picture, -1, null])
 				picture.set_shader_parameter("snow", 1.0) # trees far away are flat pictures
 			elif plain and plain.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
+				_repainted.append([mesh, surface, plain])
 				if not snowy.has(plain):
 					var needles := ShaderMaterial.new()
 					needles.shader = NEEDLES

@@ -49,6 +49,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `meadow.gd`, `meadow_particles.gdshader`, `meadow.gdshader` | GPU-planted curved grass. Terrain3D paint layers and slopes control placement |
 | `scenes/maps/market_world.scn`, `scenes/maps/studio.tscn` | Editable Wide Awake Market and Studio, including their fixtures and environment |
 | `scenes/maps/flat.tscn`, `flat.gd`, `flat_ground.gdshader`, `tools/build_flat.gd` | The Flat Test Map: level ground with no edges under the Range's sky, written by the builder script (run it again after changing it; it copies the sky out of `range.scn`). The ground is a `WorldBoundaryShape3D`; the picture is one 60 km sheet that `flat.gd` keeps under the camera, with a grid the shader draws from each pixel's place in the world (a line every 1, 10 and 100 m, yellow every kilometre) |
+| `scenes/maps/mega.tscn`, `mega.gd`, `mega_layout.gd`, `mega_terrain.gd`, `mega_forest.gd`, `mega_paving.gdshader`, `tools/build_mega.gd` | The Mega Map: 12.3 km of land that is built from a seed when the map loads; none of it is stored (the scene, written by the builder script, holds only the Range's sky). `mega_layout.gd` says where everything is (`AIRPORT`, `CITY`, `TEST`, `ROADS`, and the `PLACES` that `tp` knows) and lays out the roads from the places they pass through; `mega_terrain.gd` works out the land on threads (heights 4 m apart in 36 Terrain3D regions, the cuttings the roads lie in, the paint, where forest grows); `mega.gd` turns that into what is seen and stood on (a Terrain3D that only draws, height fields of its own for collision, road strips and concrete slabs with their collision, the test area's ramps and signs, the meadow grass); `mega_forest.gd` plants the Range's firs in blocks of 256 m (one batch of flat tree pictures per block from far away; full trees, shadows and solid trunks only near players); the shader paints the road markings, the runway's, the skid pad and the drag strip from each pixel's place |
 | `scenes/maps/garage.scn`, `scenes/maps/garage_compiled.scn`, `garage.gd` | Editable garage source, compiled garage with baked lighting, and live shadows from moving objects |
 | `scenes/player/`, `scenes/props/` | Editable player, bot, vehicle, ragdoll, furniture and pickup templates. Chair `Seat` markers set hip position and recline |
 | `host_setup.gd`, `session_rules.gd`, `sandbox_console.gd` | Map and server setup, validated join rules, and the backtick console |
@@ -110,6 +111,14 @@ Static layouts live in scenes. Scripts handle session state, input, animation an
 - The host sends the map, rules, and current clock in the version handshake. Guests
   build the chosen map before authentication completes. The clock runs locally
   between periodic host updates.
+- The Mega Map is built from a seed (`SEED` in `mega.gd`), which the host sends with the rules (`seed`), so
+  every computer builds the same land, roads, trees and collision, in about 2.5 s. A guest answers nothing
+  while it builds, so the host waits 30 s for its answer (`auth_timeout`) and 20 to 40 s before taking a
+  silent peer for gone (ENet's own wait is 5 s).
+- Players have numbers: the host is 1, the guests 2, 3... in the order they joined (`_player_numbers` in
+  `main.gd`). The host gives a newcomer its number in the handshake (a third line, after the rules) and
+  sends everyone the whole list whenever it changes (`_apply_player_numbers`). A number is not given out
+  again when its player leaves. The number also picks where a player spawns (`_spawn_player`): a spot each.
 - Physics props: only the host simulates. Clients get frozen kinematic copies that
   follow positions synced at 20 Hz. Grabbing: the client sends a target point and the
   host pushes the prop there with impulses. Late joiners get `send_everything_to`.
@@ -303,6 +312,17 @@ has in memory, not what's on disk.
 - `--test-ui` (not headless, same as above) saves `ui_test_*.png` of every menu (main menu,
   settings, HUD, spawn menu, pause, controls). Doesn't open the network port. It changes the
   saved graphics settings in `settings.cfg`: back that file up and put it back afterwards.
+- `--map <id>` (for example `--map mega`) picks the map that `--host` and the offline tests start on.
+  `--test-fps --at <place>` measures standing at one of the Mega Map's places.
+- `tools/test_mega.gd` (headless, with `--fixed-fps 60`; after `--` give the parts to run: `land`, `roads`,
+  `cars`, `jet`; nothing given runs those four, about ten minutes, and several copies can run side by side):
+  the same seed gives the same land twice and another seed another; every road and place has its own surface
+  under it; a pretend driver takes each car along two paved back roads and a dirt track with real key presses
+  (`car` or `drift_car` keeps it to one car, a road's name to that road); the F-16 takes off from the runway,
+  flies out through the gap in the mountains, comes back through it and lands. `fps` is run on its own and
+  with a window (`--resolution 2560x1440 --position 6000,200 --script res://tools/test_mega.gd -- fps High`):
+  it stands at each place and turns right round, then rides the F-16 round the map at Mach 0.9 and low along
+  the runway at Mach 1, and prints the frame rates. The preset it names is used for the run, not saved.
 - When port 7777 is busy (the owner is playing), a host and a guest can still be tried: give each a small
   `--script` that adds `main.tscn`, makes its own `ENetMultiplayerPeer` on another port and sets it as
   `multiplayer.multiplayer_peer` (the host then calls `_apply_session(_host_draft)`, `_spawn_player(1)` and
@@ -338,6 +358,10 @@ orbits when dragged. Session models in the Q menu respawn imports with their sav
 The host shares up to 2 MiB of geometry once per model and sends the cache to late joiners.
 The cache stays available after Clear All and resets when you leave the session.
 Backtick opens the sandbox console. Anyone can inspect the session or respawn.
+`players` lists everyone with their number (the Esc menu shows the same line under the map's name: the host
+is 1, guests 2, 3... in the order they joined, and a number stays with its player when others leave).
+`tp <number>` puts you beside that player, and `tp <place>` at one of the map's places (the Mega Map's are
+`airport`, `runway`, `city`, `test` and `roads`). Neither works from a seat.
 When host cheats were enabled in Game setup, the host can also set the time, toggle
 the clock, give themselves tools, clear props, or spawn named props.
 
@@ -414,6 +438,16 @@ Flat Test Map (pick it where the map is chosen when hosting): nothing but level 
 direction, as grippy as a runway, with a yellow cross where you spawn. Made for the planes and for speed runs.
 Things start to shake many tens of kilometres from the middle: the game's numbers get coarse out there.
 
+Mega Map (pick it where the map is chosen when hosting): 12 km of hills, fields and forest with mountains
+round the edge, the same on every computer. You spawn on the airport's apron in the south. The runway is 3 km
+long and 45 m wide and runs east-west, with a taxiway beside it, and the mountains leave a gap in line with it
+at both ends, so a jet can leave and come back low. The test area in the north-west is 1.7 km of level
+asphalt with a 1 km drag strip (a line at 402 m), a skid pad (circles of 30, 60 and 100 m), ramps of 15, 30
+and 45 degrees and three pairs of jumps. The city's ground in the north-east is level and bare: the city is
+not built yet. Seven two-lane roads (30 km) join them, meeting at a junction in the middle (`tp roads`): the
+Pass road over the northern hills is the twisty one, and the East and West roads run round to the airport.
+Three dirt tracks (10 km) branch off into the hills. Beyond the mountains the ground is level and endless.
+
 ## Gotchas
 
 - Godot strips `_Loop` from animation names on import. The mannequin's animations are
@@ -472,7 +506,14 @@ Things start to shake many tens of kilometres from the middle: the game's number
   respawn, a teleport) goes through `_arrive()`, which keeps the capsule off for two ticks. A copy of another
   player that is further than `REMOTE_SNAP` (5 m) from where it really is jumps there instead of gliding
   through whatever is in between, and a copy that leaves a seat is stepped out on every computer at once
-  rather than waiting inside the car for its owner's new position.
+  rather than waiting inside the car for its owner's new position. `_arrive()` also sets the body down as if
+  it had always stood there (its mode goes to static and back): whoever stands on a kinematic body that jumps
+  is carried along at that speed, capsule or no capsule, and a newcomer was thrown 9 km when the copy of
+  another player under it jumped to its real place. A copy of another player is not solid until its first
+  real position has arrived (`_placed`).
+- Two players standing in the same spot lift each other into the air (each rides the other's copy). So
+  everyone spawns on a spot of their own, by player number, and `tp` looks for a free spot around the one
+  asked for.
 - `ground.height_at()` is NaN beyond the Range's Terrain3D regions, 512 m from the centre. `_catch_tunneling`
   in `props.gd` takes NaN as "no ground here"; before that, every prop that got so far (the Cessna too) was
   pinned at the terrain's edge. Anything else that asks for the ground's height out there must check `is_nan`.
@@ -482,6 +523,32 @@ Things start to shake many tens of kilometres from the middle: the game's number
 - The Flat Test Map's `flat.gd` raises the camera's `far` to 30 km every frame, over the view distance
   setting, so its ground reaches the horizon from the air (one sheet, so it costs nothing). `player.gd` sets
   `far` from the setting every frame, so `flat.gd` runs after it (`process_priority`).
+- Terrain3D takes `change_region_size`, `set_vertex_spacing`, `set_mesh_lods`, `set_mesh_size` and
+  `set_collision_mode` only once it is in the tree (`mega.gd` sets them after `add_child`).
+- Terrain3D draws its finest ground round the camera and moves it there on its physics tick. It switches
+  that tick off for good if it finds no camera on its first one, and `set_camera` does not switch it back
+  on. The Mega Map's land is built before the player is, so `mega.gd` switches it on again
+  (`set_physics_process(true)`). Without that the fine ground stays at the middle of the map and everywhere
+  else is drawn in triangles 16 to 64 m across, which cover the roads' shoulders on a slope. To see it, call
+  `RenderingServer.set_debug_generate_wireframes(true)` before the map is made and set the viewport's
+  `debug_draw` to wireframe.
+- The Mega Map's ground is solid through a body of its own (`GroundSolid`: one height field per region),
+  not through Terrain3D's collision, which took 4.5 s to make for a map this size. The body carries the
+  Terrain3D as its meta `terrain`, which is how `surfaces.gd` finds the paint under a tyre. Godot's physics
+  cuts each square of a height field from (x+1, z) to (x, z+1), and `height_at()` in `mega_terrain.gd` does
+  the same, so it is the height a wheel finds. Terrain3D's own `data.get_height` blends the four corners and
+  is up to 0.7 m off between heights on a slope.
+- A ray cast straight down a triangle's edge can miss both triangles: `tools/test_mega.gd` samples a road a
+  little off its stations.
+- The land under a road lies 0.35 m below the road's surface (`ROAD_DROP`), level across the road and its
+  shoulders and blending into the hills beyond. Where a road ends on another, the main road is made level
+  across the junction (`profile()` in `mega_layout.gd`); let the slope come back on gently after it, or cars
+  leave the ground at the crest.
+- The Mega Map shares the firs' meshes with the Range, whose winter look repaints them: `winter.gd` puts
+  them back when the Range is left (`_exit_tree`). The Mega Map has no winter look.
+- Building the Mega Map's land: the engine's worker pool ran it three times slower than threads of its own
+  (`_spread` in `mega_terrain.gd`), and a thread that reads the object's variables in its inner loop slows
+  all the others down (hold them in locals first).
 
 ## Status (keep this short and current)
 
@@ -559,3 +626,25 @@ Things start to shake many tens of kilometres from the middle: the game's number
   for 12 s; rolls 230 to 245 degrees a second, a full roll in 2 s (`ROLL_MOST` is 240: the real computer asks
   for up to 324, which was too quick on keys); loops in 16 s; off the ground in 352 m at 171 kt; touches down
   at 140 kt and stops in 621 m; the wheels fold away in 4 s. One tick of its flight costs about 0.3 ms.
+- The Mega Map is at Phase 1 of 3 since update 95 (7 December 2026): the land, the airport, the test area,
+  the roads, the forest and the console's `tp`. Still to come, each only after the owner has seen the phase
+  before it: Phase 2, the city (its ground is level and bare, with roads arriving at it); Phase 3, the
+  details (street lights, signs, guardrails, parked cars, benches, fences, power lines, a gas station,
+  hangars) and a full performance pass. He wants 200+ fps on High at 1440p anywhere on it (Ryzen 7 7800X3D,
+  RX 9070 XT), and after each phase the tests run, pictures, this file updated, the update published and an
+  honest report with the fps numbers.
+  Figures from `tools/test_mega.gd`. Frame rates on High at 2560 x 1440 (average / slowest 1% of frames):
+  airport 535 / 396, runway 490 / 375, the city's bare ground 366 / 301, test area 524 / 395, the junction
+  473 / 366, top of the Pass road 466 / 351, in the forest 409 / 322, in the F-16 round the map at Mach 0.9
+  361 / 272 and low along the runway at Mach 1 352 / 262. The GPU takes 1.6 to 2.5 ms a frame, for 100 to 300
+  draw calls and 0.6 to 1.6 million triangles. The map is built in about 2.5 s and has 287,000 trees. The
+  F-16 leaves the runway after 366 m with 2.6 km of it left, comes back through the gap in the mountains and
+  stops with 1.8 km left. Both cars drive every road from end to end without leaving it (Sports Car: the
+  5.5 km Pass road at 117 km/h on average; the dirt tracks at about 57), the pretend driver tapping W and
+  lifting off when the tail steps out: with W simply held through the bends the Drift Car spins, as it does
+  everywhere.
+  Rough edges: the land's heights are 4 m apart, so the banks beside a road are in facets and nothing smaller
+  than that is in the land; tree trunks are solid only within 85 m of a player or the camera
+  (`SOLID_REACH`), so a prop thrown further than that goes through the trees; there is no water; beyond the
+  mountains the land is level for ever; the map is green also while `WINTER` is on. The numbers, `tp` and
+  four players on this map were only tried with copies of the game on this PC.

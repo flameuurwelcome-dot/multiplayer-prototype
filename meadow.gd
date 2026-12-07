@@ -12,6 +12,8 @@ const CAMERA_STEP := 0.5
 const BLADES_EXTENT := 0.65
 
 var terrain: Node3D
+var extent := 353.0 # the Range's: no grass further than this from the middle of the map
+var grass_line := Vector2(34.0, 47.0) # nor above these heights
 var _detail := 2
 var _emitters: Array[GPUParticles3D] = []
 var _tiles: Array[Vector2i] = []
@@ -36,6 +38,8 @@ func _ready() -> void:
 		material.set_shader_parameter("region_size", map_size)
 		material.set_shader_parameter("region_map", _ground.get_region_map())
 		material.set_shader_parameter("vertex_spacing", _vertex_spacing)
+		material.set_shader_parameter("extent", extent)
+		material.set_shader_parameter("grass_line", grass_line)
 		var rid := material.get_rid()
 		RenderingServer.material_set_param(rid, "height_maps", _ground.get_height_maps_rid())
 		RenderingServer.material_set_param(rid, "control_maps", _ground.get_control_maps_rid())
