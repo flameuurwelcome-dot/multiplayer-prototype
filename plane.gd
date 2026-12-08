@@ -44,6 +44,7 @@ const SCENE := preload("res://scenes/props/plane.scn")
 # The other aeroplane, the F-16 (kind "jet"), has a script of its own. The game asks this
 # one about either: the functions it calls from outside pass a jet on to jet.gd.
 const Jet := preload("res://jet.gd")
+const Damage := preload("res://plane_damage.gd")
 
 const KIND := "plane"
 # Where the pilot sits (hips), the cabin floor, how far the seat leans back, where they
@@ -145,6 +146,61 @@ enum { WING, STABILISER, FIN }
 enum { NONE, AILERON_L, AILERON_R, FLAP, ELEVATOR, RUDDER }
 const CONTROLS := {"": NONE, "aileron_l": AILERON_L, "aileron_r": AILERON_R, "flap": FLAP, "elevator": ELEVATOR, "rudder": RUDDER}
 
+# ---- What breaks (plane_damage.gd). First the seven parts that can come off, then the
+# fuselage's three sections. For each: the strips of the lifting line it carries, the box of
+# the model it is (with one slanted side for the fin, which stands on a sloping tail cone),
+# the line it bends about, what it weighs, the controls on it, and `bears`: the energy (J)
+# it soaks up before it tears off or is crushed flat.
+# Weights: the real aeroplane's wing weighs 226 lb and its tail 57 lb (Roskam's table of
+# component weights), so each side's wing is 51 kg, 19 of it outside the strut.
+# Strength: it is certified to 3.8 g at 1089 kg (the handbook) and must not break below 1.5
+# times that, which is 30 kN of lift a side. The outer wing carries about a third of it and
+# folds after giving some 0.4 m (4 kJ); the root with its strut carries all of it over about
+# half a metre (14 kJ). The tail's and the fin's figures are sized from their areas the same
+# way. The nose is the engine's mount and cowl (30 kJ: it is crushed flat by a wall at about
+# 30 km/h), and the cabin's 150 kJ with it is the aeroplane meeting a wall at 90 km/h.
+const WRECK := {
+	"kind": "plane", "loose": 7, "reach": 6.6, "thick": 0.12, "seat": Vector3(-0.24, -0.39, 0.3), "propeller": "Propeller",
+	"fire": Vector3(0.0, -0.3, 0.4), "density": 720.0, "burns": 0.055, # petrol: kg/m3, and kg/m2 a second on a pool
+	"pieces": [
+		{"part": "wingtip", "side": "l", "on": 1, "strips": [0, 2], "kg": 19.0, "bears": 4000.0, "controls": [AILERON_L],
+			"box": [Vector3(-9.0, 0.15, -1.0), Vector3(-2.615, 0.8, 2.0)], "hinge": Vector3(-2.615, 0.45, 0.6)},
+		{"part": "wingroot", "whole": "wing", "side": "l", "on": -1, "strips": [3, 4], "kg": 32.0, "bears": 14000.0, "controls": [FLAP],
+			"box": [Vector3(-2.615, 0.15, -1.0), Vector3(-0.56, 0.8, 2.0)], "hinge": Vector3(-0.56, 0.42, 0.6)},
+		{"part": "wingtip", "side": "r", "on": 3, "strips": [9, 11], "kg": 19.0, "bears": 4000.0, "controls": [AILERON_R],
+			"box": [Vector3(2.615, 0.15, -1.0), Vector3(9.0, 0.8, 2.0)], "hinge": Vector3(2.615, 0.45, 0.6)},
+		{"part": "wingroot", "whole": "wing", "side": "r", "on": -1, "strips": [7, 8], "kg": 32.0, "bears": 14000.0, "controls": [FLAP],
+			"box": [Vector3(0.56, 0.15, -1.0), Vector3(2.615, 0.8, 2.0)], "hinge": Vector3(0.56, 0.42, 0.6)},
+		{"part": "tailplane", "side": "l", "on": -1, "strips": [12, 14], "kg": 7.0, "bears": 2500.0, "controls": [ELEVATOR],
+			"box": [Vector3(-9.0, -0.62, 4.15), Vector3(-0.18, -0.28, 6.0)], "hinge": Vector3(-0.18, -0.41, 4.8)},
+		{"part": "tailplane", "side": "r", "on": -1, "strips": [15, 17], "kg": 7.0, "bears": 2500.0, "controls": [ELEVATOR],
+			"box": [Vector3(0.18, -0.62, 4.15), Vector3(9.0, -0.28, 6.0)], "hinge": Vector3(0.18, -0.41, 4.8)},
+		{"part": "fin", "side": "", "on": -1, "strips": [18, 20], "kg": 9.0, "bears": 3000.0, "controls": [RUDDER],
+			"box": [Vector3(-0.14, -0.7, 2.2), Vector3(0.14, 1.4, 6.4)], "slant": Vector4(0.0, 1.0, 0.125, -0.36), "hinge": Vector3(0.0, -0.2, 4.6)},
+		{"part": "nose", "bears": 30000.0, "next": 8, "holds": ["engine", "prop"],
+			"box": [Vector3(-9.0, -9.0, -9.0), Vector3(9.0, 9.0, -0.7)], "squash": Vector4(0.0, 0.0, -1.0, -0.7)},
+		{"part": "cabin", "bears": 150000.0, "holds": ["glass"], "box": [Vector3(-9.0, -9.0, -0.7), Vector3(9.0, 9.0, 2.1)]},
+		{"part": "rear", "bears": 20000.0, "next": 8, "box": [Vector3(-9.0, -9.0, 2.1), Vector3(9.0, 9.0, 9.0)]},
+	],
+	# The model's collision shapes that span parts: [its name, the parts under it, the strips that never come off].
+	"shapes": [["Wing", [0, 1, 2, 3], [5, 6]], ["Stabiliser", [4, 5], []], ["Fin", [6], []]],
+	# The tanks, in the order _load() weighs them: the part each is in, and where the wing parts from the cabin.
+	"tanks": [
+		{"kg": 36.0, "inside": 3, "at": Vector3(1.12, 0.45, 0.6), "root": Vector3(0.6, 0.45, 0.6)},
+		{"kg": 36.0, "inside": 1, "at": Vector3(-1.12, 0.45, 0.6), "root": Vector3(-0.6, 0.45, 0.6)},
+	],
+}
+# The load (N, averaged over a tick) at which a leg folds: nose, left, right. A light
+# aeroplane's legs must take a drop at 1.2 times the hardest landing it is certified for
+# without failing (14 CFR 23.473 and 23.723: 2.6 m/s for this one, so 3.1); these are what
+# tools/test_plane.gd measures on each leg a little past that.
+const LEG_BEARS := [15000.0, 16500.0, 16500.0]
+const SEIZED := 4000.0 # N m: what stops the propeller of an engine that has struck the ground
+# How far into the ground a blade's tip has to reach (m) to count as a strike. An honest 0
+# would change a test of the undamaged aeroplane: braking hard in a turn at 24 kt, its nose
+# leg already lets the tip 7 cm into the runway.
+const STRIKE_DEPTH := 0.15
+
 # ---- The aeroplane's shape, worked out once from the model's facts.
 static var _count := 0
 static var _wing_count := 0
@@ -166,6 +222,8 @@ static var _foil := [] # each strip's section
 static var _blown := PackedByteArray() # could be in the slipstream
 static var _wash := PackedVector3Array() # the air each strip's vortex moves at each other strip, per unit of circulation
 static var _solve := PackedFloat32Array()
+static var _matrix := PackedFloat64Array() # what _solve undoes: kept for an aeroplane that has lost strips
+static var _part_of := {} # a torn-off part's kind -> the aeroplane it came off
 static var _hub := Vector3.ZERO
 static var _radius := 0.95
 static var _blade_at := PackedFloat32Array() # m from the hub
@@ -224,6 +282,22 @@ class Flight extends RefCounted:
 	var nap := 0.0
 	var slept_at := PackedFloat32Array([0.0, 0.0, 0.0])
 	var sound: PlaneAudio # not made on a computer with no screen
+	# Damage (plane_damage.gd fills these in). Nothing here is read until `hurt` is set.
+	var wreck: Damage.Wreck
+	var hurt := false
+	var reload := false # its weight or its strips have changed
+	var redraw := false
+	var lost := PackedByteArray() # each strip: 1 once its part is torn off
+	var keeps := PackedFloat32Array() # how much of its lift a crumpled strip still makes
+	var rough := PackedFloat32Array() # and the drag it adds
+	var jam := PackedFloat32Array([NAN, NAN, NAN, NAN, NAN, NAN]) # the angle each control is stuck at
+	var fuel := PackedFloat32Array([1.0, 1.0]) # how much of its fuel each tank still has
+	var dropped := [] # what has come off: [kg, where it was]
+	var folded := PackedByteArray([0, 0, 0]) # legs
+	var hardest := PackedFloat32Array([0.0, 0.0, 0.0]) # the heaviest load each leg has had, N
+	var engine_left := 1.0
+	var prop_bent := 0.0
+	var solve := PackedFloat32Array() # _solve without the strips it has lost
 
 
 static func is_plane(kind: String) -> bool:
@@ -232,6 +306,30 @@ static func is_plane(kind: String) -> bool:
 
 static func spec_of(kind: String) -> Dictionary:
 	return Jet.SPEC if kind == Jet.KIND else SPEC
+
+
+# The props that the parts torn off either aeroplane become (plane_damage.gd).
+static func is_part(kind: String) -> bool:
+	if _part_of.is_empty():
+		for part: String in Damage.part_kinds(WRECK):
+			_part_of[part] = KIND
+		for part: String in Damage.part_kinds(Jet.WRECK):
+			_part_of[part] = Jet.KIND
+	return _part_of.has(kind)
+
+
+static func build_part(prop: Node3D, kind: String, where: Transform3D, simulate: bool) -> Array:
+	if is_part(kind) and _part_of[kind] == Jet.KIND:
+		return Damage.build_part(prop, kind, where, simulate, Jet.SCENE, Jet.plan())
+	return Damage.build_part(prop, kind, where, simulate, SCENE, _plan())
+
+
+static func _plan() -> Damage.Plan:
+	if _count == 0:
+		var model := SCENE.instantiate()
+		_lay_out(model.get_meta(&"facts"))
+		model.free()
+	return Damage.plan_of(WRECK, _from, _to, _chord, _chord_way, _normal, _area)
 
 
 # A point given the way the maker gives them (inches aft of, right of and above their datum).
@@ -276,6 +374,12 @@ static func build(prop: Node3D, where: Transform3D, simulate: bool) -> Array:
 	d.shed.fill(0.0)
 	d.inflow.resize(_blade_at.size())
 	d.inflow.fill(0.0)
+	d.lost.resize(_count)
+	d.keeps.resize(_count)
+	d.keeps.fill(1.0)
+	d.rough.resize(_count)
+	d.wreck = Damage.build(plane, d, _plan())
+	prop.set_meta("wreck", d.wreck)
 	_load(plane, d)
 	if DisplayServer.get_name() != "headless":
 		d.sound = PlaneAudio.new()
@@ -292,6 +396,12 @@ static func _load(plane: RigidBody3D, d: Flight) -> void:
 	var weights := [[EMPTY, _station(EMPTY_AT)], [FUEL * 0.5, _station(TANK_AT)], [FUEL * 0.5, _station(TANK_AT * Vector3(1.0, -1.0, 1.0))]]
 	if d.occupied:
 		weights.append([PILOT, _station(PILOT_AT)])
+	if d.hurt:
+		# A burst tank has lost its fuel, and what has broken off has taken its weight with it.
+		weights[1][0] = FUEL * 0.5 * d.fuel[0]
+		weights[2][0] = FUEL * 0.5 * d.fuel[1]
+		for gone: Array in d.dropped:
+			weights.append([-float(gone[0]), gone[1]])
 	var mass := 0.0
 	var balance := Vector3.ZERO
 	for weight: Array in weights:
@@ -302,6 +412,8 @@ static func _load(plane: RigidBody3D, d: Flight) -> void:
 	for weight: Array in weights:
 		var off: Vector3 = weight[1] - balance
 		inertia += Vector3(off.y * off.y + off.z * off.z, off.x * off.x + off.z * off.z, off.x * off.x + off.y * off.y) * weight[0]
+	if d.hurt:
+		inertia = inertia.max(INERTIA * 0.2)
 	plane.mass = mass
 	d.mass = mass
 	plane.center_of_mass = balance
@@ -372,6 +484,7 @@ static func _lay_out(facts: Dictionary) -> void:
 			var foil: Dictionary = _foil[i]
 			matrix[i * _count + j] = (1.0 if i == j else 0.0) - 0.5 * _chord[i] * float(foil.slope) * _sweep[i] * moved.dot(_normal[i])
 	_solve = _inverse(matrix, _count)
+	_matrix = matrix
 
 	# Propeller blades: where the model has them, as wide as it draws them, pitched as the real one is.
 	var stations: Array = propeller.stations
@@ -491,6 +604,10 @@ static func fly(prop: Node3D, input: Array, parked: bool, delta: float) -> void:
 	if plane.freeze:
 		return
 	var d: Flight = prop.get_meta("flight")
+	# What it ran into on the last tick dents and breaks it (plane_damage.gd).
+	Damage.knocked(d.wreck)
+	if d.reload:
+		_take_damage(plane, d)
 	if d.occupied == parked:
 		d.occupied = not parked
 		_load(plane, d)
@@ -500,8 +617,25 @@ static func fly(prop: Node3D, input: Array, parked: bool, delta: float) -> void:
 			plane.sleeping = false
 		else:
 			_rest(d, plane, delta)
+			Damage.resting(d.wreck)
 			return
 	_step(d, plane, input, parked, delta)
+
+
+# Something has broken: what it weighs and where it balances have changed, and the strips
+# that are gone no longer lift, or bend the air round the others.
+static func _take_damage(plane: RigidBody3D, d: Flight) -> void:
+	d.reload = false
+	_load(plane, d)
+	var matrix := _matrix.duplicate()
+	for i in _count:
+		if d.lost[i] == 1:
+			d.bound[i] = 0.0
+			for j in _count:
+				matrix[i * _count + j] = 1.0 if i == j else 0.0
+				matrix[j * _count + i] = 1.0 if i == j else 0.0
+	d.solve = _inverse(matrix, _count)
+	plane.sleeping = false
 
 
 # Asleep on its wheels. Twice a second it feels for the ground, in case that has gone.
@@ -510,7 +644,7 @@ static func _rest(d: Flight, plane: RigidBody3D, delta: float) -> void:
 	if d.nap < 0.5:
 		return
 	d.nap = 0.0
-	var feet := _feel(plane, plane.global_basis.orthonormalized())
+	var feet := _feel(plane, plane.global_basis.orthonormalized(), d.folded)
 	for i in 3:
 		var squash: float = feet[i][0] if not feet[i].is_empty() else -1.0
 		if absf(squash - d.slept_at[i]) > 0.02:
@@ -518,13 +652,16 @@ static func _rest(d: Flight, plane: RigidBody3D, delta: float) -> void:
 
 
 # What is under each wheel: [how far it is squashed, where, the ground's slope, grip,
-# rolling drag, the ground's own speed] or nothing.
-static func _feel(plane: RigidBody3D, basis: Basis) -> Array:
+# rolling drag, the ground's own speed] or nothing. A leg that has folded stands on nothing.
+static func _feel(plane: RigidBody3D, basis: Basis, folded: PackedByteArray) -> Array:
 	var space := plane.get_world_3d().direct_space_state
 	var query := PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.ZERO, plane.collision_mask, [plane.get_rid()])
 	var up := basis.y
 	var found := []
 	for i in 3:
+		if folded[i] == 1:
+			found.append([])
+			continue
 		var foot := plane.global_position + basis * _foot[i]
 		query.from = foot + up * REACH
 		query.to = foot - up * 0.05
@@ -557,7 +694,7 @@ static func _step(d: Flight, plane: RigidBody3D, input: Array, parked: bool, dt:
 	var moving := velocity * basis
 	var swing := turning * basis
 	var density := 1.225 * exp(-maxf(center.y, 0.0) / 10300.0)
-	var feet := _feel(plane, basis)
+	var feet := _feel(plane, basis, d.folded)
 	var standing := 0
 	for i in 3:
 		if not feet[i].is_empty() and float(feet[i][0]) > 0.0:
@@ -592,6 +729,9 @@ static func _step(d: Flight, plane: RigidBody3D, input: Array, parked: bool, dt:
 	var h := dt / SUBSTEPS
 	var ahead := PackedVector3Array()
 	var side := PackedVector3Array()
+	var pressed := [0.0, 0.0, 0.0]
+	var gave := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]) # what each leg pushed and twisted the body with
+	var wrung := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
 	for i in 3:
 		if feet[i].is_empty():
 			ahead.append(Vector3.ZERO)
@@ -624,6 +764,7 @@ static func _step(d: Flight, plane: RigidBody3D, input: Array, parked: bool, dt:
 			if d.squash[i] > float(TRAVEL[i]):
 				weight += STOP * (d.squash[i] - float(TRAVEL[i])) + 8000.0 * maxf(closing, 0.0)
 			d.load[i] = weight
+			pressed[i] += weight
 			var kick := slope * (weight * h)
 			velocity += kick * inverse_mass
 			turning += inverse_inertia * arm.cross(kick)
@@ -646,8 +787,27 @@ static func _step(d: Flight, plane: RigidBody3D, input: Array, parked: bool, dt:
 			kick += grip
 			push += kick
 			twist += arm.cross(kick)
+			gave[i] += kick
+			wrung[i] += arm.cross(kick)
+	# A leg pressed harder than it bears folds (plane_damage.gd). In the tick it gives way it
+	# pushed back only as hard as it could bear, not as hard as a leg that held would have.
+	for i in 3:
+		var borne: float = pressed[i] / SUBSTEPS
+		d.hardest[i] = maxf(d.hardest[i], borne)
+		if borne > float(LEG_BEARS[i]) and d.wreck.armed:
+			var over := 1.0 - float(LEG_BEARS[i]) / borne
+			push -= gave[i] * over
+			twist -= wrung[i] * over
+			Damage.fold(d.wreck, i, feet[i][1])
 	plane.apply_central_impulse(push)
 	plane.apply_torque_impulse(twist)
+
+	# ---- What else breaks (plane_damage.gd). A propeller that reaches the ground is bent
+	# and stops the engine, and a wing or a tail that is about to meet more than it can bear
+	# is torn off before the collision.
+	if d.clear < 2.5 and d.spin > 20.0 and d.wreck.prop < 1.0:
+		_strike(d, plane, basis)
+	Damage.ahead(d.wreck, falling, dt)
 
 	d.airspeed = moving.length()
 	d.climb = plane.linear_velocity.y
@@ -663,6 +823,18 @@ static func _step(d: Flight, plane: RigidBody3D, input: Array, parked: bool, dt:
 			plane.sleeping = true
 	else:
 		d.still = 0.0
+
+
+# Has a blade reached the ground? (The lowest point of the disc, whichever way it leans.)
+static func _strike(d: Flight, plane: RigidBody3D, basis: Basis) -> void:
+	var down := Vector3.DOWN - basis.z * Vector3.DOWN.dot(basis.z)
+	if down.length_squared() < 0.04:
+		return
+	var hub := plane.global_position + basis * _hub
+	var query := PhysicsRayQueryParameters3D.create(hub, hub + down.normalized() * (_radius - STRIKE_DEPTH), plane.collision_mask, d.wreck.kin)
+	var hit := plane.get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty() and not hit.collider is CharacterBody3D:
+		Damage.strike(d.wreck, hit.position)
 
 
 # The pilot's hands and feet move the controls.
@@ -805,6 +977,10 @@ static func _propeller(d: Flight, moving: Vector3, swing: Vector3, balance: Vect
 			var wanted := 0.5 * (-arriving + sqrt(maxf(arriving * arriving + per, 0.0)))
 			var lag := 0.75 * _radius / maxf(arriving + absf(d.inflow[ring]), 4.0)
 			d.inflow[ring] += (wanted - d.inflow[ring]) * (1.0 - exp(-dt / lag))
+	if d.hurt and d.prop_bent > 0.0:
+		# Blades that are bent back push hardly any air.
+		force *= 1.0 - 0.85 * d.prop_bent
+		moment *= 1.0 - 0.85 * d.prop_bent
 	d.thrust = force.dot(NOSE)
 	d.shaft = -moment.dot(NOSE)
 	d.slip = 0.5 * (-arriving + sqrt(maxf(arriving * arriving + 2.0 * d.thrust / (density * PI * _radius * _radius), 0.0)))
@@ -825,6 +1001,13 @@ static func _propeller(d: Flight, moving: Vector3, swing: Vector3, balance: Vect
 		turns = STARTER - friction
 	else:
 		turns = -friction
+	if d.hurt and d.engine_left < 1.0:
+		# A crushed engine gives less, and one that has seized stops its propeller in a turn or two.
+		if d.engine_left < 0.3:
+			d.running = false
+			turns = -friction - SEIZED * (1.0 - d.engine_left / 0.3)
+		elif d.running:
+			turns = (turns + friction) * d.engine_left - friction
 	var was := d.spin
 	d.spin = maxf(d.spin + (turns - d.shaft) / ROTOR * dt, 0.0)
 	if not d.running and not d.occupied and d.spin < 3.0 and d.shaft > -friction:
@@ -844,6 +1027,13 @@ static func _air(d: Flight, moving: Vector3, swing: Vector3, balance: Vector3, d
 	var yoke := d.roll + AILERON_RIG
 	var turned := [0.0, yoke * deg_to_rad(AILERON_TRAVEL[1] if yoke > 0.0 else AILERON_TRAVEL[0]), -yoke * deg_to_rad(AILERON_TRAVEL[0] if yoke > 0.0 else AILERON_TRAVEL[1]),
 			deg_to_rad(d.flap), -d.stick * deg_to_rad(ELEVATOR_TRAVEL[0] if d.stick > 0.0 else ELEVATOR_TRAVEL[1]), d.pedal * deg_to_rad(RUDDER_TRAVEL)]
+	if d.hurt:
+		# A surface on a part that is crumpled stays where it was when that happened.
+		for control in range(1, 6):
+			if is_inf(d.jam[control]):
+				d.jam[control] = turned[control]
+			if not is_nan(d.jam[control]):
+				turned[control] = d.jam[control]
 	# The propeller's wake: a tube of faster, turning air that narrows as it speeds up.
 	var arriving := maxf(-moving.z, 0.0)
 	var whirl := 2.0 * d.shaft / (density * maxf(arriving + d.slip, 4.0) * PI * pow(_radius, 4.0)) * SWIRL_LEFT
@@ -871,6 +1061,8 @@ static func _air(d: Flight, moving: Vector3, swing: Vector3, balance: Vector3, d
 	var stalled := 0.0
 	var spare := 1.0
 	for i in n:
+		if d.hurt and d.lost[i] == 1:
+			continue # torn off
 		var air := -(moving + swing.cross(_mid[i] - balance))
 		if _blown[i] == 1 and d.slip != 0.0:
 			air += _slipstream(d, i, arriving, whirl)
@@ -905,6 +1097,9 @@ static func _air(d: Flight, moving: Vector3, swing: Vector3, balance: Vector3, d
 				maxf(deg_to_rad(foil.stall_down) + 0.65 * shift, 0.07), float(foil.drag) + _spoil[i] * slant * slant, -0.4 * shift)
 		want[i] = 0.5 * speed * _chord[i] * cut.x * lerpf(_sweep[i], 1.0, cut.w)
 		drag[i] = cut.y
+		if d.hurt:
+			want[i] *= d.keeps[i]
+			drag[i] += d.rough[i]
 		moment[i] = cut.z + _twist[i] * turn * works
 		if i < _wing_count:
 			var left := up + shift + deg_to_rad(foil.zero) - atan2(across, along)
@@ -917,11 +1112,12 @@ static func _air(d: Flight, moving: Vector3, swing: Vector3, balance: Vector3, d
 	# (a change in one changes the air at the others), and as fast as lift builds up.
 	var force := Vector3.ZERO
 	var torque := Vector3.ZERO
+	var solve := _solve if d.solve.is_empty() else d.solve
 	for i in n:
 		var row := i * n
 		var step := 0.0
 		for j in n:
-			step += _solve[row + j] * (want[j] - d.bound[j])
+			step += solve[row + j] * (want[j] - d.bound[j])
 		var grown := d.bound[i] + step * (1.0 - exp(-dt * quick[i] / (LAG_CHORDS * _chord[i])))
 		d.bound[i] = clampf(grown, -quick[i] * _chord[i] * 1.6, quick[i] * _chord[i] * 1.6)
 	for i in n:
@@ -1062,6 +1258,7 @@ static func animate(prop: Node3D, delta: float) -> void:
 		return
 	var d: Flight = prop.get_meta("flight")
 	var plane: RigidBody3D = prop.get_meta("bodies")[0]
+	Damage.animate(d.wreck, delta)
 	if plane.freeze:
 		d.blade = wrapf(d.blade + d.spin * delta, 0.0, TAU)
 		d.height = plane.global_position.y
@@ -1095,3 +1292,12 @@ static func animate(prop: Node3D, delta: float) -> void:
 	var arm := absf(_foot[2].x) - main.x
 	_hinged(d, "GearL", [[-main.x, main.y, main.z], [-main.x, main.y, main.z + 1.0]], -maxf(d.squash[1], 0.0) / arm)
 	_hinged(d, "GearR", [[main.x, main.y, main.z], [main.x, main.y, main.z + 1.0]], maxf(d.squash[2], 0.0) / arm)
+	if d.hurt:
+		# A folded leg: the nose leg back under the cowl, a main leg splayed out flat.
+		if d.folded[0] == 1:
+			var top := _point(hinges.NoseGear[0])
+			_hinged(d, "NoseGear", [[top.x, top.y, top.z], [top.x + 1.0, top.y, top.z]], -1.25)
+		if d.folded[1] == 1:
+			_hinged(d, "GearL", [[-main.x, main.y, main.z], [-main.x, main.y, main.z + 1.0]], -0.95)
+		if d.folded[2] == 1:
+			_hinged(d, "GearR", [[main.x, main.y, main.z], [main.x, main.y, main.z + 1.0]], 0.95)

@@ -72,14 +72,15 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `surfaces.gd` | What the ground under a tyre is (grip, which a car's tyre friction is multiplied by; rolling drag; loose or hard; which rolling noise; dust colour): from the Terrain3D paint, a `surface` meta on the object, or a word in its name such as "Ice" or "Gravel" |
 | `car_audio.gd`, `assets/audio/cars/`, `tools/prepare_engine_loops.py`, `tools/build_car_audio.py` | One car's engine, tyre and gearbox sounds on every computer. The engine is recordings of real cars (FlimLick put them in): eight loops for each car, at four revs (`LAYERS`), on and off the throttle; the two nearest revs are blended, pitched to the rev counter, and the throttle mixes the two takes. `prepare_engine_loops.py` cuts those loops from the Freesound originals (FFmpeg, NumPy, SciPy). The Blender-Python script synthesizes the rolling noise, reverse whine, gear change and turbo blow-off (the tyre squeal is a recording), and also the crash, breaking-glass and tyre-burst sounds that `sfx.gd` plays (`-- <folder> --only crash` makes just those) |
 | `scenes/props/car.scn`, `scenes/props/drift_car.scn`, `tools/build_cars.py`, `tools/build_cars.gd`, `assets/vehicles/`, `assets/vehicles/cars/` | The two car scenes, written by the builder scripts from two fan-made models with cabins that the open game Stunt Rally uses, wearing those models' own textures (`assets/vehicles/cars/`): a Lamborghini Veneno by hasapeta (CC BY) and a Subaru Impreza WRX STI by lubomircenovsky (CC BY-SA 3.0). The game only ever calls them Sports Car and Drift Car. Do not edit the scenes by hand; to rebuild, follow the three steps in the header of `build_cars.py` (download into a folder outside the project, Blender, then `build_cars.gd`). The scene has the steering wheel as a node of its own (`Steering`, turned by `Car.animate`) and each piece of glass knows its pane (windscreen, rear window, left, right, or a lamp cover that never breaks). The two shaders paint the body over the model's texture, light the lamps, bend the body and the glass with the structure's grid (that code is written out in both: keep them alike), wrinkle crumpled metal and crack the windows |
-| `plane.gd` | The Cessna 172 (kind `plane`): a plain `RigidBody3D` that the host flies from forces every tick, with no flying mode. Wing, tailplane and fin are 21 strips of a lifting line (lift, induced drag, the wing's wash on the tail, the stall and the spin all come out of one sum); a blade-element propeller with its slipstream; an engine; the fuselage; three sprung legs whose tyres grip by `surfaces.gd`. The keys are a pilot who only moves the yoke, pedals, throttle, flaps, brakes and trim wheel. While `Flight.careful` is on (always, in the game) that pilot keeps the wings where they were left, steadies the nose, eases a pull off before the wing stalls and trims forward when it flies too slowly. Its header says which numbers are measured from the model and which are the real aeroplane's |
+| `plane.gd` | The Cessna 172 (kind `plane`): a plain `RigidBody3D` that the host flies from forces every tick, with no flying mode. Wing, tailplane and fin are 21 strips of a lifting line (lift, induced drag, the wing's wash on the tail, the stall and the spin all come out of one sum); a blade-element propeller with its slipstream; an engine; the fuselage; three sprung legs whose tyres grip by `surfaces.gd`. The keys are a pilot who only moves the yoke, pedals, throttle, flaps, brakes and trim wheel. While `Flight.careful` is on (always, in the game) that pilot keeps the wings where they were left, steadies the nose, eases a pull off before the wing stalls and trims forward when it flies too slowly. Its header says which numbers are measured from the model and which are the real aeroplane's. `WRECK` is what `plane_damage.gd` breaks it by (what each part weighs and bears, where the fuel is, with the sources beside it) and `LEG_BEARS` what folds a leg; with parts gone it flies on the strips, the weight and the balance that are left |
 | `plane_audio.gd`, `assets/audio/plane/`, `tools/build_plane_audio.py` | The plane's sounds on every computer: three engine loops pitched to the revs, wind, wheel rumble and a stall horn. The Blender-Python script synthesizes them |
 | `scenes/props/plane.scn`, `tools/build_plane.py`, `tools/build_plane.gd`, `assets/vehicles/plane/` | The plane's scene, written by the builder scripts from FlightGear's Cessna 172P (GNU GPL v2; the licence is beside the textures). The Python script also measures what `plane.gd` flies it with (wing and tail strips, propeller blades, fuselage, wheels, hinges; kept on the body as the meta `facts`). Do not edit the scene by hand |
-| `jet.gd` | The F-16 (kind `jet`), flown by the host from forces every tick like the Cessna, with no flying mode: 29 strips of the same lifting line with the air's compressibility on top (more lift per degree towards Mach 1, less beyond it, the lift moving aft, wave drag), a slender-body fuselage, an F110 engine worked out from the air it swallows (ram pressure, the intake's shock, the afterburner, the nozzle), three sprung legs that fold away, and a flight computer: the stick asks for g, roll rate and no sideslip, and the computer moves the tailplanes, flaperons and rudder to get them, keeping the wing under 25 degrees to the air and the load under 9 g. It also works out where cloud forms (over the wings, in the tip vortices, the cone near Mach 1) from how far the air's pressure drops there. `plane.gd` hands a jet on to it (`Aircraft.Jet`), so the rest of the game treats it as a plane |
+| `jet.gd` | The F-16 (kind `jet`), flown by the host from forces every tick like the Cessna, with no flying mode: 29 strips of the same lifting line with the air's compressibility on top (more lift per degree towards Mach 1, less beyond it, the lift moving aft, wave drag), a slender-body fuselage, an F110 engine worked out from the air it swallows (ram pressure, the intake's shock, the afterburner, the nozzle), three sprung legs that fold away, and a flight computer: the stick asks for g, roll rate and no sideslip, and the computer moves the tailplanes, flaperons and rudder to get them, keeping the wing under 25 degrees to the air and the load under 9 g. It also works out where cloud forms (over the wings, in the tip vortices, the cone near Mach 1) from how far the air's pressure drops there. `plane.gd` hands a jet on to it (`Aircraft.Jet`), so the rest of the game treats it as a plane. It has a `WRECK` and `LEG_BEARS` of its own |
 | `jet_effects.gd`, `jet_mist.gdshader`, `jet_flame.gdshader` | What that looks like on every computer: mist streaming back over the wings, the strakes' vortex ropes, lines from the wing tips that stay in the air behind it, the cloud cone, and the afterburner's flame with its shock diamonds and light |
 | `jet_audio.gd`, `assets/audio/jet/`, `tools/build_jet_audio.py` | The jet's sounds on every computer, late by the time sound takes to arrive: it remembers where the jet was for 14 s and plays the engine where the sound now reaching the camera was made, with Doppler. A jet coming faster than sound is silent until its shock passes, and then the boom plays. The Blender-Python script synthesizes the whine, roar, afterburner and boom with `build_plane_audio.py`'s functions |
 | `scenes/props/jet.scn`, `tools/build_jet.py`, `tools/build_jet.gd`, `assets/vehicles/jet/` | The jet's scene, written by the builder scripts from FlightGear's F-16 (GNU GPL v2 or later; the licence and the authors are beside the textures). The Python script also measures what `jet.gd` flies it with and how each piece of the undercarriage folds away (kept on the body as the meta `facts`). Do not edit the scene by hand |
-| `props.gd`, `prop_effects.gd` | Spawned physics props (ragdoll, crate, ball, basketball, cars and the wheels that come off them, the plane, the jet, bomb, nuke, pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, the plane's pilot, pickups, hoops and scores, bomb blasts and the nuke's shockwave; the explosion, mushroom cloud (`nuke_cloud.gdshader`, `nuke_wave.gdshader`) and smoke effects |
+| `plane_damage.gd`, `plane_wreck.gdshader`, `plane_glass.gdshader` | Crash damage for both aeroplanes, decided by the host. Each is ten parts: the outer and the inner wing on each side, the two halves of the tailplane and the fin can come off; nose, cabin and rear are crushed. `ahead` sweeps the aeroplane's shapes along the coming step and works out a fast collision itself (a part that cannot bear the hit is torn off before it, anything else is stopped there and crushed); `knocked` dents it from the physics engine's slow contacts. Also folding legs, a bent propeller, broken glass, burst tanks, fires, the pilot's knock-out and the state that is sent (`pack`: 48 bytes and 11 for each fire). The header says how each is worked out. The two shaders draw a wreck from the model's own meshes: parts that are gone are left out, crushed ones squashed and wrinkled, bent ones swung about their hinge, and soot blackens what burns |
+| `props.gd`, `prop_effects.gd` | Spawned physics props (ragdoll, crate, ball, basketball, cars and the wheels that come off them, the plane, the jet and the parts that come off those, bomb, nuke, pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, the plane's pilot, pickups, hoops and scores, bomb blasts and the nuke's shockwave; the explosion, mushroom cloud (`nuke_cloud.gdshader`, `nuke_wave.gdshader`) and smoke effects, and a fuel fireball and a fuel fire that burns down (`fireball`, `fire`) |
 | `furniture_props.gd` | Furniture catalog entries, GLB models and compound collision shapes for each prop |
 | `prop_models.gd`, `tools/build_props.py` | Scanned Poly Haven props (wooden crate, cardboard box, barrel, propane tank, trash can, tyre, football, road barrier, floor sign, table, sofa): weight, collision shape and which ones explode. The Blender script downloads and converts them into `assets/props/`. Also builds the framed plain crate. |
 | `ragdoll_skin.gd`, `mannequin_look.gd` | Draws a ragdoll as the mannequin by moving its bones onto the eleven physics bodies each frame, and starts one in a character's current pose. The shell and joint materials shared by players, bots and ragdolls. |
@@ -160,6 +161,16 @@ Static layouts live in scenes. Scripts handle session state, input, animation an
   brakes and the speed brakes together. Twenty-six numbers ride along at the end of the pose (`Jet.state_of`),
   among them how much mist, tip trail and cone there is, so every computer draws the same cloud. Each
   computer works out for itself when the jet's sound and its boom reach its own camera (`jet_audio.gd`).
+- Aeroplane damage is the host's (`plane_damage.gd`). A part that comes off becomes a prop of its own, made by
+  the host with creator 0 as a car's wheel is: `wingtip_<plane>_<l or r>`, `wingroot_...`, `wing_...` (a whole
+  wing), `tailplane_...` and `fin_<plane>`, where `<plane>` is `plane` or `jet`. While an aeroplane's damage
+  changes the host sends all of it, at most ten times a second (`_plane_damage` carrying `PlaneDamage.pack`,
+  48 to 81 bytes; also for a torn-off wing that burns), and late joiners get it with the props. Each computer
+  burns the fires down by its own clock. The host has everyone play the crash and glass sounds and each
+  fireball (`_play_fireball`, as wide and as long as that much fuel burns), throws props and players back from
+  a fireball of more than 100 kg of fuel as a bomb does (`_push_from_blast`), and knocks the pilot out
+  (`_knock_out_pilot`: their health goes to 0 and their ragdoll drops beside the wreck). Nobody can get into a
+  destroyed aeroplane.
 - Bombs (kind `bomb`): the host sets one off when it hits something hard (contact plus a
   sudden velocity change; while held on the Gravity Gun only a sudden stop counts), not
   for 1 s after spawning or right after a Launcher/Hands push. `_explode_as_host` removes
@@ -272,16 +283,27 @@ has in memory, not what's on disk.
   kerbs; crashes into a parked car. Each crash prints what is left of the car, and a line starting `!!` says
   where a tyre burst or a wheel came off.
 - `tools/test_plane.gd` (headless, with `--fixed-fps 60`; after `--` give the parts to run: `ground`, `takeoff`,
-  `short`, `climb`, `cruise`, `stall`, `glide`, `roll`, `turn`, `keys`, `spin`, `landing`, `hands`; nothing
-  given runs them all, about ten minutes, and several copies can run side by side): a pretend pilot on a flat
-  runway of its own, printing what happened next to a real Cessna 172's book figures. `stall` and `spin`
-  switch the pilot's care off (`Flight.careful`) to reach the wing's real stall; `short` and `keys` fly it
-  the way a player does, with S held.
+  `short`, `climb`, `cruise`, `stall`, `glide`, `roll`, `turn`, `keys`, `spin`, `landing`, `hands`, and the
+  crashes `legs`, `pole`, `dive`, `belly`, `torn`; nothing given runs them all, about twelve minutes, and
+  several copies can run side by side): a pretend pilot on a flat runway of its own, printing what happened
+  next to a real Cessna 172's book figures. `stall` and `spin` switch the pilot's care off (`Flight.careful`)
+  to reach the wing's real stall; `short` and `keys` fly it the way a player does, with S held. The crashes:
+  landings sinking 1 to 9 m/s, a wing into a concrete pole at 10, 60 and 100 kt, into the ground nose first at
+  45 to 140 kt, a landing on its belly, and a wing, half the tailplane or the fin taken off in flight. Each
+  prints what is left, and a line starting `!!` says when a part came off, a fireball went up or the pilot was
+  knocked out. The word `loads` adds the heaviest load each leg bore in every part (what `LEG_BEARS` was set
+  from). The first thirteen parts must print the same numbers after any change to the damage: an aeroplane
+  that has not been hit flies as it did before there was any.
 - `tools/test_jet.gd` (headless, with `--fixed-fps 60`; parts: `polar`, `ground`, `engine`, `takeoff`, `climb`,
-  `speed`, `high`, `turn`, `roll`, `slow`, `hang`, `loop`, `hands`, `gear`, `landing`; nothing given runs them
-  all, and several copies can run side by side): a pretend pilot in the F-16 on a flat runway of its own,
-  printing what happened next to the real aeroplane's figures and what one tick of its flight cost. `high`
-  flies for six minutes to reach Mach 2.
+  `speed`, `high`, `turn`, `roll`, `slow`, `hang`, `loop`, `hands`, `gear`, `landing`, and the crashes `legs`,
+  `scrape`, `pole`, `dive`, `wall`, `torn`; nothing given runs them all, and several copies can run side by
+  side): a pretend pilot in the F-16 on a flat runway of its own, printing what happened next to the real
+  aeroplane's figures and what one tick of its flight cost. `high` flies for six minutes to reach Mach 2. The
+  crashes: landings sinking 1 to 14 m/s, a landing with the wheels up, a wing tip into a pole at 15 kt and
+  along the runway at 250 kt, a wing into a pole at 150 and 400 kt, into the ground at 140 to 600 kt, into a
+  building at 40 to 450 kt, and a wing, a tailplane or the fin taken off in flight. `loads` and the `!!` lines
+  are as in the Cessna's test, and the first fifteen parts must print the same numbers after any change to
+  the damage.
 - `--test-bomb`: a bomb must survive lying still, a Launcher toss and being waved on the
   Gravity Gun, then go off when slammed down; prints how fast nearby props flew. Both play
   offline (no `--host` needed, so port 7777 can be in use by a copy of the game the owner is playing).
@@ -417,7 +439,7 @@ stay banked the way you leave them, and the pilot will not pull it into a stall,
 Taking off on the Range: spawn it at the east end of the grey test grid facing the spawn platform, F twice
 (flaps 20), hold Shift to full throttle, hold S. It is off the ground in about 125 m; then turn inside the
 valley as it climbs. The invisible walls at the map's edge do not stop a plane; the mountains do. Getting out
-in the air leaves it gliding with the engine off. It has no damage: it bounces off what it hits.
+in the air leaves it gliding with the engine off.
 F-16 (Q menu > Vehicles): E by the cockpit to get in or out. W pushes the nose down and S pulls it up: the
 stick asks for g, the computer gives up to 9 g and will not let the wing stall, so holding S is safe. A/D
 roll it (and steer the nose wheel on the ground), Z/C are the rudder pedals, Shift/Ctrl move the throttle,
@@ -431,7 +453,24 @@ platform hold Shift and S: it runs off the end of the grid at about 115 kt and c
 then ease off S and press G. Low down in afterburner it is through Mach 1 in seconds. A cloud cone forms
 round it near Mach 1, mist streams back over the wings and lines trail from the tips when it pulls hard at
 speed, a flame with shock diamonds comes out of the nozzle in afterburner, and whoever it passes faster
-than sound hears nothing until the boom. It has no damage: it stops dead against what it hits.
+than sound hears nothing until the boom.
+Aeroplanes break, the same for everyone. The Cessna is fragile. A wing that catches a pole, a tree or a
+building at flying speed is torn off: the outer part, beyond the strut, from a lighter hit, and the whole
+wing from a hard one or one inside the strut, with a ball of fire from its fuel tank and the wing left
+burning. At a walking pace the wing tip is only bent and the plane swings round what it caught. Touching down
+harder than about 3.5 m/s folds the nose leg and curls the propeller, which stops the engine; from 4.5 m/s
+all three legs fold and it slides on its belly. Flown into the ground it crumples from the nose back and the
+windows break; nose first from about 100 kt it is destroyed: wings and tail come off and the fuel goes up in a
+fireball 15 to 20 m wide. The F-16 is built for 9 g: a wing tip dragged along the runway, a landing with the
+wheels up and a slow knock leave it dented at most. Its legs fold from about 4.5 m/s of sink, a wing into a
+pole at 150 kt comes off, and flown into the ground or a building at speed it is destroyed in a fireball 70 m
+wide that throws props and players back as a bomb does, and the wreck burns for three minutes. An aeroplane
+with part of a wing gone rolls and goes down (the F-16's computer can hold it level while it is fast), one
+without its fin slews about. A hit that changes the cabin's speed by more than 12.8 m/s (46 km/h) knocks the
+pilot out: their body drops beside the wreck and they respawn as usual. Fires die down over two to three
+minutes and blacken what they burn. Nobody can get into a destroyed aeroplane: remove it and spawn another.
+A new aeroplane cannot break in its first three seconds, so dropping in from where it was spawned does not
+hurt it. Bullets and bombs do not damage aeroplanes.
 Explosive Barrel and Propane Tank (Q menu > Explosives): shoot one and it blows up; a blast sets off the others nearby.
 Bomb (Q menu): smack it into something (drop it, slam it with the Gravity Gun, launch it at
 a wall) and it blows everything nearby away.
@@ -610,6 +649,26 @@ the mountains the ground is level and endless.
 - Building the Mega Map's land: the engine's worker pool ran it three times slower than threads of its own
   (`_spread` in `mega_terrain.gd`), and a thread that reads the object's variables in its inner loop slows
   all the others down (hold them in locals first).
+- Godot's guard against tunnelling (`continuous_cd`) stops a fast body dead: when a shape moves more than
+  about a third of its own length in a step and something is in the way, the engine takes away all of the
+  body's speed, along the ground as well, just before it touches and without a contact to show for it. That is
+  why the F-16 used to stop dead against whatever it hit. An aeroplane has it switched off once its damage is
+  armed (`PlaneDamage.arm`) and `PlaneDamage.ahead` works fast collisions out itself.
+- Shape queries: `cast_motion` does not see what the shape already overlaps where it starts (it answers that
+  the way is clear), `get_rest_info` only answers for a shape that is really inside something (the sweep puts
+  it 4 cm in), and neither honours `add_collision_exception_with`: list the bodies in `exclude`
+  (`PlaneDamage.ignore`, `add_kin`).
+- An aeroplane's collision shapes are the model's own until its first part comes off (`_split` in
+  `plane_damage.gd`). Swapping them for a shape per part when it was spawned moved the Cessna's take-off
+  figures by a metre: its tail brushes the ground when S is held, and the new shapes were not quite the old.
+- The Q menu spawns a prop where the player aims, and with nothing within 15 m that is 4 m in front of the
+  camera, often a few metres up: an aeroplane drops in. That is why nothing breaks in its first three
+  seconds (`FRESH`).
+- Two `RefCounted` objects that hold each other are never freed (an aeroplane's `Flight` and its `Wreck`: the
+  wreck lets go when the body leaves the tree). The sign is `ObjectDB instances were leaked at exit` after a
+  test, with `RID allocations of type 'P12GodotShape3D' were leaked` when they held shapes.
+- A test that puts an aeroplane somewhere in one go must call `PlaneDamage.forget` on its wreck, or the jump
+  in speed is taken for a crash (`send()` in the two tests; `props.gd` does it for pushes and blasts).
 
 ## Status (keep this short and current)
 
@@ -633,8 +692,8 @@ the mountains the ground is level and endless.
   `assets/audio/SOURCES.md`); apart from the tyre squeal, the rest of their sounds are synthesized. `ENGINE_DB` and its neighbours in
   `car_audio.gd` set the mix.
   The crash, glass and tyre-burst sounds were only measured for loudness and clipping.
-- The plane has only been flown on one PC (host and guest side by side). It has no damage, working gauges,
-  fuel or passenger seats, and its stall horn has not been heard in a test. The Range has no runway: the test
+- The plane has only been flown on one PC (host and guest side by side). It has no working gauges, fuel use
+  or passenger seats, and its stall horn has not been heard in a test. The Range has no runway: the test
   grid is the only flat strip and the valley is about 700 m across. Its sounds were measured (loudness, pitch
   against the revs, no clipping), not judged by ear. Figures from `tools/test_plane.gd` with one pilot (817 kg;
   the book's are for 1089 kg): 123 kt flat out at 2750 rpm (book 123), climbs 5.5 m/s at 76 kt (book 3.7), the
@@ -676,9 +735,9 @@ the mountains the ground is level and endless.
   model is CC BY-SA, so the changed copy in the game is too. In first person the driver's own body is not
   drawn, so the seat he sits on shows. A player wearing a tall imported model has its head through the
   roof; the mannequin fits.
-- The F-16 has only been flown on one PC (host and guest side by side). It has no damage, weapons, fuel use
-  or working instruments, its pilot walks away from any crash, and its sounds were measured (the delay, the
-  Doppler shift, when the boom arrives), not judged by ear. The Range is too small for it: the terrain ends
+- The F-16 has only been flown on one PC (host and guest side by side). It has no weapons, fuel use or
+  working instruments, and its sounds were measured (the delay, the Doppler shift, when the boom arrives),
+  not judged by ear. The Range is too small for it: the terrain ends
   512 m from the centre with only cloud beyond, and it gets there in seconds; there is no runway. The Flat
   Test Map has the room (it takes off there in about 390 m). Figures from
   `tools/test_jet.gd` (10.7 t with its pilot): in afterburner Mach 1.29 at 300 m (real 1.2) and 2.13 at 11 km
@@ -687,6 +746,50 @@ the mountains the ground is level and endless.
   for 12 s; rolls 230 to 245 degrees a second, a full roll in 2 s (`ROLL_MOST` is 240: the real computer asks
   for up to 324, which was too quick on keys); loops in 16 s; off the ground in 352 m at 171 kt; touches down
   at 140 kt and stops in 621 m; the wheels fold away in 4 s. One tick of its flight costs about 0.3 ms.
+- Both aeroplanes break since update 98 (7 December 2026); the owner has not tried it yet. Before and after,
+  every number the two flying tests print for an aeroplane that is not hit was the same (97 and 191 lines).
+  What the parts bear is worked out, not measured: from the loads each aeroplane is certified or built for
+  (the Cessna 3.8 g and a landing sinking 2.6 m/s under 14 CFR 23, the F-16 9 g with full internal fuel and a
+  landing sinking 10 ft/s), typical weights of wings and tails, the fuel each really carries (the Cessna 43
+  US gallons of petrol in its two wing tanks, of which the game puts 36 kg in each; the F-16 7,000 lb of
+  kerosene in the fuselage and wings, of which the game puts 975 kg in each of two fuselage tanks) and how
+  fuel fires burn (a fireball 5.8 m wide and 0.45 s long for each cube root of a kilogram; pools burning
+  0.055 kg/m2 a second for petrol and 0.039 for kerosene). The sources are beside `WRECK` in `plane.gd` and
+  `jet.gd`. If he finds one too weak or too tough, the knobs are `bears` for each part there, `LEG_BEARS`,
+  and `SOAKS`, `HARD_HIT`, `KNOCK_OUT` and `MIST` in `plane_damage.gd`.
+  Figures from the tests, a pilot aboard. Cessna: lands sinking 3.1 m/s with nothing broken, 3.6 folds the
+  nose leg and bends the propeller, 4.5 folds all three, and at 9 the cabin is still at 92%; a wing tip into
+  a pole at 10 kt is bent (81%) and swings it round 63 degrees, at 60 kt the outer wing comes off and it
+  comes to rest 135 m on with its pilot all right, inside the strut at 60 kt or anywhere at 100 the whole
+  wing comes off with a fireball of 10 to 15 kg of fuel (12 to 14 m wide); into the ground at 40 degrees:
+  at 45 kt the nose is flat and the cabin at 81%, at 70 kt the windows break and the pilot is knocked out,
+  at 100 kt it is destroyed (18 kg of fuel in a fireball 15 m wide for 1.2 s; at 140 kt and 60 degrees 44 kg
+  and 21 m); a belly landing at 55 kt slides 238 m with the cabin at 98%; with the outer right wing gone at
+  96 kt it rolls over and falls at 63 m/s, with half the tailplane gone it still flies level, without its
+  fin it slews and sinks. F-16: lands sinking 3.7 m/s with nothing broken, all three legs fold at 4.5, and
+  the pilot is knocked out from 9; a wheels-up landing at 150 kt slides 679 m and leaves the rear at 98%; a
+  wing tip on the runway for 84 m at 250 kt leaves no mark and into a pole at 15 kt a dent (82%); a wing
+  into a pole at 150 kt comes off whole and it rolls into the ground, at 400 kt it loses the wing and flies
+  on; into the ground at 150 kt and 30 degrees it is a burning wreck with its nose flat (1115 kg of fuel in
+  a fireball 60 m wide for 4.7 s), at 300 kt and at 600 kt destroyed (1755 kg, 70 m, 5.4 s); into a
+  building at 40 kt the nose is flat and the pilot knocked out, at 200 kt and above destroyed; with a whole
+  wing gone at 420 kt the computer holds it level, at 230 kt it rolls and falls. A tick of the F-16's flight
+  costs 0.01 to 0.02 ms more than before, 0.22 to 0.37 ms while it crashes. A host, a guest in the Cessna's
+  seat and a late joiner on this PC all saw the same parts come off both aeroplanes, the same fires and the
+  same wrecks, and the guest was knocked out and left a body.
+  Rough edges: nobody has looked at it over the internet. The crumpling is a squash and a wrinkle of the
+  model's own mesh by part, not a grid as the cars have: a wreck's fuselage keeps its outline. Folded legs
+  disappear into the belly rather than lie beside it, the Cessna's wing strut and the bottom of its rudder
+  stay on the fuselage when the wing or the fin goes, and a control surface that is jammed may still be
+  drawn moving. Fire is for show: it does not hurt players, spread or set off explosive props. The pilot's
+  body appears beside the wreck, not in the seat. The first damage of a session makes the game stutter for
+  a moment while its shader is made. Bullets and bomb blasts do not damage aeroplanes (a blast still throws
+  them). A fast hit is stopped up to one tick's travel short of what it meets and finished by the engine's
+  own contact. A wreck slides a long way on level ground (the F-16's 480 m after a 300 kt crash): nothing
+  digs in. The Cessna's propeller only counts as striking the ground when its tip is 15 cm into it
+  (`STRIKE_DEPTH`): at the true radius the hard braked turn of the old ground test, which dips the tip 7 cm
+  into the runway, would have bent it and changed that test's numbers. The F-16 at 150 kt and 30 degrees is
+  a burning wreck but does not count as destroyed, so it can still be entered.
 - The Mega Map has all three of its phases since update 97 (7 December 2026): the land, the airport, the
   test area, the roads, the forest and the console's `tp` (update 95), the city (update 96), and the details
   with a performance pass (update 97). The owner has not said yet what he thinks of the details. He wants

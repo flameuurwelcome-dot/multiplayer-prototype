@@ -4,12 +4,15 @@ extends SceneTree
 ## happened, next to what a real Cessna 172 does. Run headless and as fast as it will go:
 ##   --headless --fixed-fps 60 --script res://tools/test_plane.gd
 ## After "--" give the parts to run: ground, takeoff, climb, cruise, stall, glide, roll,
-## turn, spin, landing, hands. Nothing given runs them all.
+## turn, spin, landing, hands, and the ones that break it: legs, pole, dive, belly, torn.
+## Nothing given runs them all. The word "loads" also prints the heaviest load each leg had.
 ## The pilot only ever does what a player can: the six things plane.gd's fly() is given.
+## A line starting "!!" says what broke. In the parts that only fly there must be none.
 
 const Aircraft := preload("res://plane.gd")
+const Damage := preload("res://plane_damage.gd")
 const KT := 0.514444
-const PARTS := ["ground", "takeoff", "short", "climb", "cruise", "stall", "glide", "roll", "turn", "keys", "spin", "landing", "hands"]
+const PARTS := ["ground", "takeoff", "short", "climb", "cruise", "stall", "glide", "roll", "turn", "keys", "spin", "landing", "hands", "legs", "pole", "dive", "belly", "torn"]
 
 var prop: Node3D
 var plane: RigidBody3D
@@ -19,6 +22,12 @@ var aboard := true
 var worst_g := 1.0
 var was := Vector3.ZERO
 var aim := NAN # where the pilot is holding the nose to keep a speed
+var loose := [] # the parts that have come off, each a prop of its own
+var things := [] # what a test has stood in the way
+var loads := false
+var out := false # the pilot has been knocked out
+var told := "nothing" # what was broken when that was last printed
+var tip := 9.0 # the least the propeller's tip has had under it, m
 
 
 func _initialize() -> void:
@@ -40,6 +49,7 @@ func run() -> void:
 	for word in OS.get_cmdline_user_args():
 		if word in PARTS:
 			parts.append(word)
+		loads = loads or word == "loads"
 	if parts.is_empty():
 		parts = PARTS
 	for part: String in parts:
@@ -55,6 +65,9 @@ func _tick() -> void:
 	if prop == null:
 		return
 	Aircraft.fly(prop, input, not aboard, 1.0 / 60.0)
+	broken()
+	var along := plane.global_basis.orthonormalized().z
+	tip = minf(tip, plane.to_global(Aircraft._hub).y - Aircraft._radius * sqrt(1.0 - along.y * along.y))
 	Aircraft.animate(prop, 1.0 / 60.0)
 	var now := plane.linear_velocity
 	worst_g = maxf(worst_g, absf(((now - was) * 60.0 + Vector3(0, 9.8, 0)).dot(plane.global_basis.y)) / 9.8)
@@ -69,14 +82,62 @@ func spawn(at := Vector3.ZERO) -> void:
 	prop.set_meta("bodies", bodies)
 	plane = bodies[0]
 	d = prop.get_meta("flight")
+	Damage.arm(d.wreck) # (in the game nothing breaks in an aeroplane's first three seconds)
 	input = [0.0, 0.0, 0.0, 0.0, 0, false]
 	aboard = true
 
 
 func scrap() -> void:
 	if prop:
+		if loads:
+			print("PLANE   (heaviest leg loads: %.0f %.0f %.0f N; the propeller's tip came within %.3f m of the ground)" % [d.hardest[0], d.hardest[1], d.hardest[2], tip])
+		tip = 9.0
 		prop.queue_free()
 		prop = null
+	for thing: Node in loose + things:
+		thing.queue_free()
+	loose.clear()
+	things.clear()
+
+
+# What the game's props.gd does with an aeroplane's damage: a part that comes off becomes a
+# body of its own. Says what broke.
+func broken() -> void:
+	for part: Node3D in loose:
+		Damage.drift(part.get_meta("bodies")[0])
+		Damage.animate(part.get_meta("wreck"), 1.0 / 60.0)
+	var events := Damage.take_events(d.wreck)
+	if events.is_empty():
+		return
+	for event: Array in events:
+		match event[0]:
+			"part":
+				var part := Node3D.new()
+				part.set_meta("kind", event[1])
+				root.add_child(part)
+				var bodies := Aircraft.build_part(part, event[1], event[2], true)
+				part.set_meta("bodies", bodies)
+				var body: RigidBody3D = bodies[0]
+				body.linear_velocity = event[3]
+				body.angular_velocity = event[4]
+				body.add_collision_exception_with(plane)
+				Damage.add_kin(d.wreck, body)
+				if float(event[5]) > 0.0:
+					Damage.light(part.get_meta("wreck"), event[5])
+				loose.append(part)
+				print("PLANE   !! %s comes off%s" % [event[1], " with %.0f kg of fuel burning on it" % event[5] if float(event[5]) > 0.0 else ""])
+			"fireball":
+				var kg: float = event[2]
+				print("PLANE   !! fireball: %.0f kg of fuel, %.0f m wide for %.1f s" % [kg, 5.8 * pow(kg, 1.0 / 3.0), 0.45 * pow(kg, 1.0 / 3.0)])
+			"out":
+				print("PLANE   !! the pilot is knocked out")
+				out = true
+				aboard = false # (the game drops them beside the wreck as a ragdoll)
+			"glass":
+				print("PLANE   !! the windows break")
+	if Damage.describe(d.wreck) != told:
+		told = Damage.describe(d.wreck)
+		print("PLANE   !! now: ", told)
 
 
 func wait(seconds: float) -> void:
@@ -627,3 +688,135 @@ func test_hands() -> void:
 		await wait(0.5)
 		nods += " %+.1f" % slide()
 	print(nods)
+
+
+# ---- The parts that break it
+
+# Something solid to fly into.
+func stand(shape: Shape3D, at: Vector3, called: String) -> void:
+	var body := StaticBody3D.new()
+	body.name = called
+	var holder := CollisionShape3D.new()
+	holder.shape = shape
+	body.add_child(holder)
+	body.position = at
+	root.add_child(body)
+	things.append(body)
+
+
+func pole(x: float, z: float) -> void:
+	var shape := CylinderShape3D.new()
+	shape.radius = 0.15
+	shape.height = 14.0
+	stand(shape, Vector3(x, 7.0, z), "Concrete pole")
+
+
+# In the air with its origin `height` m up, going at `speed` knots down a path `dive` degrees
+# below level and sinking `sink` m/s on top of that, its nose `pitch` degrees above the path.
+func send(height: float, speed: float, dive := 0.0, pitch := 0.0, sink := 0.0, lever := 0.0) -> void:
+	await airborne(height, speed, lever, pitch - dive)
+	plane.linear_velocity = Vector3(0, -sin(deg_to_rad(dive)) * speed * KT - sink, -cos(deg_to_rad(dive)) * speed * KT)
+	was = plane.linear_velocity
+	Damage.forget(d.wreck) # (put there, not flown there: this change of speed is not a crash)
+	worst_g = 1.0
+	out = false
+	told = "nothing"
+	d.hardest.fill(0.0)
+
+
+# Waits until it lies still, `longest` seconds at most.
+func settle(longest := 25.0) -> float:
+	var time := 0.0
+	var calm := 0
+	while time < longest and calm < 30:
+		await physics_frame
+		time += 1.0 / 60.0
+		calm = calm + 1 if plane.linear_velocity.length() < 0.3 and plane.angular_velocity.length() < 0.3 else 0
+	return time
+
+
+func left() -> String:
+	return "%s; the pilot is %s" % [Damage.describe(d.wreck), "knocked out" if out else "all right"]
+
+
+# Landings that are too hard. (It is certified to land sinking 2.6 m/s at its full weight,
+# and its legs must hold at 1.2 times that: 14 CFR 23.473 and 23.723.)
+func test_legs() -> void:
+	for sink: float in [1.0, 2.0, 2.6, 3.1, 3.6, 4.5, 6.0, 9.0]:
+		await send(1.42, 55.0, 0.0, 3.0, sink)
+		d.flap = 30.0
+		input[4] = 3
+		await wait(1.0)
+		input[5] = true
+		await settle()
+		print("PLANE   landing at 55 kt sinking %.1f m/s: heaviest leg loads %.0f %.0f %.0f N, %.1f g; broken: %s" % [sink, d.hardest[0], d.hardest[1], d.hardest[2], worst_g, left()])
+		scrap()
+
+
+# A wing into a concrete pole.
+func test_pole() -> void:
+	spawn(Vector3(0, 0, 0))
+	await wait(3.0)
+	pole(5.2, plane.global_position.z - 6.0)
+	plane.linear_velocity = Vector3(0, 0, -10.0 * KT)
+	var first := heading()
+	await wait(2.0)
+	input[5] = true
+	await settle()
+	print("PLANE   rolling at 10 kt, the right wing tip into a pole: swung round %.0f degrees; broken: %s" % [wrapf(heading() - first, -180.0, 180.0), left()])
+	scrap()
+	# [knots, how far right of the aeroplane's middle the pole stands (m), what that is]
+	for run: Array in [[60.0, 4.9, "outer right wing"], [60.0, 1.8, "right wing inside the strut"], [100.0, 4.9, "outer right wing"]]:
+		await send(6.0, run[0], 0.0, 3.0, 0.0, 0.6)
+		pole(run[1], -24.0)
+		for i in 150:
+			await physics_frame
+			if aboard:
+				hold_attitude(3.0)
+		print("PLANE   flying at %.0f kt, the %s into a pole. 2.5 s later, with the pilot holding against it: bank %+.0f, %.0f kt, %.1f m up" % [run[0], run[2], bank(), knots(), plane.global_position.y])
+		input = [0.0, 0.0, 0.0, 0.0, 0, true]
+		await settle()
+		print("PLANE     at rest %.0f m further on; broken: %s" % [-plane.global_position.z - 24.0, left()])
+		scrap()
+
+
+# Nose-first into the ground.
+func test_dive() -> void:
+	# [knots, degrees below level]
+	for run: Array in [[45.0, 10.0], [45.0, 40.0], [70.0, 40.0], [100.0, 40.0], [140.0, 60.0]]:
+		var into: float = run[0] * KT * sin(deg_to_rad(run[1]))
+		await send(5.0 + into * 0.3, run[0], run[1])
+		await settle()
+		print("PLANE   into the ground at %.0f kt, %.0f degrees nose down (%.0f m/s straight down); broken: %s" % [run[0], run[1], into, left()])
+		scrap()
+
+
+# With no legs to land on.
+func test_belly() -> void:
+	await send(1.6, 55.0, 0.0, 3.0, 1.0)
+	d.flap = 30.0
+	input[4] = 3
+	for leg in 3:
+		Damage.fold(d.wreck, leg, plane.global_position)
+	var took := await settle(40.0)
+	print("PLANE   landing at 55 kt on its belly (all three legs folded): slid %.0f m in %.1f s, %.1f g; broken: %s" % [-plane.global_position.z, took, worst_g, left()])
+
+
+# What it flies like with a part gone.
+func test_torn() -> void:
+	for run: Array in [[2, "the right wing outside the strut"], [3, "the whole right wing"], [4, "the left half of the tailplane"], [6, "the fin"]]:
+		await airborne(600.0, 95.0, 0.7)
+		for i in 180:
+			await physics_frame
+			hold_height(600.0)
+		var speed := knots()
+		Damage.tear(d.wreck, run[0], plane.linear_velocity, plane.angular_velocity)
+		var said := "PLANE   %s comes off at %.0f kt and the pilot tries to hold it level. Bank and height after each second:" % [run[1], speed]
+		for second in 8:
+			for i in 60:
+				await physics_frame
+				hold_height(600.0)
+			said += " %+.0f/%.0f" % [bank(), plane.global_position.y]
+		print(said)
+		print("PLANE     then: %.0f kt, falling %.1f m/s, yoke %+.2f to the side and %+.2f back, weighs %.0f kg" % [knots(), -plane.linear_velocity.y, d.roll, d.stick, plane.mass])
+		scrap()

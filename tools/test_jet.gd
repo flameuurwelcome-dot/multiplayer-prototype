@@ -5,12 +5,17 @@ extends SceneTree
 ##   --headless --fixed-fps 60 --script res://tools/test_jet.gd
 ## After "--" give the parts to run: polar (the air's forces at set angles, as a wind tunnel
 ## gives them), ground, engine, takeoff, climb, speed, high, turn,
-## roll, slow, loop, hands, gear, landing. Nothing given runs them all.
+## roll, slow, loop, hands, gear, landing, and the ones that break it: legs, scrape, pole,
+## dive, wall, torn. Nothing given runs them all. The word "loads" also prints the heaviest
+## load each leg had.
 ## The pilot only ever does what a player can: the six things jet.gd's fly() is given.
+## A line starting "!!" says what broke. In the parts that only fly there must be none.
 
 const Jet := preload("res://jet.gd")
+const Aircraft := preload("res://plane.gd")
+const Damage := preload("res://plane_damage.gd")
 const KT := 0.514444
-const PARTS := ["polar", "ground", "engine", "takeoff", "climb", "speed", "high", "turn", "roll", "slow", "hang", "loop", "hands", "gear", "landing"]
+const PARTS := ["polar", "ground", "engine", "takeoff", "climb", "speed", "high", "turn", "roll", "slow", "hang", "loop", "hands", "gear", "landing", "legs", "scrape", "pole", "dive", "wall", "torn"]
 
 var prop: Node3D
 var jet: RigidBody3D
@@ -23,6 +28,11 @@ var most_alpha := 0.0
 var most_slip := 0.0
 var spent := 0 # microseconds in Jet.fly, and how many ticks
 var ticks := 0
+var loose := [] # the parts that have come off, each a prop of its own
+var things := [] # what a test has stood in the way
+var loads := false
+var out := false # the pilot has been knocked out
+var told := "nothing" # what was broken when that was last printed
 
 
 func _initialize() -> void:
@@ -44,6 +54,7 @@ func run() -> void:
 	for word in OS.get_cmdline_user_args():
 		if word in PARTS:
 			parts.append(word)
+		loads = loads or word == "loads"
 	if parts.is_empty():
 		parts = PARTS
 	for part: String in parts:
@@ -66,6 +77,7 @@ func _tick() -> void:
 	Jet.fly(prop, input, not aboard, 1.0 / 60.0)
 	spent += Time.get_ticks_usec() - before
 	ticks += 1
+	broken()
 	Jet.animate(prop, 1.0 / 60.0)
 	most_g = maxf(most_g, d.load)
 	least_g = minf(least_g, d.load)
@@ -81,14 +93,61 @@ func spawn(at := Vector3.ZERO) -> void:
 	prop.set_meta("bodies", bodies)
 	jet = bodies[0]
 	d = prop.get_meta("flight")
+	Damage.arm(d.wreck) # (in the game nothing breaks in an aeroplane's first three seconds)
 	input = [0.0, 0.0, 0.0, 0.0, 1, false]
 	aboard = true
 
 
 func scrap() -> void:
 	if prop:
+		if loads:
+			print("JET   (heaviest leg loads: %.0f %.0f %.0f N)" % [d.hardest[0], d.hardest[1], d.hardest[2]])
 		prop.queue_free()
 		prop = null
+	for thing: Node in loose + things:
+		thing.queue_free()
+	loose.clear()
+	things.clear()
+
+
+# What the game's props.gd does with an aeroplane's damage: a part that comes off becomes a
+# body of its own. Says what broke.
+func broken() -> void:
+	for part: Node3D in loose:
+		Damage.drift(part.get_meta("bodies")[0])
+		Damage.animate(part.get_meta("wreck"), 1.0 / 60.0)
+	var events := Damage.take_events(d.wreck)
+	if events.is_empty():
+		return
+	for event: Array in events:
+		match event[0]:
+			"part":
+				var part := Node3D.new()
+				part.set_meta("kind", event[1])
+				root.add_child(part)
+				var bodies := Aircraft.build_part(part, event[1], event[2], true)
+				part.set_meta("bodies", bodies)
+				var body: RigidBody3D = bodies[0]
+				body.linear_velocity = event[3]
+				body.angular_velocity = event[4]
+				body.add_collision_exception_with(jet)
+				Damage.add_kin(d.wreck, body)
+				if float(event[5]) > 0.0:
+					Damage.light(part.get_meta("wreck"), event[5])
+				loose.append(part)
+				print("JET   !! %s comes off%s" % [event[1], " with %.0f kg of fuel burning on it" % event[5] if float(event[5]) > 0.0 else ""])
+			"fireball":
+				var kg: float = event[2]
+				print("JET   !! fireball: %.0f kg of fuel, %.0f m wide for %.1f s" % [kg, 5.8 * pow(kg, 1.0 / 3.0), 0.45 * pow(kg, 1.0 / 3.0)])
+			"out":
+				print("JET   !! the pilot is knocked out")
+				out = true
+				aboard = false # (the game drops them beside the wreck as a ragdoll)
+			"glass":
+				print("JET   !! the canopy breaks")
+	if Damage.describe(d.wreck) != told:
+		told = Damage.describe(d.wreck)
+		print("JET   !! now: ", told)
 
 
 func wait(seconds: float) -> void:
@@ -566,3 +625,179 @@ func test_landing() -> void:
 			if knots() < 2.0:
 				break
 	print("JET   stopped %.0f m after touching down at %.0f kt, %.1f s (real: about 800 m); on its wheels: %s, bank %.1f, hardest %.1f g" % [at.distance_to(jet.global_position), speed, time - touched, d.grounded, bank(), most_g])
+
+
+# ---- The parts that break it
+
+# Something solid to fly into.
+func stand(shape: Shape3D, at: Vector3, called: String) -> void:
+	var body := StaticBody3D.new()
+	body.name = called
+	var holder := CollisionShape3D.new()
+	holder.shape = shape
+	body.add_child(holder)
+	body.position = at
+	root.add_child(body)
+	things.append(body)
+
+
+func pole(x: float, z: float) -> void:
+	var shape := CylinderShape3D.new()
+	shape.radius = 0.15
+	shape.height = 14.0
+	stand(shape, Vector3(x, 7.0, z), "Concrete pole")
+
+
+# In the air with its origin `height` m up, going at `speed` knots down a path `dive` degrees
+# below level and sinking `sink` m/s on top of that, its nose `pitch` degrees above the path.
+func send(height: float, speed: float, dive := 0.0, pitch := 0.0, sink := 0.0, lever := 0.0, wheels := false) -> void:
+	spawn(Vector3(0, 1.8, 0))
+	await wait(0.1)
+	var pose := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(pitch - dive)), Vector3(0, height, 0))
+	jet.global_transform = pose
+	PhysicsServer3D.body_set_state(jet.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, pose)
+	jet.linear_velocity = Vector3(0, -sin(deg_to_rad(dive)) * speed * KT - sink, -cos(deg_to_rad(dive)) * speed * KT)
+	jet.angular_velocity = Vector3.ZERO
+	Damage.forget(d.wreck) # (put there, not flown there: this change of speed is not a crash)
+	d.turning = 1.0
+	d.power = clampf(lever / Jet.DETENT, 0.0, 1.0)
+	d.burn = clampf((lever - Jet.DETENT) / (1.0 - Jet.DETENT), 0.0, 1.0)
+	d.lever = lever
+	d.gear = 1.0 if wheels else 0.0
+	d.handle = d.gear
+	d.fresh = true
+	input[3] = lever
+	input[4] = 1 if wheels else 0
+	out = false
+	told = "nothing"
+	d.hardest.fill(0.0)
+	most_g = 1.0
+	least_g = 1.0
+
+
+# Waits until it lies still, `longest` seconds at most.
+func settle(longest := 60.0) -> float:
+	var time := 0.0
+	var calm := 0
+	while time < longest and calm < 30:
+		await physics_frame
+		time += 1.0 / 60.0
+		calm = calm + 1 if jet.linear_velocity.length() < 0.3 and jet.angular_velocity.length() < 0.3 else 0
+	return time
+
+
+func left() -> String:
+	return "%s; the pilot is %s" % [Damage.describe(d.wreck), "knocked out" if out else "all right"]
+
+
+# Landings that are too hard. (A land-based fighter's legs are built to take 10 feet a
+# second, 3 m/s, at landing weight.)
+func test_legs() -> void:
+	for sink: float in [1.0, 2.0, 3.0, 3.7, 4.5, 6.0, 9.0, 14.0]:
+		await send(1.95, 140.0, 0.0, 8.0, sink, 0.0, true)
+		await wait(1.5)
+		input[5] = true
+		await settle()
+		print("JET   landing at 140 kt sinking %.1f m/s: heaviest leg loads %.0f %.0f %.0f N, %.1f g; broken: %s" % [sink, d.hardest[0], d.hardest[1], d.hardest[2], most_g, left()])
+		scrap()
+
+
+# What it should shrug off.
+func test_scrape() -> void:
+	await send(1.95, 150.0, 0.0, 6.0, 1.5)
+	var took := await settle(120.0)
+	print("JET   landing at 150 kt with its wheels up, sinking 1.5 m/s: slid %.0f m in %.0f s, %.1f g; broken: %s" % [-jet.global_position.z, took, most_g, left()])
+	scrap()
+	spawn(Vector3(0, 0, 0))
+	await wait(3.0)
+	pole(4.3, jet.global_position.z - 8.0)
+	jet.linear_velocity = Vector3(0, 0, -15.0 * KT)
+	var first := heading()
+	await wait(2.5)
+	input[5] = true
+	await settle()
+	print("JET   rolling at 15 kt, the right wing tip into a pole: swung round %.0f degrees; broken: %s" % [wrapf(heading() - first, -180.0, 180.0), left()])
+	scrap()
+	# A wing tip dragged along the runway in a low pass.
+	await send(1.62, 250.0, 0.0, 3.0, 0.0, 0.6)
+	var pose := Transform3D(Basis(Vector3.FORWARD, deg_to_rad(20.0)) * Basis(Vector3.RIGHT, deg_to_rad(3.0)), Vector3(0, 1.62, 0))
+	jet.global_transform = pose
+	PhysicsServer3D.body_set_state(jet.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, pose)
+	Damage.forget(d.wreck)
+	var scraped := 0
+	for i in 240:
+		await physics_frame
+		if PhysicsServer3D.body_get_direct_state(jet.get_rid()).get_contact_count() > 0:
+			scraped += 1
+		hold_path(2.0, 0.0)
+	print("JET   a low pass at 250 kt with the right wing tip on the runway (for %.2f s, %.0f m of it); 4 s later: bank %+.0f, %.0f kt, %.0f m up; broken: %s" % [scraped / 60.0, scraped / 60.0 * 250.0 * KT, bank(), knots(), jet.global_position.y, left()])
+
+
+# A wing into a concrete pole.
+func test_pole() -> void:
+	# [knots, how far right of the jet's middle the pole stands (m), what that is]
+	for run: Array in [[150.0, 4.0, "outer right wing"], [150.0, 2.2, "inner right wing"], [400.0, 4.0, "outer right wing"]]:
+		await send(8.0, run[0], 0.0, 6.0 if run[0] < 200.0 else 1.5, 0.0, 0.6)
+		pole(run[1], -60.0)
+		for i in 180:
+			await physics_frame
+			if aboard:
+				hold_path(0.0, 0.0)
+		print("JET   flying at %.0f kt, the %s into a pole. 3 s later, with the pilot holding against it: bank %+.0f, %.0f kt, %.1f m up" % [run[0], run[2], bank(), knots(), jet.global_position.y])
+		input = [0.0, 0.0, 0.0, 0.0, 0, true]
+		await settle(90.0)
+		print("JET     at rest %.0f m further on; broken: %s" % [-jet.global_position.z - 60.0, left()])
+		scrap()
+
+
+# Nose-first into the ground.
+func test_dive() -> void:
+	# [knots, degrees below level]
+	for run: Array in [[140.0, 6.0], [150.0, 30.0], [300.0, 30.0], [600.0, 45.0]]:
+		var into: float = run[0] * KT * sin(deg_to_rad(run[1]))
+		await send(7.0 + into * 0.3, run[0], run[1])
+		await settle(90.0)
+		print("JET   into the ground at %.0f kt, %.0f degrees nose down (%.0f m/s straight down); broken: %s" % [run[0], run[1], into, left()])
+		scrap()
+
+
+# Into the side of a building.
+func test_wall() -> void:
+	var wall := BoxShape3D.new()
+	wall.size = Vector3(120.0, 60.0, 30.0)
+	spawn(Vector3(0, 0, 0))
+	await wait(3.0)
+	stand(wall, Vector3(0.0, 30.0, jet.global_position.z - 40.0), "Concrete building")
+	jet.linear_velocity = Vector3(0, 0, -40.0 * KT)
+	await wait(1.0)
+	input[5] = true
+	await settle()
+	print("JET   rolling at 40 kt into a building: broken: %s" % left())
+	scrap()
+	for speed: float in [200.0, 450.0]:
+		await send(25.0, speed, 0.0, 4.0 if speed < 300.0 else 1.5, 0.0, 0.6)
+		stand(wall, Vector3(0.0, 30.0, -120.0), "Concrete building")
+		await settle(40.0)
+		print("JET   flying at %.0f kt into a building: broken: %s" % [speed, left()])
+		scrap()
+
+
+# What it flies like with a part gone.
+func test_torn() -> void:
+	# [the part, in words, knots]
+	for run: Array in [[2, "the outer half of the right wing", 400.0], [3, "the whole right wing", 400.0], [3, "the whole right wing", 220.0], [4, "the left tailplane", 400.0], [6, "the fin", 400.0]]:
+		await airborne(3000.0, float(run[2]) * KT, 0.7 if run[2] > 300.0 else 0.45)
+		for i in 180:
+			await physics_frame
+			hold_height(3000.0)
+		var speed := knots()
+		Damage.tear(d.wreck, run[0], jet.linear_velocity, jet.angular_velocity)
+		var said := "JET   %s comes off at %.0f kt and the pilot tries to hold it level. Bank and height after each second:" % [run[1], speed]
+		for second in 8:
+			for i in 60:
+				await physics_frame
+				hold_height(3000.0)
+			said += " %+.0f/%.0f" % [bank(), jet.global_position.y]
+		print(said)
+		print("JET     then: %.0f kt, falling %.1f m/s, stick %+.2f to the side and %+.2f back, weighs %.0f kg" % [knots(), -jet.linear_velocity.y, d.roll, d.stick, jet.mass])
+		scrap()

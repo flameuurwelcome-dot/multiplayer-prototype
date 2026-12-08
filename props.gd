@@ -11,6 +11,7 @@ signal tool_received(tool_id: String) # the host handed us a tool we picked up (
 
 const Car := preload("res://car.gd")
 const Aircraft := preload("res://plane.gd")
+const PlaneDamage := preload("res://plane_damage.gd")
 const Items := preload("res://items.gd")
 const Furniture := preload("res://furniture_props.gd")
 const Sfx := preload("res://sfx.gd")
@@ -131,7 +132,7 @@ func _ready() -> void:
 
 
 func _is_known_kind(kind: String) -> bool:
-	return (KINDS.has(kind) or Car.is_car(kind) or Car.is_wheel(kind) or Aircraft.is_plane(kind) or kind == "bot_ragdoll" or Furniture.ITEMS.has(kind) or PropModels.DATA.has(kind)
+	return (KINDS.has(kind) or Car.is_car(kind) or Car.is_wheel(kind) or Aircraft.is_plane(kind) or Aircraft.is_part(kind) or kind == "bot_ragdoll" or Furniture.ITEMS.has(kind) or PropModels.DATA.has(kind)
 			or Items.pickup_kinds().has(kind)
 			or (kind.begins_with(CORPSE_PREFIX) and kind.trim_prefix(CORPSE_PREFIX).is_valid_int()))
 
@@ -229,6 +230,8 @@ func _enter_seat_as_host(peer_id: int, seat: String) -> void:
 		return
 	if not car and body.global_basis.y.dot(Vector3.UP) < 0.65:
 		return
+	if plane and (get_node(seat).get_meta("wreck") as PlaneDamage.Wreck).dead:
+		return # nobody gets into a wreck
 	_grabs.erase(peer_id)
 	_set_seat_as_host(seat, peer_id)
 
@@ -302,6 +305,99 @@ func _fly_planes(delta: float) -> void:
 			if sent[1] > 0.3: # the pilot stopped sending (lag or left): hands and feet off, levers where they were
 				input = [0.0, 0.0, 0.0, input[3], input[4], false]
 		Aircraft.fly(prop, input, not _occupants.has(prop.name), delta)
+		_tell_of_plane(prop)
+	# The parts that have come off them: the air slows each, and what burns on it burns down.
+	var now := Time.get_ticks_msec()
+	for prop in get_tree().get_nodes_in_group(&"plane_part_props"):
+		if prop.get_parent() != self or not prop.has_meta("bodies"):
+			continue
+		PlaneDamage.drift(_bodies_of(prop)[0])
+		if PlaneDamage.to_send(prop.get_meta("wreck"), now):
+			_plane_damage.rpc(prop.name, PlaneDamage.pack(prop.get_meta("wreck")))
+
+
+# Host: tells everyone what has just happened to an aeroplane (plane_damage.gd): a crash,
+# broken glass, a part coming off (which becomes a prop of its own, as a car's wheel does),
+# its fuel going up, its pilot knocked out; and, a few times a second while it changes,
+# how it is damaged.
+func _tell_of_plane(prop: Node3D) -> void:
+	var wreck: PlaneDamage.Wreck = prop.get_meta("wreck")
+	var now := Time.get_ticks_msec()
+	for event: Array in PlaneDamage.take_events(wreck):
+		match event[0]:
+			"crash":
+				if now >= int(prop.get_meta("next_crash", 0)):
+					prop.set_meta("next_crash", now + 130)
+					prop.set_meta("next_sound", now + 200)
+					_play_sound.rpc("car_crash", event[2], clampf(sqrt(float(event[1]) / 60000.0), 0.1, 1.0))
+			"glass":
+				_play_sound.rpc("glass_break", event[1], 1.0)
+			"part":
+				var part := _spawn_prop(event[1], event[2], 0)
+				if part:
+					var loose: RigidBody3D = _bodies_of(part)[0]
+					loose.linear_velocity = event[3]
+					loose.angular_velocity = event[4]
+					# (It starts where it was, inside the aeroplane's shape for one more step.)
+					loose.add_collision_exception_with(_bodies_of(prop)[0])
+					PlaneDamage.add_kin(wreck, loose)
+					part.set_meta("blast_at", now) # its own aeroplane's fireball does not throw it
+					if float(event[5]) > 0.0:
+						PlaneDamage.light(part.get_meta("wreck"), event[5])
+			"fireball":
+				prop.set_meta("blast_at", now)
+				_fuel_fireball(event[1], event[2])
+			"out":
+				_knock_out_pilot(prop, event[1])
+	if PlaneDamage.to_send(wreck, now):
+		_plane_damage.rpc(prop.name, PlaneDamage.pack(wreck))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _plane_damage(prop_name: String, damage: PackedByteArray) -> void:
+	var prop := get_node_or_null(prop_name)
+	if prop and prop.has_meta("wreck"):
+		PlaneDamage.unpack(prop.get_meta("wreck"), damage)
+
+
+# Host: `kg` of fuel thrown out as mist burns at once. A fireball of fuel is as wide as
+# 5.8 m times the cube root of its kilograms and burns for 0.45 s times the same (the
+# figures used for fuel fireballs in chemical-plant safety). A big one pushes what is near
+# it away as a bomb does, though less hard: it is a fire, not a detonation.
+func _fuel_fireball(where: Vector3, kg: float) -> void:
+	var wide := 5.8 * pow(kg, 1.0 / 3.0)
+	_play_fireball.rpc(where, wide, 0.45 * pow(kg, 1.0 / 3.0))
+	if kg > 100.0:
+		_push_from_blast(where, Vector2(minf(wide * 0.5, 30.0), BLAST_SPEED * 0.6), 0)
+
+
+@rpc("authority", "call_local", "reliable")
+func _play_fireball(where: Vector3, wide: float, seconds: float) -> void:
+	if not (where.is_finite() and is_finite(wide) and is_finite(seconds)):
+		return
+	Sfx.play(self, "boom", where, clampf(wide / 25.0, 0.5, 1.0))
+	PropEffects.fireball(self, where, clampf(wide, 1.0, 80.0), clampf(seconds, 0.2, 8.0))
+
+
+# Host: the cabin was hit harder than a person in it survives. The pilot drops out beside
+# the aeroplane as a ragdoll, going as fast as the wreck is.
+func _knock_out_pilot(prop: Node3D, moving: Vector3) -> void:
+	var peer_id: int = _occupants.get(prop.name, 0)
+	var player = get_node_or_null("../Players/%d" % peer_id) if peer_id != 0 else null
+	if player == null or player.health == 0:
+		return
+	var body: RigidBody3D = _bodies_of(prop)[0]
+	var stance := RagdollSkin.capture(player.footstep_skeleton)
+	var out: Vector3 = Aircraft.spec_of(kind_of(prop.name)).exit
+	combat.damage(player, 500) # (lets them out of the seat; a seated player leaves no body of their own)
+	if player_body(peer_id) != null:
+		return
+	drop_player_body(peer_id, Transform3D(Basis(Vector3.UP, body.global_basis.get_euler().y), body.to_global(out) + Vector3.UP * 0.9), moving, stance)
+	var fallen := player_body(peer_id)
+	if fallen:
+		fallen.set_meta("blast_at", Time.get_ticks_msec())
+		for part: RigidBody3D in _bodies_of(fallen):
+			part.add_collision_exception_with(body)
 
 
 # Host: tells everyone what has just happened to a car (a crash, a burst tyre, broken
@@ -984,6 +1080,8 @@ func _push_as_host(prop_name: String, velocity_change: Vector3, pusher := 1) -> 
 		ball.angular_velocity = velocity_change.cross(Vector3.UP).normalized() * 9.0
 	_sound_as_host("whoosh", prop, velocity_change.length() / MAX_PUSH_SPEED)
 	prop.set_meta("pushed_until", Time.get_ticks_msec() + 150) # a bomb goes off when it lands, not when thrown
+	if prop.has_meta("wreck"):
+		PlaneDamage.forget(prop.get_meta("wreck")) # (pushed, not hit: this change of speed breaks nothing)
 	for body in _bodies_of(prop):
 		body.sleeping = false
 		body.apply_central_impulse(velocity_change * body.mass)
@@ -1088,6 +1186,8 @@ func send_everything_to(peer_id: int) -> void:
 					_capture_prop_pose(prop), prop.get_meta("bomb_settings", Vector2.ZERO))
 			if Car.is_car(prop.get_meta("kind")) and Car.is_damaged(prop):
 				_car_damage.rpc_id(peer_id, prop.name, Car.damage_state(prop))
+			if prop.has_meta("wreck") and PlaneDamage.is_damaged(prop.get_meta("wreck")):
+				_plane_damage.rpc_id(peer_id, prop.name, PlaneDamage.pack(prop.get_meta("wreck")))
 	for seat in _occupants:
 		_set_seat_occupant.rpc_id(peer_id, seat, _occupants[seat])
 	for pair: Array in _welds:
@@ -1376,6 +1476,8 @@ func _physics_process(delta: float) -> void:
 	Car.draw_structures()
 	for prop in get_tree().get_nodes_in_group(&"plane_props"):
 		Aircraft.animate(prop, delta)
+	for prop in get_tree().get_nodes_in_group(&"plane_part_props"):
+		PlaneDamage.animate(prop.get_meta("wreck"), delta)
 	_send_model_chunks()
 
 
@@ -1551,6 +1653,8 @@ func _catch_tunneling(body: RigidBody3D, ground: Node) -> bool:
 			part.linear_velocity = Vector3(falling.x * 0.9, maxf(falling.y, 0.0), falling.z * 0.9)
 		return true
 	body.global_position = body.get_meta("above_ground")
+	if body.get_parent().has_meta("wreck"):
+		PlaneDamage.forget(body.get_parent().get_meta("wreck"))
 	var velocity := body.linear_velocity
 	body.linear_velocity = Vector3(velocity.x * 0.6, absf(velocity.y) * 0.25, velocity.z * 0.6)
 	return true
@@ -1624,6 +1728,12 @@ func _explode_as_host(bomb: Node) -> void:
 # is a player who is thrown by it but not hurt (the Admin Gun's owner).
 func blast_as_host(center: Vector3, blast: Vector2, effect_scale: float, immune := 0) -> void:
 	_play_explosion.rpc(center, effect_scale, immune != 0)
+	_push_from_blast(center, blast, immune)
+
+
+# What a blast does to the players, bots and props round it (an aeroplane's fuel going up
+# uses this too, with its own picture and sound).
+func _push_from_blast(center: Vector3, blast: Vector2, immune: int) -> void:
 	for child in get_node("../Players").get_children():
 		var player := child as CharacterBody3D
 		var distance := (player.global_position + Vector3.UP * 0.8 - center).length()
@@ -1690,6 +1800,8 @@ func _throw_prop(prop: Node, center: Vector3, middle: Vector3, strength: float, 
 		prop.set_meta("blast_fuse", Time.get_ticks_msec() + fuse) # chain reaction
 	_set_frozen_as_host(prop.name, false) # frozen things get blown loose too
 	var bodies := _bodies_of(prop)
+	if prop.has_meta("wreck"):
+		PlaneDamage.forget(prop.get_meta("wreck")) # (thrown, not hit: this change of speed breaks nothing)
 	var jointed := bodies.size() > 1
 	if jointed:
 		strength *= RAGDOLL_BLAST
@@ -1980,6 +2092,8 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 		prop.add_to_group(&"car_props")
 	elif Aircraft.is_plane(kind):
 		prop.add_to_group(&"plane_props")
+	elif Aircraft.is_part(kind):
+		prop.add_to_group(&"plane_part_props")
 	prop.set_meta("pose_slot", int(prop_name.trim_prefix("prop_")) % POSE_REFRESH_FRAMES)
 	add_child(prop)
 	var bodies := []
@@ -2025,6 +2139,9 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 			var world := get_parent().get_node_or_null("World")
 			for edge in world.find_children("MapEdge*", "StaticBody3D", false, false) if world else []:
 				(bodies[0] as RigidBody3D).add_collision_exception_with(edge)
+				PlaneDamage.ignore(prop.get_meta("wreck"), edge)
+		_ when Aircraft.is_part(kind):
+			bodies = Aircraft.build_part(prop, kind, where, simulate)
 		_:
 			var options_for_prop: Dictionary = PropModels.DATA.get(kind, Furniture.ITEMS.get(kind, {}))
 			var path: String = options_for_prop.get("scene", PROP_SCENES.get(kind, "res://scenes/props/%s.tscn" % kind))

@@ -68,6 +68,110 @@ static func blast(parent: Node, where: Vector3, size: float, minor := false) -> 
 	fade.tween_callback(effect.queue_free)
 
 
+# A fuel fireball `wide` m across that burns for `seconds` (props.gd works both out from
+# the fuel in it): the bomb's flash, fire and smoke, far bigger, slower and rising, and one
+# light. About a hundred particles whatever its size.
+static func fireball(parent: Node, where: Vector3, wide: float, seconds: float) -> void:
+	var camera := parent.get_viewport().get_camera_3d()
+	if camera and camera.global_position.distance_squared_to(where) > 3000.0 * 3000.0:
+		return
+	var effect := _effect_at(parent, where)
+	effect.name = "Fireball"
+	var flash := _emit(effect, 12, 0.14, 52.0, Vector2(2.5, 6.0), Vector3.ZERO,
+			Vector2(0.9, 2.6), [Color("#fff4c8"), Color("#ffb55dd0"), Color("#ff7b2d00")], 7.0, 0.25)
+	flash.draw_pass_1 = _plume_quad(true)
+	var fire := _emit(effect, 40, 0.58, 96.0, Vector2(5.0, 14.0), Vector3.UP * 1.6,
+			Vector2(1.0, 3.0), [Color.WHITE, Color("#ffffffe6"), Color("#ffffff00")], 11.0, 0.55)
+	fire.draw_pass_1 = _plume_quad(true)
+	var smoke := _emit(effect, 46, 3.4, 84.0, Vector2(2.8, 8.4), Vector3.UP * 0.9,
+			Vector2(1.25, 3.5), [Color("#ffffff00"), Color("#ffffffe8"), Color("#ffffff00")], 2.1, 0.70)
+	smoke.draw_pass_1 = _plume_quad(false)
+	var growth := Curve.new()
+	growth.add_point(Vector2(0.0, 0.45))
+	growth.add_point(Vector2(0.33, 0.8))
+	growth.add_point(Vector2(1.0, 1.0))
+	var expansion := CurveTexture.new()
+	expansion.curve = growth
+	smoke.process_material.scale_curve = expansion
+	# (The bomb's fire is about 5 m across and gone in half a second.)
+	var slow := clampf(0.5 / seconds, 0.08, 1.0)
+	for plume: GPUParticles3D in [flash, fire, smoke]:
+		plume.local_coords = true
+		plume.speed_scale = slow
+		plume.visibility_range_end = 3000.0
+	effect.scale = Vector3.ONE * (wide / 5.0)
+	var light := OmniLight3D.new()
+	light.light_color = Color("#ffb56d")
+	light.light_energy = 14.0
+	light.omni_range = wide * 4.0
+	effect.add_child(light)
+	var fade := effect.create_tween()
+	fade.tween_property(light, "light_energy", 0.0, seconds * 1.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	fade.tween_callback(light.queue_free)
+	fade.tween_interval(3.6 / slow)
+	fade.tween_callback(effect.queue_free)
+	effect.create_tween().tween_property(effect, "position:y", effect.position.y + wide * 0.7, seconds * 3.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+
+# A fuel fire `wide` m across on `body` at `at`: flames and a column of smoke that is left
+# behind as the body moves. fan() turns it up and down and put_out() ends it. `lit`: this
+# one carries the wreck's light. Forty-two particles.
+static func fire(body: Node3D, at: Vector3, wide: float, lit: bool) -> Node3D:
+	var effect := Node3D.new()
+	effect.name = "Fire"
+	effect.position = at
+	body.add_child(effect)
+	var size := clampf(wide, 1.2, 9.0)
+	var flames := _emit(effect, 22, 0.9, 26.0, Vector2(1.0, 2.6) * sqrt(size), Vector3.UP * 2.5,
+			Vector2(0.45, 1.0) * size, [Color.WHITE, Color("#ffffffe6"), Color("#ffffff00")], 0.8, size * 0.32)
+	flames.draw_pass_1 = _plume_quad(true)
+	var smoke := _emit(effect, 20, 5.0, 16.0, Vector2(1.6, 3.6) * sqrt(size), Vector3.UP * 0.8,
+			Vector2(0.9, 2.0) * size, [Color("#ffffff00"), Color("#ffffffd0"), Color("#ffffff00")], 0.25, size * 0.3)
+	smoke.draw_pass_1 = _plume_quad(false)
+	var growth := Curve.new()
+	growth.add_point(Vector2(0.0, 0.4))
+	growth.add_point(Vector2(1.0, 1.0))
+	var expansion := CurveTexture.new()
+	expansion.curve = growth
+	smoke.process_material.scale_curve = expansion
+	for plume: GPUParticles3D in [flames, smoke]:
+		plume.one_shot = false
+		plume.explosiveness = 0.0
+		plume.visibility_aabb = AABB(Vector3.ONE * -60.0, Vector3.ONE * 120.0)
+		plume.visibility_range_end = 1200.0
+		plume.restart()
+	var light: OmniLight3D = null
+	if lit:
+		light = OmniLight3D.new()
+		light.light_color = Color("#ff9a4d")
+		light.omni_range = 6.0 + size * 2.5
+		light.position = Vector3.UP * (size * 0.5 + 0.5)
+		light.distance_fade_enabled = true
+		light.distance_fade_begin = 220.0
+		light.distance_fade_length = 60.0
+		effect.add_child(light)
+	effect.set_meta(&"fire", [flames, smoke, light])
+	return effect
+
+
+# How hard a fire() burns, 0 to 1.
+static func fan(effect: Node3D, strength: float) -> void:
+	var made: Array = effect.get_meta(&"fire")
+	(made[0] as GPUParticles3D).amount_ratio = clampf(strength, 0.0, 1.0)
+	(made[1] as GPUParticles3D).amount_ratio = clampf(strength * 1.4, 0.0, 1.0)
+	if made[2] != null:
+		(made[2] as OmniLight3D).light_energy = 3.0 * strength
+
+
+static func put_out(effect: Node3D) -> void:
+	var made: Array = effect.get_meta(&"fire")
+	(made[0] as GPUParticles3D).emitting = false
+	(made[1] as GPUParticles3D).emitting = false
+	if made[2] != null:
+		(made[2] as OmniLight3D).queue_free()
+	effect.create_tween().tween_interval(5.5).finished.connect(effect.queue_free)
+
+
 # Points floating up from a basketball hoop.
 static func score(parent: Node, where: Vector3, text: String) -> void:
 	var label := Label3D.new()
