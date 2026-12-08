@@ -65,7 +65,15 @@ func _update_then_start() -> void:
 
 
 func _start_game() -> void:
-	get_tree().change_scene_to_file.call_deferred(MAIN_SCENE)
+	status_label.text = "Loading the game…"
+	await get_tree().process_frame
+	if ResourceLoader.load_threaded_request(MAIN_SCENE, "PackedScene") == OK:
+		while ResourceLoader.load_threaded_get_status(MAIN_SCENE) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await get_tree().process_frame
+		if ResourceLoader.load_threaded_get_status(MAIN_SCENE) == ResourceLoader.THREAD_LOAD_LOADED:
+			get_tree().change_scene_to_packed.call_deferred(ResourceLoader.load_threaded_get(MAIN_SCENE))
+			return
+	status_label.text = "Couldn’t load the game. Restart to try again."
 
 
 # ---------------------------------------------------------------------------

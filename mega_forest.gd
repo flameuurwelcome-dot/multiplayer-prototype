@@ -35,27 +35,37 @@ var _detailed := {} # Vector2i -> Node3D holding that block's cells
 var _queue: Array[Vector2i] = []
 var _solid := {} # Vector3i (block x, block z, cell) -> StaticBody3D
 var _trunk := CapsuleShape3D.new()
-var _lock := Mutex.new()
+var prepared := {}
 var _seen_from := Vector3.INF
+var _filling_detail := false
 var _camera_was := Vector3.INF
 var _speed := 0.0
 var _solid_wait := 0.0
 var _drawn := DisplayServer.get_name() != "headless"
 
 
-func _ready() -> void:
-	_trunk.radius = 0.16
-	_trunk.height = 3.9
+static func plan(ground: Land, seed_number: int) -> Dictionary:
 	var wanted: Array[Vector2i] = []
 	for region in Land.ACROSS * Land.ACROSS:
-		var flags := land.wooded[region]
+		var flags := ground.wooded[region]
 		for k in 64:
 			if flags[k] == 1:
 				@warning_ignore("integer_division")
 				wanted.append(Vector2i((region % Land.ACROSS) * 8 + k % 8, (region / Land.ACROSS) * 8 + k / 8))
 	var planted: Array = []
 	planted.resize(wanted.size())
-	Land._spread(_plant.bind(wanted, planted), wanted.size())
+	Land._spread(_plant.bind(wanted, planted, ground, seed_number, Mutex.new()), wanted.size())
+	return {"positions": wanted, "blocks": planted}
+
+
+func _ready() -> void:
+	_trunk.radius = 0.16
+	_trunk.height = 3.9
+	if prepared.is_empty():
+		prepared = plan(land, map_seed)
+	var wanted: Array[Vector2i] = prepared.positions
+	var planted: Array = prepared.blocks
+	prepared = {}
 	if _drawn:
 		Forest._prepare_meshes()
 	for i in wanted.size():
@@ -83,7 +93,7 @@ static func _mix(x: int, z: int, salt: int) -> int:
 
 # One block's trees (on a thread): each cell has ROWS x ROWS places, each a little off its
 # grid point, and a tree stands on those that fall in forest.
-func _plant(index: int, wanted: Array[Vector2i], planted: Array) -> void:
+static func _plant(index: int, wanted: Array[Vector2i], planted: Array, land: Land, map_seed: int, lock: Mutex) -> void:
 	var block := wanted[index]
 	@warning_ignore("integer_division")
 	var region := (block.y / 8) * Land.ACROSS + block.x / 8
@@ -144,9 +154,9 @@ func _plant(index: int, wanted: Array[Vector2i], planted: Array) -> void:
 			high = maxf(high, y)
 			count += 1
 	starts[CELLS * CELLS] = count
-	_lock.lock()
+	lock.lock()
 	planted[index] = {"trees": trees, "starts": starts, "picture": picture, "low": low, "high": high}
-	_lock.unlock()
+	lock.unlock()
 
 
 func _far_batch(at: Vector2i, block: Dictionary) -> MultiMeshInstance3D:
@@ -183,7 +193,7 @@ func _process(delta: float) -> void:
 	if at.distance_squared_to(_seen_from) > 20.0 * 20.0:
 		_seen_from = at
 		_choose_detail(at)
-	if not _queue.is_empty() and _speed < TOO_FAST:
+	if not _filling_detail and not _queue.is_empty() and _speed < TOO_FAST:
 		_fill_in(_queue.pop_front())
 
 
@@ -221,6 +231,7 @@ func _spot(block: Dictionary, tree: int) -> Transform3D:
 func _fill_in(at: Vector2i) -> void:
 	if _detailed.has(at) or not _blocks.has(at):
 		return
+	_filling_detail = true
 	var block: Dictionary = _blocks[at]
 	var holder := Node3D.new()
 	add_child(holder)
@@ -229,9 +240,16 @@ func _fill_in(at: Vector2i) -> void:
 	var starts: PackedInt32Array = block.starts
 	var variant: int = block.variant
 	var tree_bounds := Forest._pine_meshes[variant].get_aabb()
+	var deadline := Time.get_ticks_usec() + 1600
 	for cell in CELLS * CELLS:
 		if starts[cell + 1] == starts[cell]:
 			continue
+		if Time.get_ticks_usec() >= deadline:
+			await get_tree().process_frame
+			if not is_instance_valid(holder) or holder.is_queued_for_deletion():
+				_filling_detail = false
+				return
+			deadline = Time.get_ticks_usec() + 1600
 		var spots: Array[Transform3D] = []
 		for tree in range(starts[cell], starts[cell + 1]):
 			spots.append(_spot(block, tree))
@@ -254,6 +272,7 @@ func _fill_in(at: Vector2i) -> void:
 			batch.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 			batch.visibility_parent = batch.get_path_to(far)
 	far.visibility_range_begin = FAR_FROM
+	_filling_detail = false
 
 
 # Trunks are solid in the cells around every player (and the camera): a few hundred

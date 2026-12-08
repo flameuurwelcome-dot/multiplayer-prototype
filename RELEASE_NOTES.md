@@ -1,8 +1,5 @@
-Download the standalone ZIP for your platform under **Assets**, extract the whole ZIP, and launch Multiplayer Prototype. Both builds are for 64-bit PCs.
+The launcher and map selection load scene files in the background. On the first match of each launch, the loading screen prepares built-in weapon and prop graphics so the first hotbar switch and prop spawn have less work to do.
 
-- Windows: run `MultiplayerPrototype.exe`.
-- Linux: run `MultiplayerPrototype.x86_64`.
+The Mega Map now generates its terrain, roads, city layout, and forests on background threads. As you move, nearby tree detail is added over several frames.
 
-This is the first release with standalone downloads on GitHub. If you already have an older build, download the standalone ZIP once to switch to the new updater. Future updates are checked automatically when the game starts.
-
-Version 99 includes the Mega Map, the updated car physics, and crash damage and fire for the Cessna 172 and F-16. GitHub releases also carry the update package and its checksum manifest for the launcher.
+To get background loading from the launcher into the title screen, download and extract the new standalone ZIP for your platform. The running game's loading improvements also arrive through the automatic update.

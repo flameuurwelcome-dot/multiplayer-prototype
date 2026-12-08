@@ -32,6 +32,7 @@ const PROP_SCENES := {
 	"ball": "res://scenes/props/ball.tscn",
 	"resize_cube": "res://scenes/props/resize_cube.tscn",
 	"bomb": "res://scenes/props/bomb.tscn",
+	"nuke": "res://scenes/props/nuke.tscn",
 }
 const Player := preload("res://player.gd")
 const CORPSE_PREFIX := "corpse_" # a knocked-out player's ragdoll is the kind corpse_<peer ID>
@@ -81,6 +82,7 @@ const GRAB_TIMEOUT := 0.5 # stop pulling while updates are missing
 const MAX_PUSH_SPEED := 40.0 # fastest the Launcher can throw something (m/s)
 
 var session_rules := preload("res://session_rules.gd").DEFAULTS.duplicate()
+var _prop_scenes: Dictionary[String, PackedScene] = {}
 var combat: Node3D
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
@@ -111,6 +113,37 @@ var _flight_inputs := {} # (host only) aeroplane prop name -> [[pitch, roll, yaw
 var _shockwaves: Array[Dictionary] = [] # (host only) nuke blasts still spreading
 var _hoop_scores := {} # (host only) path of a hoop's ring -> points scored in it
 var _last_minor_boom := 0
+
+
+func prepare_scenes() -> void:
+	var paths := PROP_SCENES.values()
+	for entry: Dictionary in PropModels.DATA.values() + Furniture.ITEMS.values():
+		paths.append(entry.scene)
+	var pending: Array[String] = []
+	for path: String in paths:
+		if not _prop_scenes.has(path) and ResourceLoader.load_threaded_request(path, "PackedScene") == OK:
+			pending.append(path)
+	for path in pending:
+		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await get_tree().process_frame
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
+			_prop_scenes[path] = ResourceLoader.load_threaded_get(path)
+
+
+func prepare_rendering(view: SubViewport) -> void:
+	var scenes := Array(_prop_scenes.values())
+	scenes.append_array(Car.SCENES.values())
+	scenes.append_array([Aircraft.SCENE, Aircraft.Jet.SCENE])
+	for scene: PackedScene in scenes:
+		var model := scene.instantiate() as Node3D
+		model.process_mode = Node.PROCESS_MODE_DISABLED
+		for mesh: GeometryInstance3D in model.find_children("*", "GeometryInstance3D", true, false):
+			mesh.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+		view.add_child(model)
+		view.render_target_update_mode = SubViewport.UPDATE_ONCE
+		await RenderingServer.frame_post_draw
+		model.hide()
+		model.queue_free()
 
 
 func _ready() -> void:
@@ -2145,7 +2178,9 @@ func _create(prop_name: String, kind: String, where: Transform3D, simulate: bool
 		_:
 			var options_for_prop: Dictionary = PropModels.DATA.get(kind, Furniture.ITEMS.get(kind, {}))
 			var path: String = options_for_prop.get("scene", PROP_SCENES.get(kind, "res://scenes/props/%s.tscn" % kind))
-			var scene := load(path) as PackedScene
+			if not _prop_scenes.has(path):
+				_prop_scenes[path] = load(path) as PackedScene
+			var scene := _prop_scenes[path]
 			var body := scene.instantiate() as RigidBody3D
 			body.transform = where * body.transform
 			if not simulate:

@@ -37,19 +37,33 @@ var roads: Array[Dictionary] = []
 var build_ms := 0
 var city: Town
 var details: Details
+var prepared := {}
 
 var _terrain: Node3D
 var _slab_material := {}
 
 
+static func prepare_seed(seed_number: int) -> Dictionary:
+	if seed_number == 0:
+		seed_number = SEED
+	var map_roads := Layout.roads(seed_number)
+	var ground := Land.new(seed_number)
+	ground.shape()
+	Layout.profile(map_roads, ground.base_height)
+	ground.finish(map_roads)
+	var town := Town.plan(seed_number)
+	return {"roads": map_roads, "land": ground, "city": town,
+		"details": Details.plan(seed_number, town, map_roads, ground),
+		"forest": Woods.plan(ground, seed_number)}
+
+
 func _ready() -> void:
 	process_priority = 100 # after the players, whose script sets the camera's view distance every frame
 	var started := Time.get_ticks_msec()
-	roads = Layout.roads(map_seed)
-	land = Land.new(map_seed)
-	land.shape()
-	Layout.profile(roads, land.base_height)
-	land.finish(roads)
+	if prepared.is_empty():
+		prepared = prepare_seed(map_seed)
+	roads = prepared.roads
+	land = prepared.land
 	_lay_ground()
 	_lay_beyond()
 	_lay_roads()
@@ -58,6 +72,7 @@ func _ready() -> void:
 	city = Town.new()
 	city.name = "City"
 	city.map_seed = map_seed
+	city.made = prepared.city
 	add_child(city)
 	details = Details.new()
 	details.name = "Details"
@@ -65,13 +80,16 @@ func _ready() -> void:
 	details.roads = roads
 	details.land = land
 	details.city = city
+	details.made = prepared.details
 	add_child(details)
 	_place_markers()
 	var forest := Woods.new()
 	forest.name = "Forest"
 	forest.land = land
 	forest.map_seed = map_seed
+	forest.prepared = prepared.forest
 	add_child(forest)
+	prepared = {}
 	if DisplayServer.get_name() != "headless":
 		var meadow := Meadow.new()
 		meadow.name = "Meadow"

@@ -31,7 +31,7 @@ const THUMBNAILS := ["crate", "resize_cube", "ball", "donut", "bomb", "ragdoll",
 	"table", "sofa", "barrel", "propane_tank", "basketball", "plane", "jet"]
 const THUMBNAIL_SIZE := Vector2i(180, 116)
 const SHEET_COLUMNS := 4
-const SHEET_PATH := "res://assets/spawn_thumbnails.webp"
+const SHEET := preload("res://assets/spawn_thumbnails.webp")
 
 var settings
 var in_game := false
@@ -116,14 +116,9 @@ func _pickups(ids: Array) -> Array:
 
 
 func _load_icons() -> void:
-	if not ResourceLoader.exists(SHEET_PATH):
-		return
-	var sheet := load(SHEET_PATH) as Texture2D
-	if sheet == null:
-		return
 	for index in THUMBNAILS.size():
 		var icon := AtlasTexture.new()
-		icon.atlas = sheet
+		icon.atlas = SHEET
 		icon.region = Rect2(Vector2i(index % SHEET_COLUMNS, index / SHEET_COLUMNS) * THUMBNAIL_SIZE, THUMBNAIL_SIZE)
 		icon.filter_clip = true
 		_icons[THUMBNAILS[index]] = icon

@@ -135,6 +135,14 @@ const TOOL_SPEC := {
 	"left_curl": "fore", "right_curl": "pistol",
 }
 const TOOL_IDS := ["gravity", "launcher", "remover", "resizer", "welder"]
+const SURFACE_TEXTURES := {
+	"pistol": [preload("res://assets/guns/pistol_albedo.png"), preload("res://assets/guns/pistol_orm.png"), preload("res://assets/guns/pistol_normal.png")],
+	"shotgun": [preload("res://assets/guns/shotgun_albedo.png"), preload("res://assets/guns/shotgun_orm.png"), preload("res://assets/guns/shotgun_normal.png")],
+	"rifle": [preload("res://assets/guns/rifle_albedo.png"), preload("res://assets/guns/rifle_orm.png"), preload("res://assets/guns/rifle_normal.png")],
+	"sniper": [preload("res://assets/guns/sniper_albedo.png"), preload("res://assets/guns/sniper_orm.png"), preload("res://assets/guns/sniper_normal.png")],
+	"toolgun": [preload("res://assets/guns/toolgun_albedo.png"), preload("res://assets/guns/toolgun_orm.png"), preload("res://assets/guns/toolgun_normal.png")],
+}
+const ADMIN_ALBEDO := preload("res://assets/guns/admin_albedo.png")
 
 # Finger bends (radians at each of the three joints) for: index, middle, ring, pinky, thumb.
 const HAND_CURLS := {
@@ -192,6 +200,23 @@ static func model_for(id: String) -> GunModel:
 	var gun := GunModel.new()
 	gun.setup(id, spec, spec.scene.instantiate(), material_for(id))
 	return gun
+
+
+static func prepare_rendering(view: SubViewport) -> void:
+	var ids := DATA.keys()
+	ids.append_array(TOOL_IDS)
+	for id: String in ids:
+		var gun := model_for(id)
+		gun.process_mode = Node.PROCESS_MODE_DISABLED
+		for mesh: MeshInstance3D in gun.find_children("*", "MeshInstance3D", true, false):
+			mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		view.add_child(gun)
+		for first_person: bool in [false, true]:
+			gun.set_first_person(first_person)
+			view.render_target_update_mode = SubViewport.UPDATE_ONCE
+			await RenderingServer.frame_post_draw
+		gun.hide()
+		gun.queue_free()
 
 
 # The Multi-Tool's screen for one mode: the list of modes with that one lit. Drawn once
@@ -272,11 +297,12 @@ static func material_for(id: String) -> Material:
 	var base: String = spec.get("model", id)
 	var skin: String = spec.get("skin", base)
 	if not _materials.has(skin):
+		var maps: Array = SURFACE_TEXTURES[base]
 		var material := ORMMaterial3D.new()
-		material.albedo_texture = load("res://assets/guns/%s_albedo.png" % skin)
-		material.orm_texture = load("res://assets/guns/%s_orm.png" % base)
+		material.albedo_texture = ADMIN_ALBEDO if skin == "admin" else maps[0]
+		material.orm_texture = maps[1]
 		material.normal_enabled = true
-		material.normal_texture = load("res://assets/guns/%s_normal.png" % base)
+		material.normal_texture = maps[2]
 		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		_materials[skin] = material
 	return _materials[skin]

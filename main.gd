@@ -28,6 +28,7 @@ const ObjMenu := preload("res://obj_import_menu.gd")
 const AvatarMenuScene := preload("res://scenes/ui/avatar_import_menu.tscn")
 const AvatarMenu := preload("res://avatar_import_menu.gd")
 const RangeTerrain := preload("res://range_terrain.gd")
+const Guns := preload("res://guns.gd")
 const MAP_SCENES := {
 	"studio": "res://scenes/maps/studio.tscn",
 	"market": "res://scenes/maps/market_world.scn",
@@ -61,6 +62,8 @@ var _world_map := ""
 var _player_numbers := {} # peer ID -> the number the Esc menu and the console's "tp" know them by (the host is 1)
 var _next_player_number := 1
 var _loaded_maps: Dictionary[String, PackedScene] = {}
+var _gameplay_prepared := false
+var _map_tasks: Array[Thread] = []
 var _clock_sync_left := 12.0
 var game_version: String
 var settings # shared by the players and the pause menu (see settings.gd)
@@ -101,6 +104,12 @@ var _fps_mouse_motion_events := 0
 func _enter_tree() -> void:
 	# Set this before the authored title-stage children enter the rendering world.
 	get_tree().physics_interpolation = true
+
+
+func _exit_tree() -> void:
+	for task in _map_tasks:
+		task.wait_to_finish()
+	_map_tasks.clear()
 
 
 func _ready() -> void:
@@ -277,6 +286,14 @@ func _handle_launch_args() -> void:
 
 func _host(rules := {}) -> void:
 	_set_buttons_disabled(true)
+	if rules.is_empty():
+		rules = _host_draft
+	var prepared: Dictionary = await _prepare_map(rules)
+	if prepared.is_empty():
+		_set_buttons_disabled(false)
+		_set_status("Couldn’t load %s." % SessionRules.MAPS[rules.map])
+		return
+	await _prepare_gameplay()
 	_set_status("Finding your public address...")
 	# Must happen before the server opens, since it uses the same port.
 	var public_address: Dictionary = await online.find_public_address(PORT)
@@ -287,7 +304,7 @@ func _host(rules := {}) -> void:
 		_set_buttons_disabled(false)
 		_set_status("Couldn't host on port %d (error %d). Is another copy of the game already hosting?" % [PORT, err])
 		return
-	_apply_session(_host_draft if rules.is_empty() else rules)
+	_apply_session(rules, prepared)
 	multiplayer.multiplayer_peer = peer
 	_spawn_player(1) # the host is always ID 1
 	_enter_game("Hosting", "Getting a room code…")
@@ -325,6 +342,7 @@ func _on_join_pressed() -> void:
 
 func _join_with_code(code: String) -> void:
 	_set_buttons_disabled(true)
+	await _prepare_gameplay()
 	_set_status("Looking for room %s... (can take ~10 seconds)" % code)
 	var error: String = await online.join_room(code)
 	if not error.is_empty():
@@ -335,14 +353,16 @@ func _join_with_code(code: String) -> void:
 
 
 func _join(address: String) -> void:
+	_set_buttons_disabled(true)
+	await _prepare_gameplay()
 	online.compatibility_error = ""
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_client(address, PORT)
 	if err != OK:
+		_set_buttons_disabled(false)
 		_set_status("Couldn't start connecting (error %d)." % err)
 		return
 	multiplayer.multiplayer_peer = peer
-	_set_buttons_disabled(true)
 	_set_status("Connecting to %s ..." % address)
 
 
@@ -417,7 +437,15 @@ func _check_peer_version(id: int, data: PackedByteArray) -> void:
 		if not multiplayer.is_server() and id == 1:
 			var rules := SessionRules.validate(JSON.parse_string(payload.get_slice("\n", 1)))
 			if not rules.is_empty():
-				_apply_session(rules)
+				var peer := multiplayer.multiplayer_peer
+				var prepared: Dictionary = await _prepare_map(rules)
+				if multiplayer.multiplayer_peer != peer or not scene_multiplayer.get_authenticating_peers().has(id):
+					return
+				if prepared.is_empty():
+					online.compatibility_error = "Couldn’t load %s." % SessionRules.MAPS[rules.map]
+					scene_multiplayer.disconnect_peer(id)
+					return
+				_apply_session(rules, prepared)
 				_player_numbers[multiplayer.get_unique_id()] = maxi(payload.get_slice("\n", 2).to_int(), 2)
 				scene_multiplayer.complete_auth(id)
 				return
@@ -426,10 +454,10 @@ func _check_peer_version(id: int, data: PackedByteArray) -> void:
 	scene_multiplayer.disconnect_peer(id)
 
 
-func _apply_session(rules: Dictionary) -> void:
+func _apply_session(rules: Dictionary, prepared := {}) -> void:
 	session_rules = rules.duplicate()
 	props.session_rules = session_rules
-	_set_world(rules.map, int(rules.get("seed", 0)))
+	_set_world(rules.map, int(rules.get("seed", 0)), prepared)
 	atmosphere.configure(rules.hour, rules.cycle)
 	_clock_sync_left = 12.0
 
@@ -663,7 +691,78 @@ func _remove_all_players() -> void:
 # World
 # ---------------------------------------------------------------------------
 
-func _set_world(map_id: String, map_seed := 0) -> void:
+func _prepare_gameplay() -> void:
+	if _gameplay_prepared or DisplayServer.get_name() == "headless":
+		return
+	_set_status("Preparing props and weapons…")
+	await props.prepare_scenes()
+	# The renderer needs to submit a draw to finish some pipeline variants.
+	var view := SubViewport.new()
+	var viewport := get_viewport()
+	view.size = Vector2i(112, 80)
+	view.own_world_3d = true
+	view.msaa_3d = viewport.msaa_3d
+	view.use_taa = viewport.use_taa
+	view.scaling_3d_mode = viewport.scaling_3d_mode
+	view.screen_space_aa = viewport.screen_space_aa
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(view)
+	var camera := Camera3D.new()
+	camera.position = Vector3(0.25, 0.25, 1.7)
+	view.add_child(camera)
+	camera.look_at(Vector3.ZERO)
+	camera.make_current()
+	if RenderingServer.get_current_rendering_method() == &"forward_plus":
+		var environment := Environment.new()
+		environment.ssao_enabled = settings.ambient_occlusion
+		environment.ssil_enabled = settings.indirect_light
+		environment.ssr_enabled = settings.reflections
+		camera.environment = environment
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-40.0, 30.0, 0.0)
+	light.shadow_enabled = true
+	view.add_child(light)
+	await Guns.prepare_rendering(view)
+	_set_status("Preparing prop graphics…")
+	camera.position = Vector3(4, 3, 5)
+	camera.look_at(Vector3.ZERO)
+	await props.prepare_rendering(view)
+	view.queue_free()
+	_gameplay_prepared = true
+
+
+func _prepare_map(rules: Dictionary) -> Dictionary:
+	var map_id: String = rules.map
+	var path: String = MAP_SCENES[map_id]
+	_set_status("Loading %s…" % SessionRules.MAPS[map_id])
+	await get_tree().process_frame
+	if map_id in ["range", "mega"] and not RangeTerrain.ensure_available():
+		return {}
+	if not _loaded_maps.has(map_id):
+		if ResourceLoader.load_threaded_request(path, "PackedScene") != OK:
+			return {}
+		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await get_tree().process_frame
+		if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_LOADED:
+			return {}
+		_loaded_maps[map_id] = ResourceLoader.load_threaded_get(path)
+	var prepared := {"map": map_id}
+	if map_id == "mega":
+		var mega := load("res://mega.gd") as Script # already loaded with the map
+		var seed_number := int(rules.get("seed", 0))
+		_set_status("Generating Mega Map…")
+		var task := Thread.new()
+		if task.start(mega.prepare_seed.bind(seed_number)) != OK:
+			return {}
+		_map_tasks.append(task)
+		while task.is_alive():
+			await get_tree().process_frame
+		prepared.mega = task.wait_to_finish()
+		_map_tasks.erase(task)
+	return prepared
+
+
+func _set_world(map_id: String, map_seed := 0, prepared := {}) -> void:
 	if not MAP_SCENES.has(map_id):
 		map_id = "range"
 	if map_id == _world_map:
@@ -679,6 +778,8 @@ func _set_world(map_id: String, map_seed := 0) -> void:
 	world.name = "World"
 	if map_seed != 0 and "map_seed" in world:
 		world.map_seed = map_seed # a guest builds the map from the host's seed
+	if prepared.has("mega"):
+		world.prepared = prepared.mega
 	add_child(world)
 	atmosphere = world.get_node("Atmosphere")
 	settings.apply_graphics(get_viewport())
@@ -1012,6 +1113,7 @@ func _set_buttons_disabled(disabled: bool) -> void:
 	map_select.disabled = disabled
 	join_button.disabled = disabled
 	join_input.editable = not disabled
+	settings_button.disabled = disabled
 
 
 # Finds this computer's address on the local network (what a friend on the

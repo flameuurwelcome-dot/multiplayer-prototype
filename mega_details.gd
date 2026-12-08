@@ -657,7 +657,8 @@ func _ready() -> void:
 	_wire = ShaderMaterial.new()
 	_wire.shader = WIRE
 	_make_kit()
-	made = plan(map_seed, city.made, roads, land)
+	if made.is_empty():
+		made = plan(map_seed, city.made, roads, land)
 	_furnish_city()
 	_line_roads()
 	_build_station()

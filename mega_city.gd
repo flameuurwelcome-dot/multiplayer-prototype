@@ -557,7 +557,8 @@ func _ready() -> void:
 	var started := Time.get_ticks_usec()
 	var level: float = Layout.CITY.level
 	_middle = Layout.TOWN.get_center()
-	made = plan(map_seed)
+	if made.is_empty():
+		made = plan(map_seed)
 	_lay_streets(level)
 	_lay_walks(made.walks, level)
 	_raise_buildings(made, level)
