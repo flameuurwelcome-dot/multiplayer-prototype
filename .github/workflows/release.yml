@@ -54,7 +54,11 @@ jobs:
           done
           test -x builds/linux/MultiplayerPrototype.x86_64
           test -s builds/windows/MultiplayerPrototype.exe
-          builds/linux/MultiplayerPrototype.x86_64 --headless --quit-after 60
+          builds/linux/MultiplayerPrototype.x86_64 --headless --verbose --max-fps 60 --quit-after 720 > "$RUNNER_TEMP/launcher.log" 2>&1
+          if ! grep -q "Completed load for: 'res://main.tscn'" "$RUNNER_TEMP/launcher.log"; then
+            cat "$RUNNER_TEMP/launcher.log"
+            exit 1
+          fi
       - name: Publish release with its update assets
         env:
           GH_TOKEN: ${{ github.token }}
