@@ -17,6 +17,8 @@ func _get_name() -> String:
 
 	
 func _begin_customize_resources(platform: EditorExportPlatform, features: PackedStringArray) -> bool:
+	if not is_instance_valid(plugin.terrain):
+		return false # Headless export has no terrain selected in the editor.
 	# Godot caches exports based on this hash, so ensure we update on every version minimum
 	_hash = plugin.terrain.get_version()
 	for feat: String in features:

@@ -310,9 +310,8 @@ has in memory, not what's on disk.
   free-throw line and from beyond the arc. `tools/test_weapon_pose.gd` (headless): the hands stay on every grip.
   `tools/test_player_motion.gd` (headless): walking, stairs and the grab wrist.
 - The tests that take pictures use the saved settings (camera, player model). Headless tests set what they need.
-- Full builds can be exported from the command line with the editor closed:
-  `--headless --path . --export-release "Windows Desktop"` and `"Linux"`. The Terrain3D export plugin prints one
-  harmless `SCRIPT ERROR ... get_version` line.
+- Full builds can be exported from the command line with the editor closed using
+  `--headless --path . --export-release "Windows Desktop"` or `"Linux"`.
 - `--test-world` (not headless, e.g. `--path . --resolution 1280x720 -- --test-world`)
   checks ground collision and saves screenshots of the map and the tool HUD as
   `world_test_*.png` in `%APPDATA%\Godot\app_userdata\Multiplayer Prototype\`.
