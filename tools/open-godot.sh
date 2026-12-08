@@ -9,6 +9,8 @@ if ! command -v "$godot_bin" >/dev/null 2>&1; then
     exit 1
 fi
 
+python3 "$project_dir/tools/fetch_terrain3d.py"
+
 if [ "$#" -eq 0 ]; then
     set -- --editor
 fi

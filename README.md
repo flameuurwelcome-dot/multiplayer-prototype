@@ -2,9 +2,15 @@
 
 A multiplayer physics sandbox with two maps, Test Range and Wide Awake Market. Made with Godot 4.7.
 
-## Run it
-1. Open Godot, click **Import**, pick this folder's `project.godot`.
-2. Press **F5** (or the play button).
+## Download and play
+
+Download the Windows or Linux ZIP from [GitHub Releases](https://github.com/flameuurwelcome-dot/multiplayer-prototype/releases/latest). Extract the whole ZIP, then run `MultiplayerPrototype.exe` on Windows or `MultiplayerPrototype.x86_64` on Linux.
+
+## Run from source
+
+1. Run `python tools/fetch_terrain3d.py` (`python3` on Linux) to install the pinned Terrain3D libraries.
+2. Open Godot, click **Import**, and pick this folder's `project.godot`.
+3. Press **F5** (or the play button).
 
 On Linux, run `./tools/open-godot.sh` from the repository to open it in the editor. It looks for Godot 4.7.2 on your Desktop. Set `GODOT_BIN` to use an executable at a different path. To play straight from the terminal, run `./tools/open-godot.sh main.tscn`. It imports new assets before starting the game.
 
@@ -74,15 +80,11 @@ next 30 seconds, keep the camera still for a few seconds, move the mouse, then A
 Run `perf copy` after the report is ready to copy the results. A copy is saved as `focus-performance.txt`
 in the game's user data folder.
 
-## Updates (no need to resend the game)
-When the game starts, `boot.gd` checks this GitHub repo (`dist/version.json`). If there's a newer
-version it downloads `dist/update-<N>.zip` (just the game's scripts/scenes, a few KB), checks its
-SHA-256 fingerprint, and loads it on top of the original files. No internet = it just starts.
+## Updates
 
-To publish an update: bump the number in `version.txt`, run `python tools/make_update.py`, and push
-`dist/` to GitHub. Players get it the next time they launch (GitHub can take ~5 minutes to show it). Keep earlier update ZIPs so cached manifests still resolve.
-Can't be updated this way: `boot.gd` itself, project settings, the Godot engine version. Those need
-a new full download.
+The launcher checks the latest GitHub Release at startup, then downloads and verifies the update package for that version. Launchers from before v99 need one fresh standalone download. If a later update changes the launcher, project settings, or Godot version, its release notes will call for a new standalone download.
+
+To publish, commit the new `version.txt`, then push an annotated `vN` tag with the release notes. GitHub Actions builds and publishes the standalone ZIPs and update files as release assets.
 
 ## Files
 - `main.gd` builds the world and menu, and handles hosting/joining.

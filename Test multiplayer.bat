@@ -1,4 +1,6 @@
 @echo off
+python "%~dp0tools\fetch_terrain3d.py"
+if errorlevel 1 exit /b 1
 rem Opens two copies of the game side by side: one hosts, one joins it.
 rem The black console windows show any errors - send them to Claude if something breaks.
 set GODOT=%USERPROFILE%\Documents\Godot\Godot_v4.7.2-stable_win64_console.exe

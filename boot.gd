@@ -1,7 +1,7 @@
 extends Control
 
 ## The first thing that runs. It checks GitHub for a newer version of the game,
-## downloads it if there is one (just the small game files, not the whole engine),
+## downloads it if there is one, without downloading the whole engine,
 ## loads it on top of the original files, then starts the real game (main.tscn).
 ##
 ## Updates are zip files of the game's scripts/scenes. Godot loads them as a
@@ -13,8 +13,7 @@ extends Control
 ##
 ## Skipped when running inside the Godot editor, so development isn't affected.
 
-# Where update info lives (a public GitHub repo). Filled in when the repo is set up.
-const UPDATE_URL := "https://raw.githubusercontent.com/flameuurwelcome-dot/multiplayer-prototype/main/dist/"
+const RELEASES_URL := "https://github.com/flameuurwelcome-dot/multiplayer-prototype/releases/"
 
 const UPDATES_DIR := "user://updates/"
 const INSTALLED_FILE := "user://updates/installed.json"
@@ -26,7 +25,7 @@ var downloading: HTTPRequest
 
 func _ready() -> void:
 	_build_screen()
-	if OS.has_feature("editor") or UPDATE_URL.contains("/OWNER/"):
+	if OS.has_feature("editor"):
 		_start_game()
 		return
 	_update_then_start()
@@ -46,7 +45,7 @@ func _update_then_start() -> void:
 	var installed_version := int(installed.get("version", 0))
 
 	status_label.text = "Checking for updates..."
-	var manifest: Dictionary = await _fetch_json(UPDATE_URL + "version.json", 6.0)
+	var manifest: Dictionary = await _fetch_json(RELEASES_URL + "latest/download/version.json", 10.0)
 	var latest := int(manifest.get("version", 0))
 	if latest > maxi(built_in_version, installed_version):
 		var downloaded: bool = await _download_update(manifest)
@@ -90,9 +89,11 @@ func _fetch_json(url: String, timeout: float) -> Dictionary:
 
 
 func _download_update(manifest: Dictionary) -> bool:
-	var file_name := str(manifest.get("file", "")).get_file() # name only, no folders
+	var version := int(manifest.get("version", 0))
+	var file_name := "update-%d.zip" % version
 	var expected_sha256 := str(manifest.get("sha256", "")).to_lower()
-	if file_name.is_empty() or expected_sha256.is_empty():
+	if version <= 0 or manifest.get("file") != file_name or expected_sha256.length() != 64 \
+			or not expected_sha256.is_valid_hex_number():
 		return false
 
 	DirAccess.make_dir_recursive_absolute(UPDATES_DIR)
@@ -103,7 +104,8 @@ func _download_update(manifest: Dictionary) -> bool:
 	http.download_file = part_path
 	http.timeout = 120.0
 	add_child(http)
-	if http.request(UPDATE_URL + file_name) != OK:
+	# Pin the download to the manifest's tag so publishing a new release cannot change it.
+	if http.request(RELEASES_URL + "download/v%d/%s" % [version, file_name]) != OK:
 		http.queue_free()
 		return false
 	status_label.text = "Downloading update..."
@@ -124,7 +126,7 @@ func _download_update(manifest: Dictionary) -> bool:
 		DirAccess.remove_absolute(final_path)
 	if DirAccess.rename_absolute(part_path, final_path) != OK:
 		return false
-	_write_installed({"version": int(manifest.get("version", 0)), "file": file_name})
+	_write_installed({"version": version, "file": file_name})
 	_delete_old_updates(file_name)
 	return true
 

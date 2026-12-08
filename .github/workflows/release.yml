@@ -1,0 +1,60 @@
+name: Publish desktop release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GODOT_VERSION: 4.7.2
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Set up Godot and Terrain3D
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(cat version.txt)"
+          prefix="Godot_v${GODOT_VERSION}-stable"
+          url="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          curl -fsSL --retry 3 "$url/${prefix}_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
+          curl -fsSL --retry 3 "$url/${prefix}_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+          (
+            cd "$RUNNER_TEMP"
+            sha256sum --check <<'CHECKSUMS'
+          cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  godot.zip
+          f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  templates.tpz
+          CHECKSUMS
+          )
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          echo "GODOT_BIN=$RUNNER_TEMP/${prefix}_linux.x86_64" >> "$GITHUB_ENV"
+          templates="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$templates"
+          unzip -j "$RUNNER_TEMP/templates.tpz" 'templates/linux_release.x86_64' 'templates/windows_release_x86_64.exe' -d "$templates"
+          python3 tools/fetch_terrain3d.py
+      - name: Build and package
+        run: |
+          "$GODOT_BIN" --headless --import
+          python3 tools/make_update.py
+          mkdir -p builds/{linux,windows}
+          "$GODOT_BIN" --headless --export-release "Linux" "$PWD/builds/linux/MultiplayerPrototype.x86_64"
+          "$GODOT_BIN" --headless --export-release "Windows Desktop" "$PWD/builds/windows/MultiplayerPrototype.exe"
+          for platform in linux windows; do
+            test -s "builds/$platform/MultiplayerPrototype.pck"
+            (cd "builds/$platform" && zip -qr "../../dist/MultiplayerPrototype-$platform-x86_64.zip" .)
+          done
+          test -x builds/linux/MultiplayerPrototype.x86_64
+          test -s builds/windows/MultiplayerPrototype.exe
+          builds/linux/MultiplayerPrototype.x86_64 --headless --quit-after 60
+      - name: Publish release with its update assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest --notes-from-tag \
+            --title "Multiplayer Prototype $GITHUB_REF_NAME" \
+            dist/MultiplayerPrototype-linux-x86_64.zip dist/MultiplayerPrototype-windows-x86_64.zip \
+            "dist/update-${GITHUB_REF_NAME#v}.zip" dist/version.json

@@ -3,4 +3,9 @@
 # half-downloaded files
 *.part
 # exported builds
-builds/
+/builds/
+/dist/
+*.exe
+*.pck
+*.x86_64
+/addons/terrain_3d/bin/

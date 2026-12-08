@@ -222,39 +222,24 @@ To end Christmas, set `WINTER` to `false` in `world.gd`.
 
 ## How updates reach players (read before publishing)
 
-Players download a full build once. On every launch, `boot.gd` reads `dist/version.json`
-from this repo's `main` branch on raw.githubusercontent.com. If the version is higher than
-what they have, it downloads `update-N.zip`, checks its SHA-256 and loads it as a resource
-pack. It skips this when run from the editor.
+Players download the Windows or Linux ZIP from GitHub Releases and extract it. The launcher
+checks the latest release's `version.json`, downloads the tagged `update-N.zip`, verifies its
+SHA-256, and loads it as a resource pack. It skips this when run from the editor.
 
-To publish an update:
-1. Raise `version.txt` above both the current `version.txt` and the version in
-   `dist/version.json` on GitHub (FlimLick may have published one too).
-2. Open the project in the editor once so new assets are imported into `.godot/imported`.
-   The update zip needs that cache, and `.godot/` itself is gitignored.
-3. Run `python tools/make_update.py` from the project folder. Keep older update ZIPs available while GitHub caches their manifests.
-   It packs what is on disk, not what is committed: look at `git status` first. An open editor re-saves
-   `main.tscn`, `interface_theme.tres` and `assets/mannequin_grain.tres` in its own format when the game is
-   run from it; put the committed versions back (editor closed) or into the ZIP before publishing.
-4. Commit `version.txt` and `dist/`, then follow the push rule above.
+1. Raise `version.txt` above the latest published release and commit the change.
+2. Follow the fetch and push rule above, then push an annotated `vN` tag matching the version.
+   Write player-facing release notes in the tag annotation.
+3. The release workflow exports both desktop builds and attaches them, `update-N.zip`, and
+   `version.json` to the release. Check that all four assets are available. The ignored `dist/`
+   and `builds/` folders hold local export output.
 
-GitHub refuses any file over 100 MiB (104,857,600 bytes), and the update ZIP is the whole game, not only
-what changed: update 85 was 97.4 MiB. With the world textures stored VRAM Compressed the same game is
-88.4 MiB, most of it textures (about 48 MB) and models (about 28 MB). Import new world textures as VRAM
-Compressed, not Lossless: a 1k colour texture then takes about 0.5 MB of the ZIP instead of 1.5 to 2. A
-texture that only a headless import has seen stays Lossless (the editor switches it when it draws it in
-3D): set `compress/mode=2` and `detect_3d/compress_to=0` in its `.import`, delete its old file from
-`.godot/imported` and run `--headless --import`. Leave the guns' textures as they are: the sniper's
-surface map lost too much that way.
+On a fresh checkout, run `python tools/fetch_terrain3d.py` before opening or exporting the
+project. The launcher scripts and release workflow already do so. This fetches and verifies
+the pinned Terrain3D libraries that are included in desktop exports and update packages.
 
-Starting with v51 the update ships the pinned Terrain3D Windows and Linux x86-64 binaries.
-Existing builds load the matching binary from the verified update. Full exports bundle it
-via the addon.
-
-The updater cannot change `boot.gd`, `project.godot`, export settings or the Godot
-version. Changing any of those means exporting a new full build and sending it to
-players (Windows: `builds/windows/MultiplayerPrototype.exe`, Linux:
-`builds/linux/MultiplayerPrototype.x86_64`, zip the folder).
+Older launchers that checked the source repository's `dist/` folder need a fresh standalone
+download from GitHub Releases. Changes to `boot.gd`, `project.godot`, export settings, or the
+Godot version also require a fresh standalone download.
 
 Don't change these or updates break: script export mode **Text** in the presets, and
 `export/convert_text_resources_to_binary=false` in `project.godot`.

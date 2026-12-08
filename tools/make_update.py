@@ -1,9 +1,8 @@
 """Builds an update for the in-game updater (see boot.gd).
 
 Run from the project folder:  python tools/make_update.py
-It reads version.txt, zips the game files into dist/update-<version>.zip and
-writes dist/version.json, which players' games check on launch. Bump version.txt
-before running it for a new release.
+It builds the update ZIP and version.json release assets in the ignored dist/
+folder. Bump version.txt before running it for a new release.
 """
 import hashlib
 import json
