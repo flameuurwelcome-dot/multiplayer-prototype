@@ -78,6 +78,7 @@ func _init(map_seed: int) -> void:
 	for x: float in Layout.LINKS:
 		_concrete.append(Rect2(x - Layout.LINK_WIDTH * 0.5, Layout.TAXIWAY.end.y, Layout.LINK_WIDTH,
 			Layout.RUNWAY.position.y - Layout.TAXIWAY.end.y))
+	_concrete.append_array(Layout.town_paved())
 
 
 # Does `work` for every number below `count`, on as many threads as the processor has.

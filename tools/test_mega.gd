@@ -5,24 +5,30 @@ extends SceneTree
 ## After "--" give the parts to run: land (the same seed gives the same land twice, another
 ## seed another), roads (every road and place has its own surface under it and no ground
 ## showing through), cars (each car driven along two paved back roads and a dirt track with
-## real key presses, the player in the seat, so the trees near it are solid), jet (the F-16
+## real key presses, the player in the seat, so the trees near it are solid), city (the same
+## city from the same seed, nothing built on a street, clear streets, solid buildings and
+## kerbs, and each car driven through town), jet (the F-16
 ## takes off from the runway, flies a circuit out through the gap in the mountains and lands
 ## back on it). "car" or "drift_car" keeps the cars part to one car, and a road's name
-## (Pass, West, HillTrack ...) to that road. Nothing given runs those four, about ten minutes;
+## (Pass, West, HillTrack ...) to that road. Nothing given runs those five, about a quarter of an hour;
 ## several copies can run side by side.
 ##
 ## "fps" is run on its own and with a window, at the size to measure:
 ##   --resolution 2560x1440 --position 6000,200 --script res://tools/test_mega.gd -- fps High
 ## It stands at each place and turns right round, then rides the F-16 round the map at Mach 0.9
-## and low along the runway at Mach 1, and prints the frame rates. The graphics preset named
-## (High unless another is) is used for the run only, not saved.
+## and low along the runway at Mach 1, then across the city and round it, and prints the frame
+## rates. The graphics preset named (High unless another is) is used for the run only, not
+## saved; "noocc" leaves the city's occluders off, to see what they are worth, and "nocity"
+## takes the city away. "only" and the names of spots measures just those; "only legs" just
+## the F-16's four legs.
 
 const Layout := preload("res://mega_layout.gd")
 const Land := preload("res://mega_terrain.gd")
+const City := preload("res://mega_city.gd")
 const Car := preload("res://car.gd")
 const Jet := preload("res://jet.gd")
 const KT := 0.514444
-const PARTS := ["land", "roads", "cars", "jet"]
+const PARTS := ["land", "roads", "city", "cars", "jet"]
 const EXTRA := ["fps"]
 const DRIVEN := ["Pass", "West", "HillTrack"]
 
@@ -129,7 +135,7 @@ func test_roads() -> void:
 				checked += 1
 				var found := str(hit.collider.name) if hit else "nothing"
 				# A road's end lies on the road it joins or on a slab, which is as good.
-				if not (found.begins_with("Road") or found in ["AirportConcrete", "TestArea"]):
+				if not (found.begins_with("Road") or found in ["AirportConcrete", "TestArea", "CityStreets"]):
 					wrong += 1
 					if first_wrong == "":
 						first_wrong = "%s at (%.0f, %.0f), %.2f m %s the road" % [found, spot.x, spot.y,
@@ -148,6 +154,217 @@ func test_roads() -> void:
 		print("MEGA   place %-8s (%.0f, %.1f, %.0f): %s" % [place_name, spot.x, spot.y, spot.z,
 				("%.2f m above %s" % [spot.y - hit.position.y, hit.collider.name]) if hit else "!! nothing under it"])
 	print("MEGA   %d spots on %d roads" % [total, world.roads.size()])
+
+
+# ---- The city
+
+# The ground a part of a building covers.
+func footprint(solid: Dictionary) -> Rect2:
+	match solid.shape:
+		City.BOX:
+			return solid.rect
+		City.ROUND:
+			var reach: Vector2 = maxf(solid.wide, solid.narrow) * solid.stretch
+			return Rect2(solid.at - reach, reach * 2.0)
+	var covered := Rect2(solid.points[0].x, solid.points[0].z, 0.0, 0.0)
+	for point: Vector3 in solid.points:
+		covered = covered.expand(Vector2(point.x, point.z))
+	return covered
+
+
+# A line through the streets with its corners rounded, as a road for drive_road().
+func town_road(corners: Array, radius: float) -> Dictionary:
+	var line := PackedVector2Array([corners[0]])
+	for index in range(1, corners.size() - 1):
+		var corner: Vector2 = corners[index]
+		var from: Vector2 = (corner - corners[index - 1]).normalized()
+		var to: Vector2 = (corners[index + 1] - corner).normalized()
+		var turn := from.angle_to(to)
+		var back := radius * tan(absf(turn) * 0.5)
+		var centre := corner - from * back + from.orthogonal() * radius * signf(turn) * -1.0
+		if centre.distance_to(corner + to * back) > radius + 0.01:
+			centre = corner - from * back - from.orthogonal() * radius * signf(turn) * -1.0
+		var start := (corner - from * back - centre).angle()
+		for part in 13:
+			line.append(centre + Vector2.from_angle(start + turn * part / 12.0) * radius)
+	line.append(corners[corners.size() - 1])
+	# The same line in steps of one station.
+	var points := PackedVector2Array([line[0]])
+	var owed := Layout.STATION
+	for index in range(1, line.size()):
+		var a := line[index - 1]
+		var b := line[index]
+		var span := a.distance_to(b)
+		var done := 0.0
+		while span - done >= owed:
+			done += owed
+			points.append(a.lerp(b, done / span))
+			owed = Layout.STATION
+		owed -= span - done
+	var heights := PackedFloat32Array()
+	heights.resize(points.size())
+	heights.fill(Layout.CITY.level)
+	return {"name": "Town", "kind": "paved", "points": points, "heights": heights, "spec": {"half": Layout.STREET.half, "shoulder": 0.0}}
+
+
+func test_city() -> void:
+	var space := root.get_world_3d().direct_space_state
+	var level: float = Layout.CITY.level
+	var made := City.plan(world.map_seed)
+	var mark := City.fingerprint(made)
+	var again := City.fingerprint(City.plan(world.map_seed))
+	var other := City.fingerprint(City.plan(7))
+	print("MEGA   the city from seed %d twice: %s and %s (%s); seed 7: %s (%s)" % [world.map_seed, mark, again,
+			"the same" if mark == again else "!! DIFFERENT", other, "another city" if other != mark else "!! THE SAME"])
+	var kinds := {}
+	for block: Dictionary in made.blocks:
+		kinds[block.kind] = kinds.get(block.kind, 0) + 1
+	var tallest := 0.0
+	for solid: Dictionary in made.solids:
+		tallest = maxf(tallest, solid.points[4].y if solid.shape == City.WEDGE else solid.high)
+	print("MEGA   %d blocks: %d built on, %d parking lots, %d landmarks; %d parts of buildings, the tallest %.0f m; drawn as %s" % [made.blocks.size(),
+			kinds.get(City.BUILT, 0), kinds.get(City.PARKING, 0), made.blocks.size() - kinds.get(City.BUILT, 0) - kinds.get(City.PARKING, 0),
+			made.solids.size(), tallest, world.city.counts])
+
+	# Nothing stands on a street or a sidewalk, and no building stands in another.
+	var astray := 0
+	var first_astray := ""
+	var grounded := {} # block -> the footprints of what stands on its ground
+	for solid: Dictionary in made.solids:
+		var block: Dictionary = made.blocks[solid.block]
+		var room: Rect2 = block.rect
+		if block.kind == City.BUILT:
+			room = room.grow_individual(-Layout.AVENUE.walk, -Layout.STREET.walk, -Layout.AVENUE.walk, -Layout.STREET.walk)
+		var covered := footprint(solid)
+		if not room.grow(0.001).encloses(covered):
+			astray += 1
+			if first_astray == "":
+				first_astray = " (!! first: %s in block %d, %d, which has %s to build on)" % [covered, block.col, block.row, room]
+		if block.kind == City.BUILT and solid.shape == City.BOX and solid.low == 0.0:
+			if not grounded.has(solid.block):
+				grounded[solid.block] = []
+			grounded[solid.block].append(covered)
+	var overlapping := 0
+	var buildings := 0
+	for block_index: int in grounded:
+		var lots: Array = grounded[block_index]
+		buildings += lots.size()
+		for a in lots.size():
+			for b in range(a + 1, lots.size()):
+				if lots[a].grow(-0.01).intersects(lots[b].grow(-0.01)):
+					overlapping += 1
+	print("MEGA   %d parts of buildings off the ground they may stand on%s; %d ordinary buildings, %d pairs of them overlapping" % [
+			astray, first_astray, buildings, overlapping])
+
+	# Every avenue and street: its own surface underfoot at the city's level, and a clear run from end to end.
+	var halves := Vector2(Layout.AVENUE.half, Layout.STREET.half)
+	var kerb := Layout.TOWN.grow_individual(halves.x, halves.y, halves.x, halves.y)
+	var avenues := int(round(Layout.TOWN.size.x / Layout.TOWN_BLOCK.x)) + 1
+	var streets := int(round(Layout.TOWN.size.y / Layout.TOWN_BLOCK.y)) + 1
+	var checked := 0
+	var wrong := 0
+	var first_wrong := ""
+	var blocked := 0
+	for way in avenues + streets:
+		var avenue := way < avenues
+		var middle: float = Layout.TOWN.position.x + way * Layout.TOWN_BLOCK.x if avenue else Layout.TOWN.position.y + (way - avenues) * Layout.TOWN_BLOCK.y
+		var from: float = kerb.position.y if avenue else kerb.position.x
+		var to: float = kerb.end.y if avenue else kerb.end.x
+		var reach: float = (halves.x if avenue else halves.y) - 0.4
+		for side: float in [-reach, -reach * 0.45, 0.13, reach * 0.52, reach]:
+			var along := from + 0.37
+			while along < to:
+				var spot := Vector2(middle + side, along) if avenue else Vector2(along, middle + side)
+				var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(spot.x, level + 400.0, spot.y), Vector3(spot.x, level - 5.0, spot.y), 1))
+				checked += 1
+				if not hit or hit.collider.name != "CityStreets" or absf(hit.position.y - level) > 0.005:
+					wrong += 1
+					if first_wrong == "":
+						first_wrong = " (!! first: %s at (%.1f, %.1f), %.2f m from the street's level)" % [hit.collider.name if hit else "nothing", spot.x, spot.y,
+								(hit.position.y - level) if hit else 0.0]
+				along += 7.3
+			var a := Vector3(middle + side, level + 1.0, from - 3.0) if avenue else Vector3(from - 3.0, level + 1.0, middle + side)
+			var b := Vector3(middle + side, level + 1.0, to + 3.0) if avenue else Vector3(to + 3.0, level + 1.0, middle + side)
+			if space.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)):
+				blocked += 1
+	print("MEGA   %d avenues and %d streets: %d spots, %d not on the street's own surface%s; %d of %d lines along them at 1 m have something in the way" % [
+			avenues, streets, checked, wrong, first_wrong, blocked, (avenues + streets) * 5])
+
+	# Sidewalks stand a kerb above the street, and every solid part of a building is there to hit.
+	var kerbs := 0
+	var bad_kerbs := 0
+	for block: Dictionary in made.blocks:
+		if block.kind != City.BUILT:
+			continue
+		var rect: Rect2 = block.rect
+		for spot: Vector2 in [Vector2(rect.get_center().x + 0.37, rect.position.y + 0.5), Vector2(rect.get_center().x + 0.37, rect.end.y - 0.5),
+				Vector2(rect.position.x + 0.5, rect.get_center().y + 0.37), Vector2(rect.end.x - 0.5, rect.get_center().y + 0.37)]:
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(spot.x, level + 3.0, spot.y), Vector3(spot.x, level - 5.0, spot.y), 1))
+			kerbs += 1
+			if not hit or hit.collider.name != "CitySidewalks" or absf(hit.position.y - level - City.KERB) > 0.005:
+				bad_kerbs += 1
+	var solid_parts := 0
+	var missing := 0
+	var first_missing := ""
+	for solid: Dictionary in made.solids:
+		if not solid.solid:
+			continue
+		var covered := footprint(solid)
+		var spot := covered.get_center() + Vector2(0.07, 0.05)
+		var least := 0.05 # m above the street: where a ray from above must stop at the latest
+		if solid.shape == City.BOX:
+			least = solid.high - 0.01
+		elif solid.shape == City.ROUND:
+			least = solid.low + 0.05
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(spot.x, level + 500.0, spot.y), Vector3(spot.x, level - 5.0, spot.y), 1))
+		solid_parts += 1
+		if not hit or not str(hit.collider.name).begins_with("CityBuildings") or hit.position.y < level + least:
+			missing += 1
+			if first_missing == "":
+				first_missing = " (!! first: at (%.1f, %.1f) %s at %.2f m, wanted at least %.2f)" % [spot.x, spot.y, hit.collider.name if hit else "nothing",
+						(hit.position.y - level) if hit else 0.0, least]
+	print("MEGA   %d spots on sidewalks, %d not a kerb (%.2f m) above the street; %d solid parts of buildings, %d not there to hit%s" % [
+			kerbs, bad_kerbs, City.KERB, solid_parts, missing, first_missing])
+
+	# The three roads that arrive: level all the way from the road's end onto the first street.
+	for link: Rect2 in Layout.TOWN_LINKS:
+		var lengthwise_x := link.size.x > link.size.y
+		var steps := int((link.size.x if lengthwise_x else link.size.y) + 40.0)
+		var worst := 0.0
+		var under := {}
+		for step in steps:
+			var along := -20.0 + step + 0.37
+			var spot := Vector2(link.position.x + along, link.get_center().y + 0.13) if lengthwise_x else Vector2(link.get_center().x + 0.13, link.position.y + along)
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(spot.x, level + 20.0, spot.y), Vector3(spot.x, level - 20.0, spot.y), 1))
+			if hit:
+				worst = maxf(worst, absf(hit.position.y - level))
+				under[str(hit.collider.name)] = true
+			else:
+				worst = 99.0
+		print("MEGA   way in at (%.0f, %.0f): %d m checked, never more than %.3f m off the city's level; underfoot: %s" % [link.get_center().x, link.get_center().y,
+				steps, worst, ", ".join(under.keys())])
+
+	# On foot: from the street by the hall up the kerb onto the square.
+	var found: Array = world.place("city")
+	me.teleport(found[0], found[1])
+	await wait(1.5)
+	var began: Vector3 = me.global_position
+	press(KEY_W, true)
+	await wait(3.0)
+	press(KEY_W, false)
+	await wait(0.5)
+	var walked: Vector3 = me.global_position - began
+	print("MEGA   on foot from \"tp city\" (%.0f, %.2f, %.0f): walked %.1f m in 3 s, now %.2f m above the street (the kerb is %.2f)%s" % [began.x, began.y - level, began.z,
+			Vector2(walked.x, walked.z).length(), me.global_position.y - level, City.KERB, "" if Vector2(walked.x, walked.z).length() > 5.0 else " !! did not get far"])
+
+	# A car through town with the keys: in from the west, up an avenue, past the hall, out to the south.
+	var route := town_road([Vector2(1620.0, -1400.0), Vector2(2400.0, -1400.0), Vector2(2400.0, -1900.0), Vector2(2800.0, -1900.0), Vector2(2800.0, -1010.0)], 14.0)
+	var cars := []
+	for word in asked:
+		if Car.SPECS.has(word):
+			cars.append(word)
+	for kind: String in cars if not cars.is_empty() else Car.SPECS.keys():
+		await drive_road(kind, route)
 
 
 # ---- Cars on the back roads
@@ -528,6 +745,8 @@ func measure(label: String, seconds: float, each_frame := Callable()) -> void:
 		if each_frame.is_valid():
 			each_frame.call((now - last) / 1000000.0)
 		times.append((now - last) / 1000.0)
+		if now - last > 40000:
+			print("MEGA     (a frame of %.0f ms, %.1f s into \"%s\")" % [(now - last) / 1000.0, (now - started) / 1000000.0, label])
 		last = now
 		draws += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
 		triangles += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
@@ -577,11 +796,25 @@ func test_fps() -> void:
 						and world.land.cover_at(points[i].x - across.x, points[i].y - across.y) == Land.FOREST:
 					spots["forest (on the Hill track)"] = Vector3(points[i].x, heights[i] + 0.1, points[i].y)
 					break
+	var street: float = Layout.CITY.level + 0.1
+	spots["city: an avenue among the towers"] = Vector3(2600.0, street, -1950.0)
+	spots["city: a side street"] = Vector3(2300.0, street, -1600.0)
+	spots["city: the road in from the west"] = Vector3(1760.0, street, -1400.0)
+	if "noocc" in asked:
+		world.city.occlude = false
+		print("MEGA   the city's occluders are off for this run")
+	if "nocity" in asked: # to see what the city costs: the same run without it
+		world.city.free()
+		print("MEGA   the city is taken away for this run")
 	for label: String in spots:
+		if "only" in asked and not label in asked:
+			continue
 		me.teleport(spots[label], 0.0)
 		await wait(4.0)
 		await measure(label, 8.0, func(delta: float) -> void: me.cam_yaw.rotation.y += TAU / 8.0 * delta)
 
+	if "only" in asked and not "legs" in asked: # "only" and a spot's name: just that spot; "only legs": just the F-16
+		return
 	# In the F-16 (the player in the seat, seen from behind as in the game): round the map on a
 	# circle 3.2 km out at Mach 0.9, then low along the runway's line at Mach 1.
 	var found: Array = world.place("runway")
@@ -592,27 +825,26 @@ func test_fps() -> void:
 	await wait(1.0)
 	props._set_seat_as_host(plane.name, 1)
 	await wait(0.5)
-	var leg := [0] # 0: the circle, 1: the low pass
+	# What the pilot flies: a circle (clockwise from above) round a point, or a line to the east.
+	# The pilot holds this dictionary itself, so a new leg is written into it, not put in its place.
+	var leg := {"round": Vector2.ZERO, "radius": 3200.0, "line": 0.0, "height": 450.0, "speed": 300.0}
 	var pilot := Pilot.new()
 	pilot.act = func() -> void:
 		var here := jet.global_position
 		var lean := 0.0
-		var height := 450.0
-		var speed := 300.0
-		if leg[0] == 0:
-			var out := Vector2(here.x, here.z).length()
-			var course := rad_to_deg(atan2(here.x, -here.z)) + 90.0 + clampf((out - 3200.0) * 0.03, -30.0, 30.0)
-			lean = clampf(70.0 + clampf(wrapf(course - heading(), -180.0, 180.0) * 2.0, -25.0, 15.0), 0.0, 82.0)
+		if leg.radius > 0.0:
+			var from: Vector2 = Vector2(here.x, here.z) - leg.round
+			var course := rad_to_deg(atan2(from.x, -from.y)) + 90.0 + clampf((from.length() - leg.radius) * 0.03, -30.0, 30.0)
+			var steady := rad_to_deg(atan(leg.speed * leg.speed / (9.81 * leg.radius))) # the bank that flies that circle
+			lean = clampf(steady + clampf(wrapf(course - heading(), -180.0, 180.0) * 2.0, -25.0, 15.0), 0.0, 82.0)
 		else:
-			height = 110.0
-			speed = 345.0
-			lean = lean_for(90.0 + clampf((Layout.RUNWAY.get_center().y - here.z) * 0.05, -20.0, 20.0), 40.0)
+			lean = lean_for(90.0 + clampf((leg.line - here.z) * 0.05, -20.0, 20.0), 40.0)
 		var turning := jet.angular_velocity * jet.global_basis.orthonormalized()
 		var level := (1.0 / maxf(cos(deg_to_rad(bank())), 0.17) - 1.0) / 8.0 # the stick that holds the turn's g
-		var climb := clampf((height - here.y) * 0.03, -6.0, 8.0)
+		var climb := clampf((leg.height - here.y) * 0.03, -6.0, 8.0)
 		input[0] = clampf(level + (climb - path()) * 0.06 - turning.x * 0.15, -1.0, 1.0)
 		input[1] = lean_to(lean)
-		input[3] = clampf(0.6 + (speed - d.airspeed) * 0.03, 0.0, 1.0)
+		input[3] = clampf(0.6 + (leg.speed - d.airspeed) * 0.03, 0.0, 1.0)
 		props._set_flight_input(1, plane.name, input[0], input[1], 0.0, input[3], 0, false)
 	me.add_child(pilot)
 	var put := func(at: Vector3, speed: float) -> void:
@@ -632,12 +864,25 @@ func test_fps() -> void:
 	await wait(8.0)
 	await measure("F-16 round the map, Mach %.2f" % d.mach, 30.0)
 	print("MEGA     (ended at %.0f m, %.0f kt, %.1f g, %.0f m from the middle of the map)" % [jet.global_position.y, knots(), d.load, Vector2(jet.global_position.x, jet.global_position.z).length()])
-	leg[0] = 1
+	leg.merge({"round": Vector2.ZERO, "radius": 0.0, "line": Layout.RUNWAY.get_center().y, "height": 110.0, "speed": 345.0}, true)
 	put.call(Vector3(-5600.0, 140.0, Layout.RUNWAY.get_center().y), 345.0)
 	await wait(1.5)
 	var lowest := [100000.0]
 	await measure("F-16 low along the runway, Mach %.2f" % d.mach, 28.0, func(_delta: float) -> void: lowest[0] = minf(lowest[0], above_ground()))
 	print("MEGA     (ended at x %.0f, %.0f kt, never less than %.0f m over the ground)" % [jet.global_position.x, knots(), lowest[0]])
+	# Over the city: straight across it a little above its tallest tower, then round it in a steep turn.
+	var middle := Layout.TOWN.get_center()
+	leg.merge({"round": middle, "radius": 0.0, "line": middle.y, "height": 420.0, "speed": 300.0}, true)
+	put.call(Vector3(middle.x - 3300.0, 420.0, middle.y), 300.0)
+	await wait(1.5)
+	await measure("F-16 across the city, Mach %.2f" % d.mach, 19.0)
+	print("MEGA     (ended at x %.0f, %.0f m up, %.0f kt)" % [jet.global_position.x, jet.global_position.y, knots()])
+	leg.merge({"round": middle, "radius": 1500.0, "line": 0.0, "height": 500.0, "speed": 205.0}, true)
+	put.call(Vector3(middle.x, 500.0, middle.y - 1500.0), 205.0)
+	await wait(8.0)
+	await measure("F-16 round the city, Mach %.2f" % d.mach, 30.0)
+	print("MEGA     (ended at %.0f m, %.0f kt, %.1f g, %.0f m from the middle of the city)" % [jet.global_position.y, knots(), d.load,
+			Vector2(jet.global_position.x, jet.global_position.z).distance_to(middle)])
 	pilot.queue_free()
 	props._set_seat_as_host(plane.name, 0)
 	await wait(0.5)

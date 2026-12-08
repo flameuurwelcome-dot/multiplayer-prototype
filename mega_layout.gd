@@ -46,6 +46,19 @@ const SIGNS := [
 	[Vector2(-2470.0, -2290.0), "15   30   45 degrees"], [Vector2(-2700.0, -1890.0), "JUMPS"],
 ]
 
+# The city: a grid of streets on the city's level ground, 100 m or more inside its edge.
+# TOWN is the rectangle the middles of its outermost streets make. Avenues run north-south,
+# one every TOWN_BLOCK.x, and streets east-west, one every TOWN_BLOCK.y. `half` is from the
+# middle to the kerb and `walk` the width of the sidewalk beyond it.
+const TOWN := Rect2(1800.0, -2700.0, 1400.0, 1600.0)
+const TOWN_BLOCK := Vector2(200.0, 100.0)
+const AVENUE := {"half": 8.0, "walk": 4.0}
+const STREET := {"half": 5.5, "walk": 3.0}
+# The three roads that reach the city's ground carry on, as wide as they come, to the kerb
+# of the street they run into: the City road from the west, the Pass road from the north
+# and the East road from the south.
+const TOWN_LINKS := [Rect2(1600.0, -1405.25, 192.0, 10.5), Rect2(2194.75, -2800.0, 10.5, 94.5), Rect2(2794.75, -1094.5, 10.5, 94.5)]
+
 # `tightest` is the smallest radius a bend may have, measured along the middle of the road.
 const PAVED := {"half": 3.75, "shoulder": 1.5, "flat": 6.5, "blend": 30.0, "grade": 0.105, "smooth": 70.0, "tightest": 24.0}
 const DIRT := {"half": 2.3, "shoulder": 0.7, "flat": 4.0, "blend": 14.0, "grade": 0.17, "smooth": 26.0, "tightest": 13.0}
@@ -58,7 +71,7 @@ const ROADS := [
 	{"name": "Airport", "kind": "paved", "bends": 0.8,
 		"via": [Vector2(-200.0, 2950.0), Vector2(-200.0, 2650.0), Vector2(-380.0, 1900.0), Vector2(160.0, 1250.0), HUB]},
 	{"name": "City", "kind": "paved", "bends": 1.0,
-		"via": [HUB, Vector2(650.0, 150.0), Vector2(1000.0, -600.0), Vector2(1330.0, -1280.0), Vector2(1600.0, -1400.0)]},
+		"via": [HUB, Vector2(650.0, 150.0), Vector2(1000.0, -600.0), Vector2(1340.0, -1400.0), Vector2(1600.0, -1400.0)]},
 	{"name": "Test", "kind": "paved", "bends": 1.1,
 		"via": [HUB, Vector2(-600.0, 250.0), Vector2(-1150.0, -350.0), Vector2(-1560.0, -1150.0), Vector2(-1900.0, -1700.0)]},
 	{"name": "Pass", "kind": "paved", "bends": 1.35,
@@ -315,6 +328,19 @@ static func _smooth(values: PackedFloat32Array, window: int) -> PackedFloat32Arr
 		var high := mini(i + window, count - 1)
 		out[i] = (sums[high + 1] - sums[low]) / float(high - low + 1)
 	return out
+
+
+# The city's streets with the sidewalk round the outside of them.
+static func town_ground() -> Rect2:
+	return TOWN.grow_individual(AVENUE.half + AVENUE.walk, STREET.half + STREET.walk, AVENUE.half + AVENUE.walk, STREET.half + STREET.walk)
+
+
+# All the ground the city paves.
+static func town_paved() -> Array[Rect2]:
+	var all: Array[Rect2] = [town_ground()]
+	for link: Rect2 in TOWN_LINKS:
+		all.append(link)
+	return all
 
 
 # How far a point is outside a rectangle (0 inside).
