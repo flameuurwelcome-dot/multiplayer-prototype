@@ -16,6 +16,7 @@ uniform vec4 strip = vec4(0.0); // test area: the drag strip (x, z, length, widt
 uniform vec4 town = vec4(0.0, 0.0, 200.0, 100.0);
 uniform vec2 town_last = vec2(7.0, 16.0);
 uniform vec2 town_half = vec2(8.0, 5.5);
+uniform float night = 0.0; // 0 by day, 1 at night: then the city's lamps light its ground
 
 varying vec3 world;
 
@@ -53,6 +54,26 @@ float grid(vec2 at, float every, float width) {
 	vec2 drawn = (1.0 - smoothstep(wide * 0.5, wide * 0.5 + pixel, near)) * clamp(width / pixel, 0.0, 1.0);
 	drawn *= 1.0 - smoothstep(every * 0.15, every * 0.5, pixel);
 	return max(drawn.x, drawn.y);
+}
+
+// The light the city's street lamps throw on the ground at a spot, by the rule that
+// mega_details.gd stands them by: along an avenue a pair facing each other every 50 m, along
+// a street one every 50 m, from side to side. No light is a real light here: this is all of it.
+float lamp_light(vec2 at) {
+	vec2 from = at - town.xy;
+	vec2 nearest = clamp(floor(from / town.zw + 0.5), vec2(0.0), town_last);
+	vec2 off = from - nearest * town.zw;
+	// Avenues: 6.55 m either side of the middle and 8.3 m up, 25 m and 75 m along each block.
+	float pair = clamp(floor((from.y - 25.0) / 50.0 + 0.5), 0.0, town_last.y * 2.0 - 1.0);
+	vec2 to = vec2(abs(off.x) - 6.55, from.y - 25.0 - pair * 50.0);
+	float light = pow(1.0 + dot(to, to) / (8.3 * 8.3), -1.5);
+	// Streets: 4.65 m from the middle and 6.7 m up; on the north side 50 m and 150 m from an
+	// avenue, on the south side 100 m from it.
+	float number = clamp(floor(from.x / 50.0 + 0.5), 0.0, town_last.x * 4.0);
+	float place = mod(number, 4.0);
+	to = vec2(from.x - number * 50.0, off.y - (abs(place - 2.0) < 0.5 ? 4.65 : -4.65));
+	light += pow(1.0 + dot(to, to) / (6.7 * 6.7), -1.5) * step(0.5, place);
+	return light;
 }
 
 void vertex() {
@@ -180,14 +201,26 @@ void fragment() {
 			colour = mix(vec3(0.05, 0.13, 0.03), vec3(0.075, 0.17, 0.04), step(0.5, fract(UV.x / 12.0))) * (0.85 + 0.3 * speck);
 			rough = 1.0;
 		} else {
-			// Rows of parking places back to back, 2.5 by 5 m, with a 6 m aisle between the pairs.
+			// Rows of parking places 2.5 by 5 m: one against the sidewalk at each end, pairs back to
+			// back between them with a 6 m aisle, and a lane left clear from each gate. mega_details.gd
+			// parks its cars by the same rule.
 			colour = vec3(0.058, 0.059, 0.064) * (0.8 + 0.3 * speck + 0.25 * blotch);
-			float row = fract(UV.y / 16.0) * 16.0;
-			float marks = band(fract(UV.x / 2.5 + 0.5) * 2.5 - 1.25, 0.1) * step(row, 10.0) + band(row - 5.0, 0.1);
+			float row = fract((UV.y + 2.0) / 16.0) * 16.0;
+			float kept = step(3.75, abs(UV.x - 46.25)) * step(5.0, abs(UV.x - 137.5)) * step(UV.y, 83.05);
+			float marks = (band(fract(UV.x / 2.5 + 0.5) * 2.5 - 1.25, 0.1) * step(row, 10.0) + band(row - 5.0, 0.1)) * kept;
 			colour = mix(colour, white, clamp(marks, 0.0, 1.0) * COLOR.g * (0.7 + 0.3 * speck));
 		}
 	}
 	ALBEDO = colour;
 	ROUGHNESS = rough;
 	SPECULAR = 0.3;
+	if (kind >= 6) {
+		float light = lamp_light(at) * 2.2;
+		if (kind == 7 && COLOR.r < 0.3) {
+			// A parking lot's six masts, each with two lamps 10.7 m up.
+			vec2 mast = vec2(30.0 + 62.5 * clamp(floor((UV.x - 30.0) / 62.5 + 0.5), 0.0, 2.0), 19.0 + 48.0 * clamp(floor((UV.y - 19.0) / 48.0 + 0.5), 0.0, 1.0));
+			light += 1.7 * pow(1.0 + dot(UV - mast, UV - mast) / (10.7 * 10.7), -1.5);
+		}
+		EMISSION = colour * vec3(1.0, 0.8, 0.52) * light * night * 0.7;
+	}
 }

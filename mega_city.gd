@@ -31,6 +31,7 @@ const NEAR := 520.0 # from a district's middle: nearer than this its buildings a
 const SKYLINE := 2600.0 # from the city's middle: beyond this all of it is one mesh
 const DISTRICT := Vector2i(2, 4) # blocks each way in a district
 const OCCLUDE_WITHIN := 1500.0 # of the city's middle: the occluders are used when the camera is this near
+const GROUND_LAYER := 2 # the streets and sidewalks are on a layer of their own, which the street lamps' real lights leave alone
 
 enum { GLASS, MASONRY, RIBBON, SHED, FLATS, ROOF, PLAIN, CIVIC } # how a wall is painted (the shader's styles)
 enum { BUILT, PARKING, SPIRE, HALL, NEEDLE, ARENA } # what stands on a block
@@ -57,11 +58,13 @@ const TINTS := {
 var map_seed := 0
 var occlude := true # the tests switch this off to see what the occluders are worth
 var counts := {} # how much was built, for the tests and the log
+var made := {} # the plan it was built from
+var facade: ShaderMaterial # what paints every wall
+var night := 0.0 # 0 by day, 1 at night: the lit windows and the street lamps go by it
 
-var _facade: ShaderMaterial
+var _paved: Array[ShaderMaterial] = []
 var _middle := Vector2.ZERO
 var _occluding := false
-var _night := -1.0
 var _wait := 0.0
 
 
@@ -554,7 +557,7 @@ func _ready() -> void:
 	var started := Time.get_ticks_usec()
 	var level: float = Layout.CITY.level
 	_middle = Layout.TOWN.get_center()
-	var made := plan(map_seed)
+	made = plan(map_seed)
 	_lay_streets(level)
 	_lay_walks(made.walks, level)
 	_raise_buildings(made, level)
@@ -581,6 +584,7 @@ func _paving(kind: int) -> ShaderMaterial:
 	material.set_shader_parameter("town", Vector4(Layout.TOWN.position.x, Layout.TOWN.position.y, Layout.TOWN_BLOCK.x, Layout.TOWN_BLOCK.y))
 	material.set_shader_parameter("town_last", (Layout.TOWN.size / Layout.TOWN_BLOCK).round())
 	material.set_shader_parameter("town_half", Vector2(Layout.AVENUE.half, Layout.STREET.half))
+	_paved.append(material)
 	return material
 
 
@@ -625,7 +629,7 @@ func _lay_streets(level: float) -> void:
 				batch.top(Rect2(x - halves.x, z + halves.y, 2.0 * halves.x, Layout.TOWN_BLOCK.y - 2.0 * halves.y), 0.0, 0, Color.WHITE)
 			if avenue < avenues - 1:
 				batch.top(Rect2(x + halves.x, z - halves.y, Layout.TOWN_BLOCK.x - 2.0 * halves.x, 2.0 * halves.y), 0.0, 0, Color.WHITE)
-	_show(batch, _paving(6), level, false)
+	_show(batch, _paving(6), level, false).layers = GROUND_LAYER
 	# The roads that arrive carry on to the first kerb, looking as they did.
 	var road := _paving(0)
 	for index in Layout.TOWN_LINKS.size():
@@ -664,14 +668,14 @@ func _lay_walks(walks: Array[Dictionary], level: float) -> void:
 			shape.shape = box
 			shape.position = Vector3(rect.get_center().x, level + high - 0.5, rect.get_center().y)
 			(lawns if walk.what == LAWN else body).add_child(shape)
-	_show(batch, _paving(7), level, false)
+	_show(batch, _paving(7), level, false).layers = GROUND_LAYER
 	counts.walks = walks.size()
 
 
 # The buildings: a mesh, a body and an occluder for each district, and the far-away meshes.
 func _raise_buildings(made: Dictionary, level: float) -> void:
-	_facade = ShaderMaterial.new()
-	_facade.shader = FACADE
+	facade = ShaderMaterial.new()
+	facade.shader = FACADE
 	var areas := {}
 	for block: Dictionary in made.blocks:
 		areas[block.district] = areas[block.district].merge(block.rect) if areas.has(block.district) else block.rect
@@ -707,7 +711,7 @@ func _raise_buildings(made: Dictionary, level: float) -> void:
 				district.faces.append(base + index)
 	# From far away the whole city is one mesh; nearer, each district has its own; nearer still,
 	# its full one. Each shows only while the one before it is hidden for being too near.
-	var all := _show(skyline, _facade, level, false)
+	var all := _show(skyline, facade, level, false)
 	all.name = "Skyline"
 	all.visibility_range_begin = SKYLINE
 	all.visibility_range_begin_margin = 60.0
@@ -716,12 +720,12 @@ func _raise_buildings(made: Dictionary, level: float) -> void:
 		var district: Dictionary = districts[id]
 		if district.near.vertices.is_empty():
 			continue
-		var far := _show(district.far, _facade, level, false)
+		var far := _show(district.far, facade, level, false)
 		far.name = "Far%d" % id
 		far.visibility_range_begin = NEAR
 		far.visibility_range_begin_margin = 20.0
 		far.visibility_parent = far.get_path_to(all)
-		var near := _show(district.near, _facade, level, true)
+		var near := _show(district.near, facade, level, true)
 		near.name = "Near%d" % id
 		near.visibility_parent = near.get_path_to(far)
 		@warning_ignore("integer_division")
@@ -784,10 +788,12 @@ func _process(delta: float) -> void:
 			RenderingServer.viewport_set_use_occlusion_culling(get_viewport().get_viewport_rid(), near)
 	var sky := get_parent().get_node_or_null("Atmosphere")
 	if sky and sky.get("sun"):
-		var night := 1.0 - smoothstep(0.05, 0.45, sky.sun.light_energy)
-		if absf(night - _night) > 0.01:
-			_night = night
-			_facade.set_shader_parameter("night", night)
+		var dark := 1.0 - smoothstep(0.05, 0.45, sky.sun.light_energy)
+		if absf(dark - night) > 0.01:
+			night = dark
+			facade.set_shader_parameter("night", night)
+			for material in _paved: # the pools of light under the street lamps
+				material.set_shader_parameter("night", night)
 
 
 func _exit_tree() -> void:

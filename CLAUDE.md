@@ -49,7 +49,7 @@ and grab them. Keep this file current: when something here stops being true, fix
 | `meadow.gd`, `meadow_particles.gdshader`, `meadow.gdshader` | GPU-planted curved grass. Terrain3D paint layers and slopes control placement |
 | `scenes/maps/market_world.scn`, `scenes/maps/studio.tscn` | Editable Wide Awake Market and Studio, including their fixtures and environment |
 | `scenes/maps/flat.tscn`, `flat.gd`, `flat_ground.gdshader`, `tools/build_flat.gd` | The Flat Test Map: level ground with no edges under the Range's sky, written by the builder script (run it again after changing it; it copies the sky out of `range.scn`). The ground is a `WorldBoundaryShape3D`; the picture is one 60 km sheet that `flat.gd` keeps under the camera, with a grid the shader draws from each pixel's place in the world (a line every 1, 10 and 100 m, yellow every kilometre) |
-| `scenes/maps/mega.tscn`, `mega.gd`, `mega_layout.gd`, `mega_terrain.gd`, `mega_forest.gd`, `mega_city.gd`, `mega_paving.gdshader`, `mega_building.gdshader`, `tools/build_mega.gd` | The Mega Map: 12.3 km of land that is built from a seed when the map loads; none of it is stored (the scene, written by the builder script, holds only the Range's sky). `mega_layout.gd` says where everything is (`AIRPORT`, `CITY`, `TEST`, `ROADS`, and the `PLACES` that `tp` knows) and lays out the roads from the places they pass through; `mega_terrain.gd` works out the land on threads (heights 4 m apart in 36 Terrain3D regions, the cuttings the roads lie in, the paint, where forest grows); `mega.gd` turns that into what is seen and stood on (a Terrain3D that only draws, height fields of its own for collision, road strips and concrete slabs with their collision, the test area's ramps and signs, the meadow grass); `mega_forest.gd` plants the Range's firs in blocks of 256 m (one batch of flat tree pictures per block from far away; full trees, shadows and solid trunks only near players); `mega_city.gd` builds the city from the same seed (`plan()` works out every block and building: 8 avenues and 17 streets, 112 blocks, about 950 buildings that get taller towards the middle, parking lots and four landmarks) and draws it cheaply: no textures, one mesh for all the streets and one for all the sidewalks, and the buildings as one mesh for each district of 400 m, in full with shadows only within `NEAR` (520 m), a plainer one beyond, and a single mesh for the whole city from `SKYLINE` (2.6 km); what is solid is a box for each part of a building, and the big buildings are occluders; `mega_paving.gdshader` paints the road markings, the runway's, the skid pad, the drag strip and the city's streets, crossings, sidewalks and parking places from each pixel's place; `mega_building.gdshader` paints every wall and roof (windows, shop fronts, windows lit at night) |
+| `scenes/maps/mega.tscn`, `mega.gd`, `mega_layout.gd`, `mega_terrain.gd`, `mega_forest.gd`, `mega_city.gd`, `mega_details.gd`, `mega_paving.gdshader`, `mega_building.gdshader`, `mega_detail.gdshader`, `mega_wire.gdshader`, `tools/build_mega.gd` | The Mega Map: 12.3 km of land that is built from a seed when the map loads; none of it is stored (the scene, written by the builder script, holds only the Range's sky). `mega_layout.gd` says where everything is (`AIRPORT`, `CITY`, `TEST`, `ROADS`, and the `PLACES` that `tp` knows) and lays out the roads from the places they pass through; `mega_terrain.gd` works out the land on threads (heights 4 m apart in 36 Terrain3D regions, the cuttings the roads lie in, the paint, where forest grows); `mega.gd` turns that into what is seen and stood on (a Terrain3D that only draws, height fields of its own for collision, road strips and concrete slabs with their collision, the test area's ramps and signs, the meadow grass); `mega_forest.gd` plants the Range's firs in blocks of 256 m (one batch of flat tree pictures per block from far away; full trees, shadows and solid trunks only near players); `mega_city.gd` builds the city from the same seed (`plan()` works out every block and building: 8 avenues and 17 streets, 112 blocks, about 950 buildings that get taller towards the middle, parking lots and four landmarks) and draws it cheaply: no textures, one mesh for all the streets and one for all the sidewalks, and the buildings as one mesh for each district of 400 m, in full with shadows only within `NEAR` (520 m), a plainer one beyond, and a single mesh for the whole city from `SKYLINE` (2.6 km); what is solid is a box for each part of a building, and the big buildings are occluders; `mega_paving.gdshader` paints the road markings, the runway's, the skid pad, the drag strip and the city's streets, crossings, sidewalks and parking places from each pixel's place; `mega_building.gdshader` paints every wall and roof (windows, shop fronts, windows lit at night); `mega_details.gd` stands everything else on it from the same seed (`plan()` says where: 869 street lamps and 78 masts in the parking lots, traffic lights on all 136 crossings, benches, bins, 3,800 parked cars along the kerbs and in the lots, stop, bend and parking signs, guardrails on the outside of tight bends and above drops, a power line along the Airport and City roads, a wire fence between the Perimeter road and the airfield, wooden fences along the Farm track, a green board at both ends of each main road, the gas station (`FUEL` in `mega_layout.gd`), two hangars (`HANGARS`) and the airfield's lamps) from a kit of low-polygon parts it makes in code: one mesh of furniture for each of the city's districts, the parked cars as one mesh a block (in full within `CARS_NEAR`, 240 m; plain boxes to `CARS_SEEN`, 1.3 km), the roadside in cells of 300 m seen to `ROADSIDE_SEEN` (800 m); what is solid is a box each on five bodies (`CityFurniture`, `CityCars`, `Roadside`, `GasStation`, `Hangars`); `mega_detail.gdshader` paints the kit (paint, glass, lamps that glow at night, traffic lights that change, the signs' faces) and `mega_wire.gdshader` the wires, the fence's mesh and the lamps as points of light |
 | `scenes/maps/garage.scn`, `scenes/maps/garage_compiled.scn`, `garage.gd` | Editable garage source, compiled garage with baked lighting, and live shadows from moving objects |
 | `scenes/player/`, `scenes/props/` | Editable player, bot, vehicle, ragdoll, furniture and pickup templates. Chair `Seat` markers set hip position and recline |
 | `host_setup.gd`, `session_rules.gd`, `sandbox_console.gd` | Map and server setup, validated join rules, and the backtick console |
@@ -112,7 +112,7 @@ Static layouts live in scenes. Scripts handle session state, input, animation an
   build the chosen map before authentication completes. The clock runs locally
   between periodic host updates.
 - The Mega Map is built from a seed (`SEED` in `mega.gd`), which the host sends with the rules (`seed`), so
-  every computer builds the same land, roads, trees, city and collision, in about 2.7 s. A guest answers nothing
+  every computer builds the same land, roads, trees, city, details and collision, in about 3 s. A guest answers nothing
   while it builds, so the host waits 30 s for its answer (`auth_timeout`) and 20 to 40 s before taking a
   silent peer for gone (ENet's own wait is 5 s).
 - Players have numbers: the host is 1, the guests 2, 3... in the order they joined (`_player_numbers` in
@@ -315,21 +315,28 @@ has in memory, not what's on disk.
 - `--map <id>` (for example `--map mega`) picks the map that `--host` and the offline tests start on.
   `--test-fps --at <place>` measures standing at one of the Mega Map's places.
 - `tools/test_mega.gd` (headless, with `--fixed-fps 60`; after `--` give the parts to run: `land`, `roads`,
-  `city`, `cars`, `jet`; nothing given runs those five, about a quarter of an hour, and several copies can run
-  side by side): the same seed gives the same land twice and another seed another; every road and place has
-  its own surface under it; the same seed gives the same city, nothing is built on a street or a sidewalk, no
-  two buildings overlap, every avenue and street has its own surface at the city's level and a clear run from
-  end to end, the sidewalks stand a kerb above it, every solid part of a building is there to hit, the three
-  roads arrive level, a player walks up a kerb, and each car is driven through town; a pretend driver takes
-  each car along two paved back roads and a dirt track with real key presses (`car` or `drift_car` keeps it to
-  one car, a road's name to that road); the F-16 takes off from the runway, flies out through the gap in the
-  mountains, comes back through it and lands. `fps` is run on its own and with a window (`--resolution
-  2560x1440 --position 6000,200 --script res://tools/test_mega.gd -- fps High`): it stands at each place and
-  at three more in the city and turns right round, then rides the F-16 round the map at Mach 0.9, low along
-  the runway at Mach 1, across the city and round it, and prints the frame rates and any frame over 40 ms.
-  The preset it names is used for the run, not saved. `noocc` leaves the city's occluders off and `nocity`
-  takes the city away, to see what each is worth; `only` and the names of spots measures just those, and
-  `only legs` just the F-16.
+  `city`, `details`, `cars`, `jet`; nothing given runs those six, about a quarter of an hour, and several
+  copies can run side by side): the same seed gives the same land twice and another seed another; every road
+  and place has its own surface under it; the same seed gives the same city, nothing is built on a street or
+  a sidewalk, no two buildings overlap, every avenue and street has its own surface at the city's level and
+  lanes that are clear from end to end, the sidewalks stand a kerb above it, every solid part of a building
+  is there to hit, the three roads arrive level, a player walks up a kerb, and each car is driven through
+  town; the same seed gives the same details, every lamp, traffic light, bench, bin, parked car, sign, pole,
+  guardrail and fence is there to hit, parked cars stand only in parking places and never two in one,
+  nothing stands in a road's lanes, on the runway, the taxiway or the apron, the hangars' ways in are clear
+  and their walls solid, and the gas station is level with its road with a way past the pumps; a pretend
+  driver takes each car along two paved back roads and a dirt track with real key presses (`car` or
+  `drift_car` keeps it to one car, a road's name to that road); the F-16 takes off from the runway, flies out
+  through the gap in the mountains, comes back through it and lands. `fps` is run on its own and with a
+  window (`--resolution 2560x1440 --position 6000,200 --script res://tools/test_mega.gd -- fps High`): it
+  stands at each place, at three more in the city, by a parking lot, at the gas station and by the hangars
+  and turns right round, then rides the F-16 round the map at Mach 0.9, low along the runway at Mach 1,
+  across the city and round it, and prints the frame rates and any frame over 40 ms (with how many shader
+  pipelines were made in it and the slowest tick, to tell a compile from a busy PC). The preset it names is
+  used for the run, not saved. `night` sets the clock to ten in the evening, when the lamps are lit; `noocc`
+  leaves the city's occluders off, `nocity` takes the city away and `nodetails` the details, to see what
+  each is worth; `only` and the names of spots measures just those, and `only legs` just the F-16. (A spot
+  called `city` is also the name of a part: give `only city` and the city's test runs after it.)
 - When port 7777 is busy (the owner is playing), a host and a guest can still be tried: give each a small
   `--script` that adds `main.tscn`, makes its own `ENetMultiplayerPeer` on another port and sets it as
   `multiplayer.multiplayer_peer` (the host then calls `_apply_session(_host_draft)`, `_spawn_player(1)` and
@@ -457,11 +464,17 @@ blocks, from sheds along the east side to glass towers of 180 m in the middle, a
 parking lots. Its landmarks: a stepped tower with a spire (273 m) and a domed hall with columns facing each
 other across the street that `tp city` puts you on, an observation tower (313 m) in the north-west and an
 arena with a pitch in the south-east, which can be driven into. Windows are lit at night. Everything is
-solid: buildings are walls to crash into, not places to go inside. Seven two-lane roads (30 km) join the
+solid: buildings are walls to crash into, not places to go inside. The streets have lamps, traffic lights
+that change (for show: nothing obeys them), benches, bins and cars parked along the kerbs and in the lots;
+at night the lamps light the streets. A gas station stands on the road in from the west, and two open
+hangars at the west end of the apron (a plane fits through the doorway: 26 m wide, 7 m high). The runway
+and the taxiway have edge lights. Seven two-lane roads (30 km) join the
 places, meeting at a junction in the middle (`tp roads`): the Pass road over the northern hills is the
 twisty one and comes into the city from the north, the City road from the west and the East road from the
-south, and the East and West roads run round to the airport. Three dirt tracks (10 km) branch off into the
-hills. Beyond the mountains the ground is level and endless.
+south, and the East and West roads run round to the airport. Tight bends have guardrails and arrow signs, a
+power line follows the Airport and City roads, and a green board at each end of a road says where it goes
+and how far. Three dirt tracks (10 km) branch off into the hills; the Farm track has wooden fences. Beyond
+the mountains the ground is level and endless.
 
 ## Gotchas
 
@@ -575,6 +588,19 @@ hills. Beyond the mountains the ground is level and endless.
   hidden for being nearer than `SKYLINE`, so never two at once (counted from above: 15,647 triangles of city
   at every height from 700 to 4000 m). Occlusion culling is switched on for the viewport only while the
   camera is within 1.5 km of the city's middle (`_process` in `mega_city.gd`).
+- The city's streets and sidewalks are on visual layer 2 (`GROUND_LAYER` in `mega_city.gd`). The street lamps'
+  light on them is painted by `mega_paving.gdshader` (`lamp_light`, which repeats where `mega_details.gd`
+  stands the lamps: change both together), and the fourteen real lights that `mega_details.gd` moves to the
+  lamps nearest the camera (for walls, cars and players; no shadows) leave that layer out, or the ground
+  would be lit twice. Bullet-hole decals (`guns.gd`) name layer 2 for that reason.
+- The details' solid parts are boxes handed straight to the physics server (`_solid` in `mega_details.gd`:
+  `body_add_shape` on a few static bodies, one shared `BoxShape3D` for each size, no nodes). 8,800 of them
+  cost nothing on a physics tick (0.12 ms with them and without).
+- Two meshes that take over from each other at a distance (`visibility_range_begin` and `_end`) are each
+  measured from the middle of their own bounds: give the second the first's as its `custom_aabb`, or there is
+  a band where both are drawn or neither (the parked cars in full and as boxes).
+- `discard` in an opaque shader moves the whole material onto the slower alpha-tested path, so the stop sign
+  is eight-sided geometry, not a square with its corners thrown away.
 - A road that ends at the city has the last two points of its `via` in line, so that it arrives square to
   the edge: the City road used to arrive 24 degrees off, which left a wedge of open ground 0.35 m deep
   between its end and the street. The streets' floor also reaches a metre under each arriving road's end.
@@ -661,40 +687,44 @@ hills. Beyond the mountains the ground is level and endless.
   for 12 s; rolls 230 to 245 degrees a second, a full roll in 2 s (`ROLL_MOST` is 240: the real computer asks
   for up to 324, which was too quick on keys); loops in 16 s; off the ground in 352 m at 171 kt; touches down
   at 140 kt and stops in 621 m; the wheels fold away in 4 s. One tick of its flight costs about 0.3 ms.
-- The Mega Map is at Phase 2 of 3 since update 96 (7 December 2026): the land, the airport, the test area,
-  the roads, the forest and the console's `tp` (Phase 1, update 95), and the city. Still to come, only after
-  the owner has seen Phase 2: Phase 3, the details (street lights, signs, guardrails, parked cars, benches,
-  fences, bins, power lines, a gas station, hangars) and a full performance pass. He wants 200+ fps on High
-  at 1440p anywhere on it (Ryzen 7 7800X3D, RX 9070 XT), and after each phase the tests run, pictures, this
-  file updated, the update published and an honest report with the fps numbers.
-  Figures from `tools/test_mega.gd`. Frame rates on High at 2560 x 1440 (average / slowest 1% of frames):
-  airport 472 / 270, runway 488 / 213, test area 552 / 356, the junction 508 / 333, top of the Pass road
-  512 / 340, in the forest 449 / 308; in the city on the street between the tower and the hall 535 / 358, on
-  an avenue among the towers 528 / 342, on a side street 522 / 350, on the road in from the west 515 / 342;
-  in the F-16 round the map at Mach 0.9 359 / 242, low along the runway at Mach 1 348 / 227, across the city
-  at Mach 0.9 393 / 261 and round it in a steep turn 369 / 230. On Max (averages): 171 to 204
-  standing anywhere, 194 to 200 in the city, 136 to 150 in the F-16. On High the GPU takes 1.5 to 2.5 ms a
-  frame, for 100 to 290 draw calls and 0.6 to 1.5 million triangles. The city is 43,000 triangles in full and
-  13,000 from afar, and takes 0.1 to 0.2 s of the 2.7 s the map is built in; standing in it costs nothing
-  measurable, and with its occluders off the same spots were 4% slower and the F-16's passes over it about
-  15%. These runs were made while the owner was using the PC (a video player and a browser were open): the
-  slowest-1% figures outside the city are lower than Phase 1's (airport 535 / 396 then) for that reason, not
-  because of the city, and in about half the runs one frame of 0.2 to 0.3 s turned up at no particular
-  place, also with the city taken away; Phase 1's runs had none. Worth measuring again on a quiet PC in
-  Phase 3.
+- The Mega Map has all three of its phases since update 97 (7 December 2026): the land, the airport, the
+  test area, the roads, the forest and the console's `tp` (update 95), the city (update 96), and the details
+  with a performance pass (update 97). The owner has not said yet what he thinks of the details. He wants
+  200+ fps on High at 1440p anywhere on it (Ryzen 7 7800X3D, RX 9070 XT).
+  Figures from `tools/test_mega.gd`. Frame rates on High at 2560 x 1440 with everything in (average / slowest
+  1% of frames): airport 521 / 348, runway 476 / 327, test area 509 / 343, the junction 457 / 316, top of the
+  Pass road 458 / 315, in the forest 392 / 270; in the city on the street between the tower and the hall
+  500 / 341, on an avenue among the towers 502 / 337, on a side street 483 / 303, on the road in from the
+  west 479 / 313, by a parking lot 515 / 344, at the gas station 501 / 338; by the hangars 507 / 316; in the
+  F-16 round the map at Mach 0.9 359 / 243, low along the runway at Mach 1 345 / 237, across the city
+  374 / 255 and round it in a steep turn 353 / 230. At night, with the lamps lit, the same to within a few
+  per cent. On Max: 180 to 210 standing anywhere, 135 to 153 in the F-16. On High the GPU takes 1.6 to 2.6 ms
+  a frame, for 115 to 300 draw calls and 0.6 to 1.6 million triangles. The city is 43,000 triangles in full
+  and 13,000 from afar; the details are 473,000 in all, two thirds of them the 3,800 parked cars, which are
+  drawn in full only within 240 m, and 8,800 solid boxes. The map is built in about 3.0 s, 0.2 to 0.27 s of
+  it the details. The details cost about 5% of the frame rate in the city and nothing on a physics tick.
+  These runs were made with a browser open on the owner's PC. In one run of six (on Max, in the F-16) three
+  frames of 0.25 to 0.65 s came within five seconds; the same legs flown twice more had none, and the test
+  now says how many shader pipelines were made in such a frame, which that run could not yet. The cause is
+  not known.
   The F-16 leaves the runway after 366 m with 2.6 km of it left, comes back through the gap in the mountains
   and stops with 1.8 km left. Both cars drive every road from end to end without leaving it (Sports Car: the
-  5.5 km Pass road at 117 km/h on average; the dirt tracks at about 57) and a 2.5 km round through town (in
-  from the west, up an avenue, past the hall, out to the south) at about 100 km/h on average without
-  touching a kerb, the pretend driver tapping W and lifting off when the tail steps out: with W simply held
-  through the bends the Drift Car spins, as it does everywhere. A host and a guest built the same city from
-  a seed of the host's own.
+  5.5 km Pass road at 117 km/h on average; the dirt tracks at about 57; the Drift Car runs wide onto the
+  Pass road's shoulder for 2 s) and a 2.5 km round through town (in from the west, up an avenue, past the
+  hall, out to the south) at about 100 km/h on average without touching a kerb or a parked car, the pretend
+  driver tapping W and lifting off when the tail steps out: with W simply held through the bends the Drift
+  Car spins, as it does everywhere. A host and a guest built the same land, city and details from a seed of
+  the host's own.
   Rough edges: the land's heights are 4 m apart, so the banks beside a road are in facets and nothing smaller
   than that is in the land; tree trunks are solid only within 85 m of a player or the camera
   (`SOLID_REACH`), so a prop thrown further than that goes through the trees; there is no water; beyond the
   mountains the land is level for ever; the map is green also while `WINTER` is on. The city's buildings are
-  boxes with painted windows and shop fronts: no doors, nothing inside, and the fronts repeat; its streets
-  are empty (no street lights, traffic lights, signs, parked cars or trees until Phase 3), so at night only
-  the windows glow and they light nothing; roofs are reached only by flying. A plane or jet that hits a
-  building stops dead, as against anything. The numbers, `tp` and four players on this map were only tried
-  with copies of the game on this PC.
+  boxes with painted windows and shop fronts: no doors, nothing inside, and the fronts repeat; roofs are
+  reached only by flying. The details are plain and part of the map: the parked cars are five simple shapes
+  in nine colours, and nothing can be pushed or knocked over (a lamp post, a bin or a parked car stops a car
+  dead, as a wall does). The traffic lights change but nothing obeys them, the pumps give no fuel and the
+  hangars have no doors. The lamps' light on the streets is painted on, so it does not fall on props or
+  players; only the fourteen lamps nearest the camera light those, without shadows. Guardrails stand only on
+  the outside of tight bends and above drops (2.9 km of them along 30 km of road). There are no street trees
+  and no people. A plane or jet that hits a building stops dead, as against anything. The numbers, `tp`, four
+  players and the details on this map were only tried with copies of the game on this PC.

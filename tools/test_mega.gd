@@ -7,10 +7,12 @@ extends SceneTree
 ## showing through), cars (each car driven along two paved back roads and a dirt track with
 ## real key presses, the player in the seat, so the trees near it are solid), city (the same
 ## city from the same seed, nothing built on a street, clear streets, solid buildings and
-## kerbs, and each car driven through town), jet (the F-16
+## kerbs, and each car driven through town), details (the same lamps, signs, parked cars,
+## guardrails, fences and power line from the same seed; all of it there to hit; nothing in
+## a road's lanes, on the runway or in a hangar's doorway), jet (the F-16
 ## takes off from the runway, flies a circuit out through the gap in the mountains and lands
 ## back on it). "car" or "drift_car" keeps the cars part to one car, and a road's name
-## (Pass, West, HillTrack ...) to that road. Nothing given runs those five, about a quarter of an hour;
+## (Pass, West, HillTrack ...) to that road. Nothing given runs those six, about a quarter of an hour;
 ## several copies can run side by side.
 ##
 ## "fps" is run on its own and with a window, at the size to measure:
@@ -18,17 +20,19 @@ extends SceneTree
 ## It stands at each place and turns right round, then rides the F-16 round the map at Mach 0.9
 ## and low along the runway at Mach 1, then across the city and round it, and prints the frame
 ## rates. The graphics preset named (High unless another is) is used for the run only, not
-## saved; "noocc" leaves the city's occluders off, to see what they are worth, and "nocity"
-## takes the city away. "only" and the names of spots measures just those; "only legs" just
-## the F-16's four legs.
+## saved; "noocc" leaves the city's occluders off, to see what they are worth, "nocity" takes
+## the city away and "nodetails" what stands in it and along the roads; "night" sets the clock
+## to ten in the evening, when the lamps are lit. "only" and the names of spots measures just
+## those; "only legs" just the F-16's four legs.
 
 const Layout := preload("res://mega_layout.gd")
 const Land := preload("res://mega_terrain.gd")
 const City := preload("res://mega_city.gd")
+const Details := preload("res://mega_details.gd")
 const Car := preload("res://car.gd")
 const Jet := preload("res://jet.gd")
 const KT := 0.514444
-const PARTS := ["land", "roads", "city", "cars", "jet"]
+const PARTS := ["land", "roads", "city", "details", "cars", "jet"]
 const EXTRA := ["fps"]
 const DRIVEN := ["Pass", "West", "HillTrack"]
 
@@ -265,6 +269,7 @@ func test_city() -> void:
 	var wrong := 0
 	var first_wrong := ""
 	var blocked := 0
+	var parked := 0
 	for way in avenues + streets:
 		var avenue := way < avenues
 		var middle: float = Layout.TOWN.position.x + way * Layout.TOWN_BLOCK.x if avenue else Layout.TOWN.position.y + (way - avenues) * Layout.TOWN_BLOCK.y
@@ -277,18 +282,22 @@ func test_city() -> void:
 				var spot := Vector2(middle + side, along) if avenue else Vector2(along, middle + side)
 				var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(spot.x, level + 400.0, spot.y), Vector3(spot.x, level - 5.0, spot.y), 1))
 				checked += 1
-				if not hit or hit.collider.name != "CityStreets" or absf(hit.position.y - level) > 0.005:
+				if hit and hit.collider.name == "CityCars" and not avenue and absf(side) > 3.4:
+					parked += 1 # a car in one of the parking places along a street's kerbs
+				elif not hit or hit.collider.name != "CityStreets" or absf(hit.position.y - level) > 0.005:
 					wrong += 1
 					if first_wrong == "":
 						first_wrong = " (!! first: %s at (%.1f, %.1f), %.2f m from the street's level)" % [hit.collider.name if hit else "nothing", spot.x, spot.y,
 								(hit.position.y - level) if hit else 0.0]
 				along += 7.3
-			var a := Vector3(middle + side, level + 1.0, from - 3.0) if avenue else Vector3(from - 3.0, level + 1.0, middle + side)
-			var b := Vector3(middle + side, level + 1.0, to + 3.0) if avenue else Vector3(to + 3.0, level + 1.0, middle + side)
+			# The clear run is the lanes: cars are parked along a street's kerbs.
+			var lane := side if avenue else clampf(side, -3.0, 3.0)
+			var a := Vector3(middle + lane, level + 1.0, from - 3.0) if avenue else Vector3(from - 3.0, level + 1.0, middle + lane)
+			var b := Vector3(middle + lane, level + 1.0, to + 3.0) if avenue else Vector3(to + 3.0, level + 1.0, middle + lane)
 			if space.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)):
 				blocked += 1
-	print("MEGA   %d avenues and %d streets: %d spots, %d not on the street's own surface%s; %d of %d lines along them at 1 m have something in the way" % [
-			avenues, streets, checked, wrong, first_wrong, blocked, (avenues + streets) * 5])
+	print("MEGA   %d avenues and %d streets: %d spots, %d under a parked car, %d not on the street's own surface%s; %d of %d lines along their lanes at 1 m have something in the way" % [
+			avenues, streets, checked, parked, wrong, first_wrong, blocked, (avenues + streets) * 5])
 
 	# Sidewalks stand a kerb above the street, and every solid part of a building is there to hit.
 	var kerbs := 0
@@ -365,6 +374,194 @@ func test_city() -> void:
 			cars.append(word)
 	for kind: String in cars if not cars.is_empty() else Car.SPECS.keys():
 		await drive_road(kind, route)
+
+
+# ---- The details
+
+func down(space: PhysicsDirectSpaceState3D, x: float, z: float, top: float, bottom: float) -> Dictionary:
+	return space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(x, top, z), Vector3(x, bottom, z), 1))
+
+
+# How many rays along a line at this height meet something, and the first thing met.
+func in_the_way(space: PhysicsDirectSpaceState3D, a: Vector3, b: Vector3, met: Array) -> void:
+	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1))
+	met[0] += 1
+	if hit:
+		met[1] += 1
+		if met[2] == "":
+			met[2] = " (!! first: %s at (%.1f, %.1f, %.1f))" % [hit.collider.name, hit.position.x, hit.position.y, hit.position.z]
+
+
+func test_details() -> void:
+	var space := root.get_world_3d().direct_space_state
+	var level: float = Layout.CITY.level
+	var made: Dictionary = world.details.made
+	var mark := Details.fingerprint(made)
+	var again := Details.fingerprint(Details.plan(world.map_seed, world.city.made, world.roads, world.land))
+	var other := Details.fingerprint(Details.plan(7, City.plan(7), world.roads, world.land))
+	print("MEGA   the details from seed %d twice: %s and %s (%s); seed 7: %s (%s)" % [world.map_seed, mark, again,
+			"the same" if mark == again else "!! DIFFERENT", other, "other details" if other != mark else "!! THE SAME"])
+	print("MEGA   made: %s" % [world.details.counts])
+
+	# What stands in the city is there to hit: [what, numbers for each, the body it is part of, how high at least].
+	var stood := 0
+	var missing := {}
+	for kind: Array in [["lamps", 4, "CityFurniture", 6.0], ["signals", 4, "CityFurniture", 3.0], ["benches", 3, "CityFurniture", 0.5],
+			["bins", 2, "CityFurniture", 0.6], ["cars", 5, "CityCars", 1.0]]:
+		var numbers: PackedFloat32Array = made[kind[0]]
+		for i in range(0, numbers.size(), kind[1]):
+			var hit := down(space, numbers[i] + 0.03, numbers[i + 1] + 0.03, level + 12.5, level - 2.0)
+			stood += 1
+			if not hit or hit.collider.name != kind[2] or hit.position.y < level + kind[3]:
+				missing[kind[0]] = missing.get(kind[0], 0) + 1
+	# Parked cars: in a parking lot or in a parking place along a street's kerb, and never two in one place.
+	var cars: PackedFloat32Array = made.cars
+	var by_block := {}
+	var in_lots := 0
+	var at_kerbs := 0
+	var misplaced := 0
+	var first_misplaced := ""
+	for i in range(0, cars.size(), 5):
+		var at := Vector2(cars[i], cars[i + 1])
+		var block: Dictionary = world.city.made.blocks[int(cars[i + 4])]
+		if not by_block.has(int(cars[i + 4])):
+			by_block[int(cars[i + 4])] = []
+		by_block[int(cars[i + 4])].append(at)
+		var from_street := absf(fposmod(at.y - Layout.TOWN.position.y + Layout.TOWN_BLOCK.y * 0.5, Layout.TOWN_BLOCK.y) - Layout.TOWN_BLOCK.y * 0.5)
+		if block.kind == City.PARKING and block.rect.grow(-2.0).has_point(at):
+			in_lots += 1
+		elif from_street > 4.2 and from_street < 4.8:
+			at_kerbs += 1
+		else:
+			misplaced += 1
+			if first_misplaced == "":
+				first_misplaced = " (!! first at (%.1f, %.1f), %.2f m from the middle of a street)" % [at.x, at.y, from_street]
+	var doubled := 0
+	for block_index: int in by_block:
+		var places: Array = by_block[block_index]
+		for a in places.size():
+			for b in range(a + 1, places.size()):
+				if places[a].distance_to(places[b]) < 2.2:
+					doubled += 1
+	print("MEGA   %d things standing in the city, not there to hit: %s; %d cars in parking lots and %d along kerbs, %d anywhere else%s, %d pairs in one place" % [
+			stood, missing if not missing.is_empty() else "none", in_lots, at_kerbs, misplaced, first_misplaced, doubled])
+
+	# Along the roads: signs, poles, boards, guardrails and fences are there to hit and not buried.
+	var roadside := 0
+	var absent := {}
+	var signs: PackedFloat32Array = made.signs
+	for i in range(0, signs.size(), 5):
+		var hit := down(space, signs[i] + 0.02, signs[i + 2] + 0.02, signs[i + 1] + 6.0, signs[i + 1] - 2.0)
+		roadside += 1
+		if not hit or hit.collider.name != "Roadside" or hit.position.y < signs[i + 1] + 2.5:
+			absent["signs"] = absent.get("signs", 0) + 1
+	var poles: PackedFloat32Array = made.poles
+	for i in range(0, poles.size(), 4):
+		var hit := down(space, poles[i] + 0.03, poles[i + 2] + 0.03, poles[i + 1] + 14.0, poles[i + 1] - 2.0)
+		roadside += 1
+		if not hit or hit.collider.name != "Roadside" or hit.position.y < poles[i + 1] + 9.0:
+			absent["poles"] = absent.get("poles", 0) + 1
+	for board: Array in made.boards:
+		var place: Vector3 = board[0]
+		var hit := down(space, place.x, place.z, place.y + 8.0, place.y - 2.0)
+		roadside += 1
+		if not hit or hit.collider.name != "Roadside" or hit.position.y < place.y + 3.0:
+			absent["boards"] = absent.get("boards", 0) + 1
+	var runs := []
+	for run: PackedVector3Array in made.rails:
+		runs.append(["rails", run, 0.5])
+	for fence: Dictionary in made.fences:
+		runs.append(["fences", fence.points, 1.0])
+	for run: Array in runs:
+		var line: PackedVector3Array = run[1]
+		for k in line.size() - 1:
+			var middle := (line[k] + line[k + 1]) * 0.5
+			var hit := down(space, middle.x, middle.z, middle.y + 4.0, middle.y - 3.0)
+			roadside += 1
+			if not hit or hit.collider.name != "Roadside" or hit.position.y < middle.y + run[2]:
+				absent[run[0]] = absent.get(run[0], 0) + 1
+	print("MEGA   %d signs, poles, boards and spans of guardrail and fence, not there to hit: %s" % [roadside, absent if not absent.is_empty() else "none"])
+
+	# Nothing stands in a road's lanes: lines 0.8 m above each road, along its middle and both edges.
+	var met := [0, 0, ""]
+	for road: Dictionary in world.roads:
+		var points: PackedVector2Array = road.points
+		var heights: PackedFloat32Array = road.heights
+		var half: float = road.spec.half
+		for index in range(3, points.size() - 6, 3):
+			var across_a := (points[index + 1] - points[index - 1]).normalized().orthogonal()
+			var across_b := (points[index + 4] - points[index + 2]).normalized().orthogonal()
+			for side: float in [-(half - 0.3), 0.0, half - 0.3]:
+				var a := points[index] + across_a * side
+				var b := points[index + 3] + across_b * side
+				in_the_way(space, Vector3(a.x, heights[index] + 0.8, a.y), Vector3(b.x, heights[index + 3] + 0.8, b.y), met)
+	print("MEGA   %d lines along the roads' lanes, %d with something in the way%s" % met)
+
+	# The airfield: the runway, the taxiway and the apron are clear from end to end.
+	met = [0, 0, ""]
+	var field: float = Layout.AIRPORT.level + 1.0
+	for strip: Rect2 in [Layout.RUNWAY, Layout.TAXIWAY]:
+		for part in 7:
+			var z := strip.position.y + 1.5 + (strip.size.y - 3.0) * part / 6.0
+			in_the_way(space, Vector3(strip.position.x + 1.0, field, z), Vector3(strip.end.x - 1.0, field, z), met)
+	for part in 13:
+		var z := Layout.APRON.position.y + 3.0 + (Layout.APRON.size.y - 6.0) * part / 12.0
+		in_the_way(space, Vector3(Layout.HANGARS[0].end.x + 3.0, field, z), Vector3(Layout.APRON.end.x - 1.0, field, z), met)
+	print("MEGA   %d lines along the runway, the taxiway and the apron, %d with something in the way%s" % met)
+
+	# The hangars: a way in as wide and high as it should be, walls and a roof, and the apron's floor inside.
+	for rect: Rect2 in Layout.HANGARS:
+		var centre := rect.get_center()
+		var low: float = Layout.AIRPORT.level
+		var notes := PackedStringArray()
+		for across: float in [-12.5, 0.0, 12.5]:
+			for height: float in [0.5, 6.9]:
+				var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(rect.end.x + 20.0, low + height, centre.y + across),
+						Vector3(rect.position.x - 5.0, low + height, centre.y + across), 1))
+				if not hit or hit.collider.name != "Hangars" or hit.position.x > rect.position.x + 0.6:
+					notes.append("!! the way in is not clear %.1f m off its middle, %.1f m up" % [across, height])
+		for shut: Array in [[Vector3(rect.end.x + 20.0, low + 2.0, centre.y + 14.5), Vector3(centre.x, low + 2.0, centre.y + 14.5), "beside the door"],
+				[Vector3(rect.end.x + 20.0, low + 7.9, centre.y), Vector3(centre.x, low + 7.9, centre.y), "over the door"],
+				[Vector3(centre.x, low + 2.0, centre.y), Vector3(centre.x, low + 2.0, rect.end.y + 5.0), "the north wall"],
+				[Vector3(centre.x, low + 2.0, centre.y), Vector3(centre.x, low + 2.0, rect.position.y - 5.0), "the south wall"],
+				[Vector3(centre.x + 3.0, low + 40.0, centre.y + 5.0), Vector3(centre.x + 3.0, low + 1.0, centre.y + 5.0), "the roof"]]:
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(shut[0], shut[1], 1))
+			if not hit or hit.collider.name != "Hangars":
+				notes.append("!! nothing solid: " + shut[2])
+		var floor_hit := down(space, centre.x + 0.37, centre.y + 0.37, low + 3.0, low - 3.0)
+		print("MEGA   hangar at (%.0f, %.0f): floor %s at %.2f m; %s" % [centre.x, centre.y, floor_hit.collider.name if floor_hit else "!! nothing",
+				(floor_hit.position.y - low) if floor_hit else 0.0, ", ".join(notes) if not notes.is_empty() else "way in clear, walls and roof solid"])
+
+	# The gas station: level with the road it stands by, ways through beside the pumps, things to hit.
+	var pad: Rect2 = Layout.FUEL
+	var floors := 0
+	var raised := 0
+	var off := 0
+	var x := pad.position.x + 1.37
+	while x < pad.end.x:
+		var z := pad.position.y + 1.37
+		while z < pad.end.y:
+			var hit := down(space, x, z, level + 2.0, level - 3.0)
+			if not hit or hit.collider.name != "GasStation":
+				off += 1
+			elif absf(hit.position.y - level) < 0.005:
+				floors += 1
+			else:
+				raised += 1
+			z += 2.9
+		x += 2.9
+	met = [0, 0, ""]
+	for z: float in [12.0, 21.5, 29.5]:
+		in_the_way(space, Vector3(pad.position.x - 2.0, level + 0.8, pad.position.y + z), Vector3(pad.position.x + 45.0, level + 0.8, pad.position.y + z), met)
+	for across: float in [6.0, 30.0, 60.0]:
+		in_the_way(space, Vector3(pad.position.x + across, level + 0.8, pad.position.y - 8.0), Vector3(pad.position.x + across, level + 0.8, pad.position.y + 10.0), met)
+	var things := PackedStringArray()
+	for thing: Array in [[30.0, 21.5, 5.0, "the canopy"], [31.8, 17.0, 1.5, "a pump"], [25.5, 26.0, 5.0, "a column"], [31.0, 39.5, 4.0, "the shop"], [69.0, 3.0, 6.5, "the price sign"]]:
+		var hit := down(space, pad.position.x + thing[0], pad.position.y + thing[1], level + 12.0, level - 1.0)
+		if not hit or hit.collider.name != "GasStation" or hit.position.y < level + thing[2]:
+			things.append("!! not there to hit: " + thing[3])
+	print("MEGA   gas station: %d spots on its floor, %d on something standing on it, %d not on it at all; %d lines in from the road and past the pumps, %d with something in the way%s; %s" % [
+			floors, raised, off, met[0], met[1], met[2], ", ".join(things) if not things.is_empty() else "canopy, pump, column, shop and sign solid"])
 
 
 # ---- Cars on the back roads
@@ -729,6 +926,16 @@ class Pilot extends Node: # sits under the player, so that its hands are on the 
 		act.call()
 
 
+# How many shader pipelines the renderer has had to make so far, by what asked for them.
+func pipelines() -> PackedInt32Array:
+	var made := PackedInt32Array()
+	for what: int in [RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH,
+			RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW,
+			RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION]:
+		made.append(RenderingServer.get_rendering_info(what))
+	return made
+
+
 # Frame times while `seconds` pass (and `each_frame` is run): what a player would see.
 func measure(label: String, seconds: float, each_frame := Callable()) -> void:
 	var rid := root.get_viewport_rid()
@@ -739,6 +946,7 @@ func measure(label: String, seconds: float, each_frame := Callable()) -> void:
 	var cpu := 0.0
 	var started := Time.get_ticks_usec()
 	var last := started
+	var compiled := pipelines()
 	while last - started < int(seconds * 1000000.0):
 		await process_frame
 		var now := Time.get_ticks_usec()
@@ -746,7 +954,15 @@ func measure(label: String, seconds: float, each_frame := Callable()) -> void:
 			each_frame.call((now - last) / 1000000.0)
 		times.append((now - last) / 1000.0)
 		if now - last > 40000:
-			print("MEGA     (a frame of %.0f ms, %.1f s into \"%s\")" % [(now - last) / 1000.0, (now - started) / 1000000.0, label])
+			# What it may have been: new shader pipelines (canvas, mesh, surface, draw, specialization), or a slow tick.
+			var now_compiled := pipelines()
+			var fresh := PackedInt32Array()
+			for i in compiled.size():
+				fresh.append(now_compiled[i] - compiled[i])
+			print("MEGA     (a frame of %.0f ms, %.1f s into \"%s\"; new pipelines %s; slowest tick of the last second %.1f ms, slowest frame's scripts %.1f ms)" % [
+					(now - last) / 1000.0, (now - started) / 1000000.0, label, fresh,
+					Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0])
+		compiled = pipelines()
 		last = now
 		draws += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
 		triangles += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
@@ -800,6 +1016,18 @@ func test_fps() -> void:
 	spots["city: an avenue among the towers"] = Vector3(2600.0, street, -1950.0)
 	spots["city: a side street"] = Vector3(2300.0, street, -1600.0)
 	spots["city: the road in from the west"] = Vector3(1760.0, street, -1400.0)
+	for block: Dictionary in world.city.made.blocks:
+		if block.kind == City.PARKING:
+			spots["city: by a parking lot"] = Vector3(block.rect.position.x + 30.0, street, block.rect.position.y - 3.0)
+			break
+	spots["gas station"] = Vector3(Layout.FUEL.position.x + 10.0, street, Layout.FUEL.position.y + 8.0)
+	spots["hangars"] = Vector3(Layout.HANGARS[0].end.x + 40.0, Layout.AIRPORT.level + 0.1, Layout.HANGARS[1].position.y)
+	if "night" in asked:
+		world.get_node("Atmosphere").configure(22.0, false)
+		print("MEGA   the clock is at ten in the evening for this run")
+	if "nodetails" in asked: # to see what the details cost: the same run without them
+		world.details.free()
+		print("MEGA   the details are taken away for this run")
 	if "noocc" in asked:
 		world.city.occlude = false
 		print("MEGA   the city's occluders are off for this run")

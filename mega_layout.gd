@@ -58,6 +58,10 @@ const STREET := {"half": 5.5, "walk": 3.0}
 # of the street they run into: the City road from the west, the Pass road from the north
 # and the East road from the south.
 const TOWN_LINKS := [Rect2(1600.0, -1405.25, 192.0, 10.5), Rect2(2194.75, -2800.0, 10.5, 94.5), Rect2(2794.75, -1094.5, 10.5, 94.5)]
+# The gas station's forecourt, along the south side of the road in from the west.
+const FUEL := Rect2(1704.0, -1394.75, 76.0, 46.0)
+# The hangars' ground, at the west end of the apron. Their doors face east.
+const HANGARS := [Rect2(-498.0, 2972.0, 34.0, 36.0), Rect2(-498.0, 3016.0, 34.0, 36.0)]
 
 # `tightest` is the smallest radius a bend may have, measured along the middle of the road.
 const PAVED := {"half": 3.75, "shoulder": 1.5, "flat": 6.5, "blend": 30.0, "grade": 0.105, "smooth": 70.0, "tightest": 24.0}
@@ -340,6 +344,7 @@ static func town_paved() -> Array[Rect2]:
 	var all: Array[Rect2] = [town_ground()]
 	for link: Rect2 in TOWN_LINKS:
 		all.append(link)
+	all.append(FUEL)
 	return all
 
 

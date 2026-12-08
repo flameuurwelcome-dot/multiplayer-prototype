@@ -19,6 +19,7 @@ const Surfaces := preload("res://surfaces.gd")
 const Meadow := preload("res://meadow.gd")
 const Woods := preload("res://mega_forest.gd")
 const Town := preload("res://mega_city.gd")
+const Details := preload("res://mega_details.gd")
 const PAVING := preload("res://mega_paving.gdshader")
 
 const SEED := 20261207
@@ -35,6 +36,7 @@ var land: Land
 var roads: Array[Dictionary] = []
 var build_ms := 0
 var city: Town
+var details: Details
 
 var _terrain: Node3D
 var _slab_material := {}
@@ -57,6 +59,13 @@ func _ready() -> void:
 	city.name = "City"
 	city.map_seed = map_seed
 	add_child(city)
+	details = Details.new()
+	details.name = "Details"
+	details.map_seed = map_seed
+	details.roads = roads
+	details.land = land
+	details.city = city
+	add_child(details)
 	_place_markers()
 	var forest := Woods.new()
 	forest.name = "Forest"
