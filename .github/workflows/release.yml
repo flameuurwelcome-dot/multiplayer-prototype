@@ -2,6 +2,10 @@ name: Publish desktop release
 
 on:
   push:
+    branches:
+      - main
+    paths:
+      - RELEASE_NOTES.md
     tags:
       - 'v[0-9]*'
 
@@ -10,12 +14,13 @@ permissions:
 
 jobs:
   release:
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       GODOT_VERSION: 4.7.2
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       - name: Set up Godot and Terrain3D
         run: |
           test "$GITHUB_REF_NAME" = "v$(cat version.txt)"
@@ -54,7 +59,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --latest --notes-from-tag \
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest --notes-file RELEASE_NOTES.md \
             --title "Multiplayer Prototype $GITHUB_REF_NAME" \
             dist/MultiplayerPrototype-linux-x86_64.zip dist/MultiplayerPrototype-windows-x86_64.zip \
             "dist/update-${GITHUB_REF_NAME#v}.zip" dist/version.json
+  notes:
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - name: Update notes for the published version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(cat version.txt)"
+          if gh release view "$tag" --json url >/dev/null; then
+            gh release edit "$tag" --notes-file RELEASE_NOTES.md
+          fi

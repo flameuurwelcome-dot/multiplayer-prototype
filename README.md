@@ -84,7 +84,7 @@ in the game's user data folder.
 
 The launcher checks the latest GitHub Release at startup, then downloads and verifies the update package for that version. Launchers from before v99 need one fresh standalone download. If a later update changes the launcher, project settings, or Godot version, its release notes will call for a new standalone download.
 
-To publish, commit the new `version.txt`, then push an annotated `vN` tag with the release notes. GitHub Actions builds and publishes the standalone ZIPs and update files as release assets.
+To publish, update `version.txt` and `RELEASE_NOTES.md`, commit them, then push the matching `vN` tag. GitHub Actions builds and publishes the standalone ZIPs and update files as release assets.
 
 ## Files
 - `main.gd` builds the world and menu, and handles hosting/joining.

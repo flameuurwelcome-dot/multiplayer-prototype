@@ -226,9 +226,9 @@ Players download the Windows or Linux ZIP from GitHub Releases and extract it. T
 checks the latest release's `version.json`, downloads the tagged `update-N.zip`, verifies its
 SHA-256, and loads it as a resource pack. It skips this when run from the editor.
 
-1. Raise `version.txt` above the latest published release and commit the change.
-2. Follow the fetch and push rule above, then push an annotated `vN` tag matching the version.
-   Write player-facing release notes in the tag annotation.
+1. Raise `version.txt` above the latest published release and write the player-facing
+   notes in `RELEASE_NOTES.md`.
+2. Follow the fetch and push rule above, then push a `vN` tag matching the version.
 3. The release workflow exports both desktop builds and attaches them, `update-N.zip`, and
    `version.json` to the release. Check that all four assets are available. The ignored `dist/`
    and `builds/` folders hold local export output.
