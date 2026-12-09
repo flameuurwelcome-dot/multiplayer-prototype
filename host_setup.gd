@@ -7,7 +7,7 @@ const Rules := preload("res://session_rules.gd")
 var _checks := {}
 @onready var _hour: SpinBox = %Hour
 @onready var _hour_label: Label = %HourLabel
-var _cycle_label: Label
+var _labels := {}
 @onready var _map: Label = %Map
 @onready var _submit: Button = %Submit
 var _map_id := "range"
@@ -19,24 +19,25 @@ func _ready() -> void:
 	_submit.pressed.connect(_submit_settings)
 	for key: String in Rules.TOGGLES:
 		var check := CheckButton.new()
-		var label := _add_row(grid, Rules.TOGGLES[key], check)
-		if key == "cycle":
-			_cycle_label = label
+		_labels[key] = _add_row(grid, Rules.TOGGLES[key], check)
 		_checks[key] = check
 
 	hide()
 
 
-func open(rules: Dictionary) -> void:
+func open(rules: Dictionary, offline := false) -> void:
 	_map_id = rules.map
 	_map.text = Rules.MAPS[_map_id]
 	_hour.value = rules.hour
 	var outdoor := not Rules.INDOOR_MAPS.has(_map_id)
 	_hour.visible = outdoor
 	_hour_label.visible = outdoor
-	_cycle_label.visible = outdoor
-	_checks["cycle"].visible = outdoor
+	_submit.text = "Start offline game" if offline else "Start server"
+	_labels["cheats"].text = "Enable cheats" if offline else Rules.TOGGLES.cheats
 	for key in _checks:
+		var shown: bool = (key != "cycle" or outdoor) and (not offline or key not in ["guest_spawn", "guest_clear", "pvp"])
+		_labels[key].visible = shown
+		_checks[key].visible = shown
 		_checks[key].button_pressed = rules[key]
 	if not outdoor:
 		_checks["cycle"].button_pressed = false

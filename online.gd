@@ -48,6 +48,8 @@ var _punch_time_left := 0.0
 var _punch_timer := 0.0
 var _keepalive_timer := 0.0
 var _welcome := {}
+var _operation := 0
+var _stun_socket: PacketPeerUDP
 
 
 func _ready() -> void:
@@ -80,7 +82,7 @@ func _process(delta: float) -> void:
 # Hosting
 # ---------------------------------------------------------------------------
 
-# Step 1 for the host, BEFORE the game server opens on `port`.
+# Probe the game port before the ENet listener binds it.
 func find_public_address(port: int) -> Dictionary:
 	return await _stun(port)
 
@@ -164,7 +166,7 @@ func join_room(code: String) -> String:
 			await get_tree().create_timer(0.1).timeout
 			t += 0.1
 		if peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
-			var auth_deadline := Time.get_ticks_msec() + 4000
+			var auth_deadline := Time.get_ticks_msec() + int((multiplayer as SceneMultiplayer).auth_timeout * 1000.0)
 			while not multiplayer.get_peers().has(1) and compatibility_error.is_empty():
 				if role != Role.GUEST or peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED or Time.get_ticks_msec() >= auth_deadline:
 					break
@@ -189,6 +191,10 @@ func _join_failed(message: String) -> String:
 
 # Stops everything (leaving a game, or giving up on a join).
 func close() -> void:
+	_operation += 1
+	if _stun_socket:
+		_stun_socket.close()
+		_stun_socket = null
 	compatibility_error = ""
 	role = Role.NONE
 	is_joining = false
@@ -228,9 +234,18 @@ func _on_message(_topic_name: String, payload: String) -> void:
 
 
 func _connect_mqtt() -> bool:
-	_mqtt.connect_to_broker(BROKER_HOST, BROKER_PORT, _my_id)
-	while _mqtt.is_busy_connecting():
+	var operation := _operation
+	var ip := await resolve_address(get_tree(), BROKER_HOST)
+	if operation != _operation:
+		return false
+	if ip.is_empty():
+		last_error = "Couldn't look up the matchmaking server."
+		return false
+	_mqtt.connect_to_broker(ip, BROKER_PORT, _my_id)
+	while operation == _operation and _mqtt.is_busy_connecting():
 		await get_tree().process_frame
+	if operation != _operation:
+		return false
 	if not _mqtt.is_connected_to_broker():
 		last_error = _mqtt.last_error
 		return false
@@ -251,6 +266,17 @@ func _make_room_code() -> String:
 # ---------------------------------------------------------------------------
 # Addresses
 # ---------------------------------------------------------------------------
+
+static func resolve_address(tree: SceneTree, hostname: String, type := IP.TYPE_IPV4) -> String:
+	var query := IP.resolve_hostname_queue_item(hostname, type)
+	if query == IP.RESOLVER_INVALID_ID:
+		return ""
+	var deadline := Time.get_ticks_msec() + 5000
+	while IP.get_resolve_item_status(query) == IP.RESOLVER_STATUS_WAITING and Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+	var address := IP.get_resolve_item_address(query) if IP.get_resolve_item_status(query) == IP.RESOLVER_STATUS_DONE else ""
+	IP.erase_resolve_item(query)
+	return address
 
 func _local_candidates(port: int) -> Array:
 	var list := []
@@ -282,13 +308,18 @@ func _order_candidates(candidates: Array, same_network: bool) -> Array:
 # Sends a STUN request from `local_port` and returns {"ip", "port", "kind"}
 # as the outside world sees it, or {} if no server answered.
 func _stun(local_port: int) -> Dictionary:
+	var operation := _operation
+	_stun_ip = ""
 	for server in STUN_SERVERS:
-		var ip := IP.resolve_hostname(server[0], IP.TYPE_IPV4)
+		var ip := await resolve_address(get_tree(), server[0])
+		if operation != _operation:
+			return {}
 		if ip.is_empty():
 			continue
 		var udp := PacketPeerUDP.new()
 		if udp.bind(local_port) != OK:
 			return {}
+		_stun_socket = udp
 		udp.set_dest_address(ip, server[1])
 		var transaction := _random_bytes(12)
 		var result := {}
@@ -297,12 +328,15 @@ func _stun(local_port: int) -> Dictionary:
 			var waited := 0.0
 			while waited < 0.6 and result.is_empty():
 				await get_tree().create_timer(0.05).timeout
+				if operation != _operation:
+					return {}
 				waited += 0.05
 				while udp.get_available_packet_count() > 0 and result.is_empty():
 					result = _parse_stun_response(udp.get_packet(), transaction)
 			if not result.is_empty():
 				break
 		udp.close()
+		_stun_socket = null
 		if not result.is_empty():
 			_stun_ip = ip
 			_stun_port = server[1]

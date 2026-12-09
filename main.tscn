@@ -4,6 +4,7 @@
 [ext_resource type="Theme" path="res://interface_theme.tres" id="theme"]
 [ext_resource type="PackedScene" path="res://scenes/ui/studio_menu.tscn" id="studio"]
 [ext_resource type="PackedScene" path="res://scenes/ui/host_setup.tscn" id="host_setup"]
+[ext_resource type="PackedScene" path="res://scenes/ui/loading_screen.tscn" id="loading"]
 
 [sub_resource type="Gradient" id="shade_gradient"]
 interpolation_mode = 2
@@ -69,13 +70,18 @@ text = "Multiplayer\nPrototype"
 
 [node name="Map" type="OptionButton" parent="HUD/Lobby/Content/Actions"]
 layout_mode = 2
-accessibility_name = "Map to host"
+accessibility_name = "Map to play"
 
 [node name="Host" type="Button" parent="HUD/Lobby/Content/Actions"]
 custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
 theme_type_variation = &"AccentButton"
 text = "Host a game"
+
+[node name="Offline" type="Button" parent="HUD/Lobby/Content/Actions"]
+custom_minimum_size = Vector2(0, 39)
+layout_mode = 2
+text = "Play offline"
 
 [node name="JoinRow" type="HBoxContainer" parent="HUD/Lobby/Content/Actions"]
 layout_mode = 2
@@ -120,6 +126,8 @@ text = "Quit"
 
 [node name="HostSetup" parent="HUD/Lobby" instance=ExtResource("host_setup")]
 layout_mode = 1
+
+[node name="LoadingScreen" parent="." instance=ExtResource("loading")]
 
 [node name="Notifications" type="VBoxContainer" parent="HUD"]
 anchors_preset = 1

@@ -202,9 +202,10 @@ static func model_for(id: String) -> GunModel:
 	return gun
 
 
-static func prepare_rendering(view: SubViewport) -> void:
+static func prepare_rendering(view: SubViewport, progress: Callable) -> void:
 	var ids := DATA.keys()
 	ids.append_array(TOOL_IDS)
+	var done := 0
 	for id: String in ids:
 		var gun := model_for(id)
 		gun.process_mode = Node.PROCESS_MODE_DISABLED
@@ -215,6 +216,8 @@ static func prepare_rendering(view: SubViewport) -> void:
 			gun.set_first_person(first_person)
 			view.render_target_update_mode = SubViewport.UPDATE_ONCE
 			await RenderingServer.frame_post_draw
+			done += 1
+			progress.call(done, ids.size() * 2)
 		gun.hide()
 		gun.queue_free()
 

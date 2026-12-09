@@ -115,7 +115,7 @@ var _hoop_scores := {} # (host only) path of a hoop's ring -> points scored in i
 var _last_minor_boom := 0
 
 
-func prepare_scenes() -> void:
+func prepare_scenes(progress: Callable) -> void:
 	var paths := PROP_SCENES.values()
 	for entry: Dictionary in PropModels.DATA.values() + Furniture.ITEMS.values():
 		paths.append(entry.scene)
@@ -123,18 +123,21 @@ func prepare_scenes() -> void:
 	for path: String in paths:
 		if not _prop_scenes.has(path) and ResourceLoader.load_threaded_request(path, "PackedScene") == OK:
 			pending.append(path)
-	for path in pending:
+	for index in pending.size():
+		var path := pending[index]
 		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			await get_tree().process_frame
 		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
 			_prop_scenes[path] = ResourceLoader.load_threaded_get(path)
+		progress.call(index + 1, pending.size())
 
 
-func prepare_rendering(view: SubViewport) -> void:
+func prepare_rendering(view: SubViewport, progress: Callable) -> void:
 	var scenes := Array(_prop_scenes.values())
 	scenes.append_array(Car.SCENES.values())
 	scenes.append_array([Aircraft.SCENE, Aircraft.Jet.SCENE])
-	for scene: PackedScene in scenes:
+	for index in scenes.size():
+		var scene: PackedScene = scenes[index]
 		var model := scene.instantiate() as Node3D
 		model.process_mode = Node.PROCESS_MODE_DISABLED
 		for mesh: GeometryInstance3D in model.find_children("*", "GeometryInstance3D", true, false):
@@ -142,6 +145,7 @@ func prepare_rendering(view: SubViewport) -> void:
 		view.add_child(model)
 		view.render_target_update_mode = SubViewport.UPDATE_ONCE
 		await RenderingServer.frame_post_draw
+		progress.call(index + 1, scenes.size())
 		model.hide()
 		model.queue_free()
 

@@ -19,12 +19,12 @@ const UPDATES_DIR := "user://updates/"
 const INSTALLED_FILE := "user://updates/installed.json"
 const MAIN_SCENE := "res://main.tscn"
 
-var status_label: Label
+@onready var loading := $LoadingScreen
 var downloading: HTTPRequest
 
 
 func _ready() -> void:
-	_build_screen()
+	loading.begin("Multiplayer Prototype")
 	if OS.has_feature("editor"):
 		_start_game()
 		return
@@ -36,7 +36,7 @@ func _process(_delta: float) -> void:
 		var total := downloading.get_body_size()
 		var done := downloading.get_downloaded_bytes()
 		if total > 0:
-			status_label.text = "Downloading update... %d%%" % int(100.0 * done / total)
+			loading.progress(float(done) / total, "%s / %s" % [String.humanize_size(done), String.humanize_size(total)])
 
 
 func _update_then_start() -> void:
@@ -44,7 +44,7 @@ func _update_then_start() -> void:
 	var installed := _read_installed()
 	var installed_version := int(installed.get("version", 0))
 
-	status_label.text = "Checking for updates..."
+	loading.stage("Checking for updates…")
 	var manifest: Dictionary = await _fetch_json(RELEASES_URL + "latest/download/version.json", 10.0)
 	var latest := int(manifest.get("version", 0))
 	if latest > maxi(built_in_version, installed_version):
@@ -53,7 +53,7 @@ func _update_then_start() -> void:
 			installed = _read_installed()
 			installed_version = int(installed.get("version", 0))
 		else:
-			status_label.text = "Update failed, starting the current version..."
+			loading.stage("Starting the current version…", -1.0, "The update download failed.")
 			await get_tree().create_timer(1.5).timeout
 
 	# Use the downloaded files if they're newer than what came with the game.
@@ -65,15 +65,19 @@ func _update_then_start() -> void:
 
 
 func _start_game() -> void:
-	status_label.text = "Loading the game…"
+	loading.stage("Loading the title screen…", 0.0)
 	await get_tree().process_frame
 	if ResourceLoader.load_threaded_request(MAIN_SCENE, "PackedScene") == OK:
-		while ResourceLoader.load_threaded_get_status(MAIN_SCENE) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		var progress := []
+		while ResourceLoader.load_threaded_get_status(MAIN_SCENE, progress) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			loading.progress(progress[0], "%d%%" % floori(progress[0] * 100.0))
 			await get_tree().process_frame
 		if ResourceLoader.load_threaded_get_status(MAIN_SCENE) == ResourceLoader.THREAD_LOAD_LOADED:
+			loading.stage("Opening the title screen…", 1.0)
+			await get_tree().process_frame
 			get_tree().change_scene_to_packed.call_deferred(ResourceLoader.load_threaded_get(MAIN_SCENE))
 			return
-	status_label.text = "Couldn’t load the game. Restart to try again."
+	loading.stage("Couldn’t load the game.", 0.0, "Restart to try again.")
 
 
 # ---------------------------------------------------------------------------
@@ -116,7 +120,7 @@ func _download_update(manifest: Dictionary) -> bool:
 	if http.request(RELEASES_URL + "download/v%d/%s" % [version, file_name]) != OK:
 		http.queue_free()
 		return false
-	status_label.text = "Downloading update..."
+	loading.stage("Downloading update…")
 	downloading = http
 	var response: Array = await http.request_completed
 	downloading = null
@@ -126,6 +130,8 @@ func _download_update(manifest: Dictionary) -> bool:
 		return false
 
 	# Make sure the file arrived complete and is exactly the one that was published.
+	loading.stage("Verifying the update…")
+	await get_tree().process_frame
 	if FileAccess.get_sha256(part_path) != expected_sha256:
 		DirAccess.remove_absolute(part_path)
 		return false
@@ -166,23 +172,3 @@ func _write_installed(info: Dictionary) -> void:
 	var file := FileAccess.open(INSTALLED_FILE, FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify(info))
-
-
-# ---------------------------------------------------------------------------
-# Loading screen
-# ---------------------------------------------------------------------------
-
-func _build_screen() -> void:
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var background := ColorRect.new()
-	background.color = Color(0.1, 0.11, 0.13)
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(background)
-
-	status_label = Label.new()
-	status_label.text = "Starting..."
-	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	status_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	status_label.add_theme_font_size_override("font_size", 22)
-	add_child(status_label)

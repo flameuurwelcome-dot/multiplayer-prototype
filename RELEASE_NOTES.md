@@ -1,5 +1,5 @@
-The launcher and map selection load scene files in the background. On the first match of each launch, the loading screen prepares built-in weapon and prop graphics so the first hotbar switch and prop spawn have less work to do.
+The loading screen shows the current task, progress for assets and shader preparation, and a live count of shader pipelines compiled during the load. It stays on screen through the first playable frame.
 
-The Mega Map now generates its terrain, roads, city layout, and forests on background threads. As you move, nearby tree detail is added over several frames.
+Choose **Play offline** from the title screen to start any map as a solo game. When you choose **Host a game**, you can start playing while the public address and room code are being set up. The room code appears in the pause menu when it is ready.
 
-To get background loading from the launcher into the title screen, download and extract the new standalone ZIP for your platform. The running game's loading improvements also arrive through the automatic update.
+The automatic update includes the new in-game loading screen and session options. Download the fresh standalone ZIP to get the new launcher screen as well.

@@ -64,6 +64,8 @@ var _next_player_number := 1
 var _loaded_maps: Dictionary[String, PackedScene] = {}
 var _gameplay_prepared := false
 var _map_tasks: Array[Thread] = []
+var _setup_offline := false
+var _offline_session := false
 var _clock_sync_left := 12.0
 var game_version: String
 var settings # shared by the players and the pause menu (see settings.gd)
@@ -90,12 +92,14 @@ var photo_mode: PhotoMode
 var lobby_tween: Tween
 @onready var settings_button: Button = $HUD/Lobby/Content/Actions/BottomRow/Settings
 @onready var host_button: Button = $HUD/Lobby/Content/Actions/Host
+@onready var offline_button: Button = $HUD/Lobby/Content/Actions/Offline
 @onready var join_button: Button = $HUD/Lobby/Content/Actions/JoinRow/Join
 @onready var join_input: LineEdit = $HUD/Lobby/Content/Actions/JoinRow/Address # a room code or an IP address
 @onready var status_label: Label = $HUD/Lobby/Content/Actions/Status
 @onready var notifications: VBoxContainer = $HUD/Notifications
 @onready var fps_label: Label = $HUD/FPS
 @onready var crosshair: Label = $HUD/Crosshair
+@onready var loading := $LoadingScreen
 var pause_menu # the Esc menu (see pause_menu.gd)
 var _fps_test_running := false
 var _fps_mouse_motion_events := 0
@@ -284,35 +288,47 @@ func _handle_launch_args() -> void:
 # Hosting and joining
 # ---------------------------------------------------------------------------
 
-func _host(rules := {}) -> void:
-	_set_buttons_disabled(true)
+func _host(rules := {}, offline := false) -> void:
 	if rules.is_empty():
 		rules = _host_draft
+	_begin_loading("Play offline" if offline else "Host a game")
 	var prepared: Dictionary = await _prepare_map(rules)
 	if prepared.is_empty():
-		_set_buttons_disabled(false)
-		_set_status("Couldn’t load %s." % SessionRules.MAPS[rules.map])
+		_loading_failed("Couldn’t load %s." % SessionRules.MAPS[rules.map])
 		return
 	await _prepare_gameplay()
-	_set_status("Finding your public address...")
-	# Must happen before the server opens, since it uses the same port.
-	var public_address: Dictionary = await online.find_public_address(PORT)
-
-	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(PORT, ENET_CLIENT_CAPACITY)
-	if err != OK:
-		_set_buttons_disabled(false)
-		_set_status("Couldn't host on port %d (error %d). Is another copy of the game already hosting?" % [PORT, err])
-		return
+	loading.stage("Preparing the map to render…", -1.0, "Building the scene and compiling map shaders")
+	await get_tree().process_frame
 	_apply_session(rules, prepared)
-	multiplayer.multiplayer_peer = peer
+	_offline_session = offline
 	_spawn_player(1) # the host is always ID 1
-	_enter_game("Hosting", "Getting a room code…")
 	if not "--test-props" in OS.get_cmdline_user_args():
 		props.spawn_court_balls()
 		if session_rules.starter_props:
 			props.spawn_starting_props(world.get_node("StarterProps").position)
+	_enter_game("Playing offline" if offline else "Hosting", "" if offline else "Finding a public address…")
+	if not offline:
+		_start_room(world)
 
+
+func _start_room(match_world: Node3D) -> void:
+	await get_tree().process_frame
+	if not is_instance_valid(match_world) or world != match_world:
+		return
+	# STUN temporarily needs the game port to discover the router's exact UDP mapping.
+	var public_address: Dictionary = await online.find_public_address(PORT)
+	if not is_instance_valid(match_world) or world != match_world:
+		return
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_server(PORT, ENET_CLIENT_CAPACITY)
+	if err != OK:
+		_offline_session = true
+		_update_player_count()
+		pause_menu.match_connection.text = "Playing offline\nCouldn’t open UDP port %d." % PORT
+		_notify("Multiplayer unavailable", "You can keep playing offline.")
+		return
+	multiplayer.multiplayer_peer = peer
+	pause_menu.match_connection.text = "Getting a room code…\nSame Wi-Fi IP: %s" % _local_ip()
 	var code: String = await online.open_room(peer, PORT, public_address)
 	if multiplayer.multiplayer_peer != peer:
 		return # left the game while that was happening
@@ -331,6 +347,8 @@ func _host(rules := {}) -> void:
 
 # The one Join box takes either a room code (6 letters/numbers) or an IP address.
 func _on_join_pressed() -> void:
+	if join_button.disabled:
+		return
 	var text := join_input.text.strip_edges()
 	if text.is_empty():
 		_set_status("Type the room code your friend sees in their Esc menu.")
@@ -341,29 +359,33 @@ func _on_join_pressed() -> void:
 
 
 func _join_with_code(code: String) -> void:
-	_set_buttons_disabled(true)
+	_begin_loading("Join a game")
 	await _prepare_gameplay()
-	_set_status("Looking for room %s... (can take ~10 seconds)" % code)
+	loading.stage("Looking for room %s…" % code)
 	var error: String = await online.join_room(code)
 	if not error.is_empty():
 		_unload_world()
-		_set_buttons_disabled(false)
-		_set_status(error)
+		_loading_failed(error)
 	# On success, _on_connected_to_server() has already put us in the game.
 
 
 func _join(address: String) -> void:
-	_set_buttons_disabled(true)
+	_begin_loading("Join a game")
 	await _prepare_gameplay()
+	loading.stage("Connecting…", -1.0, address)
+	var ip := address
+	if not ip.is_valid_ip_address():
+		ip = await OnlineScript.resolve_address(get_tree(), address, IP.TYPE_ANY)
+	if ip.is_empty():
+		_loading_failed("Couldn’t look up %s." % address)
+		return
 	online.compatibility_error = ""
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_client(address, PORT)
+	var err := peer.create_client(ip, PORT)
 	if err != OK:
-		_set_buttons_disabled(false)
-		_set_status("Couldn't start connecting (error %d)." % err)
+		_loading_failed("Couldn't start connecting (error %d)." % err)
 		return
 	multiplayer.multiplayer_peer = peer
-	_set_status("Connecting to %s ..." % address)
 
 
 func _leave_game(message: String) -> void:
@@ -382,6 +404,9 @@ func _leave_game(message: String) -> void:
 	props.clear_local()
 	spawn_menu.in_game = false
 	online.close()
+	_offline_session = false
+	loading.hide()
+	studio_menu.show()
 	pause_menu.in_game = false
 	pause_menu.close_all()
 	settings.hud_hidden = false
@@ -444,6 +469,10 @@ func _check_peer_version(id: int, data: PackedByteArray) -> void:
 				if prepared.is_empty():
 					online.compatibility_error = "Couldn’t load %s." % SessionRules.MAPS[rules.map]
 					scene_multiplayer.disconnect_peer(id)
+					return
+				loading.stage("Preparing the map to render…", -1.0, "Building the scene and compiling map shaders")
+				await get_tree().process_frame
+				if multiplayer.multiplayer_peer != peer or not scene_multiplayer.get_authenticating_peers().has(id):
 					return
 				_apply_session(rules, prepared)
 				_player_numbers[multiplayer.get_unique_id()] = maxi(payload.get_slice("\n", 2).to_int(), 2)
@@ -522,9 +551,8 @@ func _on_connection_failed() -> void:
 		return # online.gd is trying several addresses and handles its own failures
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	_unload_world()
-	_set_buttons_disabled(false)
 	var error: String = online.compatibility_error
-	_set_status(error if not error.is_empty() else "Couldn't connect. Check the IP address and that the host has clicked Host.")
+	_loading_failed(error if not error.is_empty() else "Couldn't connect. Check the IP address and that the host has clicked Host.")
 
 
 # Joining player only: the host closed the game or left.
@@ -694,8 +722,8 @@ func _remove_all_players() -> void:
 func _prepare_gameplay() -> void:
 	if _gameplay_prepared or DisplayServer.get_name() == "headless":
 		return
-	_set_status("Preparing props and weapons…")
-	await props.prepare_scenes()
+	loading.stage("Loading built-in props…", 0.0)
+	await props.prepare_scenes(_loading_units.bind("prop scenes"))
 	# The renderer needs to submit a draw to finish some pipeline variants.
 	var view := SubViewport.new()
 	var viewport := get_viewport()
@@ -722,11 +750,12 @@ func _prepare_gameplay() -> void:
 	light.rotation_degrees = Vector3(-40.0, 30.0, 0.0)
 	light.shadow_enabled = true
 	view.add_child(light)
-	await Guns.prepare_rendering(view)
-	_set_status("Preparing prop graphics…")
+	loading.stage("Preparing weapon shaders…", 0.0)
+	await Guns.prepare_rendering(view, _loading_units.bind("weapon views"))
+	loading.stage("Preparing prop shaders…", 0.0)
 	camera.position = Vector3(4, 3, 5)
 	camera.look_at(Vector3.ZERO)
-	await props.prepare_rendering(view)
+	await props.prepare_rendering(view, _loading_units.bind("prop models"))
 	view.queue_free()
 	_gameplay_prepared = true
 
@@ -734,14 +763,16 @@ func _prepare_gameplay() -> void:
 func _prepare_map(rules: Dictionary) -> Dictionary:
 	var map_id: String = rules.map
 	var path: String = MAP_SCENES[map_id]
-	_set_status("Loading %s…" % SessionRules.MAPS[map_id])
+	loading.stage("Loading %s…" % SessionRules.MAPS[map_id], 0.0)
 	await get_tree().process_frame
 	if map_id in ["range", "mega"] and not RangeTerrain.ensure_available():
 		return {}
 	if not _loaded_maps.has(map_id):
 		if ResourceLoader.load_threaded_request(path, "PackedScene") != OK:
 			return {}
-		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		var progress := []
+		while ResourceLoader.load_threaded_get_status(path, progress) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			loading.progress(progress[0], "%d%% of map resources" % floori(progress[0] * 100.0))
 			await get_tree().process_frame
 		if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_LOADED:
 			return {}
@@ -750,7 +781,7 @@ func _prepare_map(rules: Dictionary) -> Dictionary:
 	if map_id == "mega":
 		var mega := load("res://mega.gd") as Script # already loaded with the map
 		var seed_number := int(rules.get("seed", 0))
-		_set_status("Generating Mega Map…")
+		loading.stage("Generating Mega Map…", -1.0, "Building terrain, roads, city blocks and forests")
 		var task := Thread.new()
 		if task.start(mega.prepare_seed.bind(seed_number)) != OK:
 			return {}
@@ -813,6 +844,7 @@ func _connect_lobby_actions() -> void:
 		_host_draft.hour = 21.5 if _host_draft.map == "market" else SessionRules.DEFAULTS.hour
 	)
 	host_button.pressed.connect(_open_host_setup)
+	offline_button.pressed.connect(_open_host_setup.bind(true))
 	join_input.text_submitted.connect(func(_text: String) -> void: _on_join_pressed())
 	join_button.pressed.connect(_on_join_pressed)
 	settings_button.pressed.connect(_on_main_menu_settings_pressed)
@@ -821,7 +853,7 @@ func _connect_lobby_actions() -> void:
 	host_setup.confirmed.connect(func(rules: Dictionary) -> void:
 		_host_draft = rules
 		_cancel_host_setup()
-		_host(rules)
+		_host(rules, _setup_offline)
 	)
 
 
@@ -913,15 +945,16 @@ func _on_main_menu_settings_pressed() -> void:
 	pause_menu.open_settings(true)
 
 
-func _open_host_setup() -> void:
+func _open_host_setup(offline := false) -> void:
+	_setup_offline = offline
 	lobby_content.hide()
-	host_setup.open(_host_draft)
+	host_setup.open(_host_draft, offline)
 
 
 func _cancel_host_setup() -> void:
 	host_setup.hide()
 	_show_lobby_actions()
-	host_button.grab_focus()
+	(offline_button if _setup_offline else host_button).grab_focus()
 
 
 func _show_lobby_actions() -> void:
@@ -947,12 +980,18 @@ func _enter_game(title: String, details := "") -> void:
 	_update_player_count()
 	_notify(title, "Esc opens the menu")
 	avatar_menu.enter_match()
+	if loading.visible:
+		loading.stage("Rendering the first frame…")
+		_finish_loading(world)
 
 
 func _update_player_count() -> void:
 	for player in players_root.get_children():
 		player.set_number(_player_numbers.get(str(player.name).to_int(), 0))
-	pause_menu.match_players.text = "%s   ·   %d players\n%s" % [SessionRules.MAPS[_world_map], players_root.get_child_count(), _player_list()]
+	if _offline_session:
+		pause_menu.match_players.text = "%s   ·   Solo" % SessionRules.MAPS[_world_map]
+	else:
+		pause_menu.match_players.text = "%s   ·   %d players\n%s" % [SessionRules.MAPS[_world_map], players_root.get_child_count(), _player_list()]
 
 
 # Everyone here with their number: "1 Host (you)     2 Guest".
@@ -1108,8 +1147,39 @@ func _set_status(text: String) -> void:
 	status_label.visible = not text.is_empty()
 
 
+func _begin_loading(heading: String) -> void:
+	_set_buttons_disabled(true)
+	_set_status("")
+	get_viewport().gui_release_focus()
+	loading.begin(heading)
+	studio_menu.hide()
+
+
+func _loading_units(done: int, total: int, units: String) -> void:
+	loading.progress(float(done) / maxi(total, 1), "%d / %d %s" % [done, total, units])
+
+
+func _loading_failed(reason: String) -> void:
+	loading.hide()
+	studio_menu.show()
+	_set_buttons_disabled(false)
+	_set_status(reason)
+
+
+func _finish_loading(match_world: Node3D) -> void:
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		if not is_instance_valid(match_world) or world != match_world:
+			return
+		loading.stage("Ready", 1.0)
+		await RenderingServer.frame_post_draw
+	if is_instance_valid(match_world) and world == match_world:
+		loading.hide()
+
+
 func _set_buttons_disabled(disabled: bool) -> void:
 	host_button.disabled = disabled
+	offline_button.disabled = disabled
 	map_select.disabled = disabled
 	join_button.disabled = disabled
 	join_input.editable = not disabled
