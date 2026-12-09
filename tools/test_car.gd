@@ -10,9 +10,9 @@ extends SceneTree
 ## drives the way a player has to: flat out in a straight line, then a slide held with
 ## opposite lock and the throttle.
 
-const Car := preload("res://car.gd")
-const Structure := preload("res://car_structure.gd")
-const Surfaces := preload("res://surfaces.gd")
+const Car := preload("res://scripts/vehicles/cars/car.gd")
+const Structure := preload("res://scripts/vehicles/cars/car_structure.gd")
+const Surfaces := preload("res://scripts/world/surfaces.gd")
 const START := Vector3(85, 0.05, -10) # on the grid (x 75..225, z -75..75), with open ground to the east
 # The grid is clear between z -24 and 26 all the way across, and to z 52 east of x 110.
 const EAST := -PI / 2.0

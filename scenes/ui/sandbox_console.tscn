@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://sandbox_console.gd" id="1_ln21r"]
-[ext_resource type="Theme" path="res://interface_theme.tres" id="2_7vvpw"]
+[ext_resource type="Script" path="res://scripts/ui/sandbox_console.gd" id="1_ln21r"]
+[ext_resource type="Theme" path="res://assets/ui/interface_theme.tres" id="2_7vvpw"]
 
 [node name="SandboxConsole" type="CanvasLayer" unique_id=990807463]
 layer = 13

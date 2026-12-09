@@ -5,8 +5,8 @@ extends SceneTree
 ## Each is the model lying on its side in a box-shaped rigid body with its pick-up label.
 ## The scenes only point at the models, so run this again after adding a gun.
 
-const Guns := preload("res://guns.gd")
-const Items := preload("res://items.gd")
+const Guns := preload("res://scripts/items/guns.gd")
+const Items := preload("res://scripts/items/items.gd")
 const MASS := {"tool": 1.6, "sniper": 4.5}
 
 

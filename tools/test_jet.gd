@@ -11,9 +11,9 @@ extends SceneTree
 ## The pilot only ever does what a player can: the six things jet.gd's fly() is given.
 ## A line starting "!!" says what broke. In the parts that only fly there must be none.
 
-const Jet := preload("res://jet.gd")
-const Aircraft := preload("res://plane.gd")
-const Damage := preload("res://plane_damage.gd")
+const Jet := preload("res://scripts/vehicles/aircraft/jet.gd")
+const Aircraft := preload("res://scripts/vehicles/aircraft/plane.gd")
+const Damage := preload("res://scripts/vehicles/aircraft/plane_damage.gd")
 const KT := 0.514444
 const PARTS := ["polar", "ground", "engine", "takeoff", "climb", "speed", "high", "turn", "roll", "slow", "hang", "loop", "hands", "gear", "landing", "legs", "scrape", "pole", "dive", "wall", "torn"]
 

@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://studio_menu.gd" id="controller"]
+[ext_resource type="Script" path="res://scripts/ui/studio_menu.gd" id="controller"]
 [ext_resource type="PackedScene" path="res://assets/mannequin.glb" id="mannequin"]
 
 [ext_resource type="PackedScene" path="res://scenes/maps/studio.tscn" id="studio"]

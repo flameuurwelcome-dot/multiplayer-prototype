@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://avatar_import_menu.gd" id="1_ytiar"]
-[ext_resource type="Theme" path="res://interface_theme.tres" id="2_gb7b4"]
+[ext_resource type="Script" path="res://scripts/ui/avatar_import_menu.gd" id="1_ytiar"]
+[ext_resource type="Theme" path="res://assets/ui/interface_theme.tres" id="2_gb7b4"]
 
 [sub_resource type="Environment" id="Environment_cp1gk"]
 background_mode = 1

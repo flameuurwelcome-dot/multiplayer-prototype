@@ -201,7 +201,7 @@ func _hoop(hoop_name: String, side: float) -> void:
 	cone.cap_bottom = false
 	net.mesh = cone
 	var string := ShaderMaterial.new()
-	string.shader = load("res://hoop_net.gdshader")
+	string.shader = load("res://scripts/world/range/hoop_net.gdshader")
 	net.material_override = string
 	net.position = middle - Vector3(0.0, 0.21, 0.0)
 	net.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

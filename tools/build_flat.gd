@@ -4,14 +4,14 @@ extends SceneTree
 ## sky, and the two markers every map has.
 ## Run: godot --headless --path . --script res://tools/build_flat.gd
 
-const Surfaces := preload("res://surfaces.gd")
+const Surfaces := preload("res://scripts/world/surfaces.gd")
 const OUT := "res://scenes/maps/flat.tscn"
 
 
 func _initialize() -> void:
 	var world := Node3D.new()
 	world.name = "World"
-	world.set_script(load("res://flat.gd"))
+	world.set_script(load("res://scripts/world/flat.gd"))
 
 	# The sky is the Range's, with copies of its own of what that scene keeps inside itself
 	# (or this map would have to load the whole Range to get them).
@@ -46,10 +46,10 @@ func _initialize() -> void:
 	var look := MeshInstance3D.new()
 	look.name = "GroundLook"
 	var sheet := PlaneMesh.new()
-	sheet.size = Vector2.ONE * 2.0 * load("res://flat.gd").SEEN
+	sheet.size = Vector2.ONE * 2.0 * load("res://scripts/world/flat.gd").SEEN
 	look.mesh = sheet
 	var material := ShaderMaterial.new()
-	material.shader = load("res://flat_ground.gdshader")
+	material.shader = load("res://scripts/world/flat_ground.gdshader")
 	look.material_override = material
 	look.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.add_child(look)

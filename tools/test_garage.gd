@@ -1,9 +1,9 @@
 extends SceneTree
 
-const Garage := preload("res://garage.gd")
-const Car := preload("res://car.gd")
-const Rules := preload("res://session_rules.gd")
-const Sfx := preload("res://sfx.gd")
+const Garage := preload("res://scripts/world/garage.gd")
+const Car := preload("res://scripts/vehicles/cars/car.gd")
+const Rules := preload("res://scripts/network/session_rules.gd")
+const Sfx := preload("res://scripts/audio/sfx.gd")
 
 
 func _initialize() -> void:

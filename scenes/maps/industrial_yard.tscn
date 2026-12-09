@@ -1,7 +1,7 @@
 [gd_scene format=4]
 
-[ext_resource type="Script" path="res://map_geometry.gd" id="1_vp7hc"]
-[ext_resource type="Shader" path="res://asphalt.gdshader" id="2_kd0vt"]
+[ext_resource type="Script" path="res://scripts/world/map_geometry.gd" id="1_vp7hc"]
+[ext_resource type="Shader" path="res://scripts/world/asphalt.gdshader" id="2_kd0vt"]
 [ext_resource type="Texture2D" path="res://assets/textures/yard_asphalt.png" id="3_8c7f1"]
 [ext_resource type="Texture2D" path="res://assets/textures/yard_asphalt_normal.png" id="4_jso8v"]
 [ext_resource type="Texture2D" path="res://assets/textures/yard_asphalt_wear.jpg" id="5_xoww7"]

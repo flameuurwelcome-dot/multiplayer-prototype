@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://loading_screen.gd" id="script"]
-[ext_resource type="Theme" path="res://interface_theme.tres" id="theme"]
+[ext_resource type="Script" path="res://scripts/ui/loading_screen.gd" id="script"]
+[ext_resource type="Theme" path="res://assets/ui/interface_theme.tres" id="theme"]
 
 [sub_resource type="StyleBoxFlat" id="track"]
 bg_color = Color(0.13, 0.15, 0.18, 1)

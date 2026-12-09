@@ -5,7 +5,7 @@
    writes assets/props/<kind>.glb (mesh only, centred on its bounding box) plus
    <kind>_albedo.jpg, <kind>_orm.jpg and <kind>_normal.jpg, with import settings (Godot
    shrinks the small props' textures to 512 px when it imports them).
-Weights and collision shapes are in prop_models.gd.
+Weights and collision shapes are in scripts/props/prop_catalog.gd.
 """
 import json
 import os

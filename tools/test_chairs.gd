@@ -1,7 +1,7 @@
 extends SceneTree
 
-const Furniture := preload("res://furniture_props.gd")
-const AvatarModel := preload("res://avatar_model.gd")
+const Catalog := preload("res://scripts/props/prop_catalog.gd")
+const AvatarModel := preload("res://scripts/avatars/avatar_model.gd")
 
 
 func _initialize() -> void:
@@ -17,7 +17,7 @@ func run() -> void:
 	player._set_first_person(true)
 	player.settings.camera_first_person = true
 	var guest = null
-	for kind: String in Furniture.ITEMS:
+	for kind: String in Catalog.CHAIRS:
 		var chair: Node3D = game.props._spawn_as_host(kind, Transform3D(Basis.IDENTITY, Vector3(0, 0.01, 4)), 1)
 		game.props._set_frozen_as_host(chair.name, true)
 		var body: RigidBody3D = game.props.get_prop_body(chair.name, 0)
@@ -33,7 +33,7 @@ func run() -> void:
 		await create_timer(0.25).timeout
 		assert(player.seated_prop == str(chair.name) and player.capsule_node.disabled)
 		var stride = player.avatar.stride if player.avatar else player.stride
-		assert(await _check_pose(stride, body, Furniture.seat_pose(body).seat), "Seat fit failed for " + kind)
+		assert(await _check_pose(stride, body, Catalog.seat_pose(body).seat), "Seat fit failed for " + kind)
 		if kind == "chair_lounge":
 			game._spawn_player(2)
 			guest = game.players_root.get_node("2")
@@ -44,11 +44,11 @@ func run() -> void:
 			assert(not model.has("error"))
 			player.set_avatar({"rig": model, "options": {"turn": 0}})
 			assert(player.avatar and player.avatar.stride)
-			assert(await _check_pose(player.avatar.stride, body, Furniture.seat_pose(body).seat), "Imported avatar seat fit failed.")
+			assert(await _check_pose(player.avatar.stride, body, Catalog.seat_pose(body).seat), "Imported avatar seat fit failed.")
 			body.position += Vector3.UP * 0.4
 			body.rotate_y(0.6)
 			await create_timer(0.15).timeout
-			assert(player.position.is_equal_approx(body.to_global(-Furniture.BODY_CENTER)))
+			assert(player.position.is_equal_approx(body.to_global(-Catalog.CHAIR_BODY_CENTER)))
 		if kind == "chair_office":
 			game.props.request_remove(chair.name)
 		else:
@@ -71,9 +71,9 @@ func _check_pose(stride, body: RigidBody3D, cushion: Vector3) -> bool:
 	var skeleton: Skeleton3D = stride.get_skeleton()
 	stride.modification_processed.connect(func() -> void:
 		var world := skeleton.global_transform
-		sample.pelvis = body.to_local(world * skeleton.get_bone_global_pose(stride._pelvis).origin) + Furniture.BODY_CENTER
+		sample.pelvis = body.to_local(world * skeleton.get_bone_global_pose(stride._pelvis).origin) + Catalog.CHAIR_BODY_CENTER
 		for foot in 2:
-			var contact := body.to_local(stride.foot_contact(foot, world)) + Furniture.BODY_CENTER
+			var contact := body.to_local(stride.foot_contact(foot, world)) + Catalog.CHAIR_BODY_CENTER
 			sample[foot] = contact.y
 	, CONNECT_ONE_SHOT)
 	for frame in 8:

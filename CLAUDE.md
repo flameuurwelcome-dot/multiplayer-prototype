@@ -37,65 +37,65 @@ and grab them. Keep this file current: when something here stops being true, fix
 
 ## Files
 
+Runtime scripts and shaders are grouped by feature under `scripts/`. Editable scenes are in `scenes/`. The root `boot.tscn` and `main.tscn` are the launcher and game entry points used by standalone builds and updates.
+
 | File | What it is |
 |------|------------|
-| `boot.tscn` / `boot.gd` | Main scene. The auto-updater; changes to `main.tscn` when done |
+| `boot.tscn` / `scripts/app/boot.gd` | Main scene. The auto-updater; changes to `main.tscn` when done |
 | `main.tscn`, `scenes/ui/` | Editable title screen, HUD, pause and graphics panels, spawn catalog, import dialogs and consoles |
-| `main.gd` | Session setup, hosting, joining and player lifecycles |
-| `scenes/maps/range.scn`, `world.gd` | Editable Range scene with terrain, test grid, bowl, spawn platform, industrial yard and basketball court. `WINTER` in `world.gd` switches the Christmas look on |
-| `winter.gd`, `assets/winter/`, `scenes/maps/winter_decor.tscn`, `tools/build_winter.gd` | The Christmas Range: snow on the ground and trees, a light snowfall around the camera, and the decorations (tree, presents, snowmen, candy canes, bulbs). The builder script writes the decoration scene |
-| `scenes/maps/basketball_court.tscn`, `tools/build_court.gd`, `basketball.gdshader`, `hoop_net.gdshader` | The court on the test grid, built by the script: two hoops (group `hoop`), ball spots (group `ball_spawn`) and score labels |
-| `assets/range/terrain.tscn`, `range_terrain.gd` | Terrain3D regions and native loading for older exports |
-| `meadow.gd`, `meadow_particles.gdshader`, `meadow.gdshader` | GPU-planted curved grass. Terrain3D paint layers and slopes control placement |
+| `scripts/app/main.gd` | Session setup, hosting, joining and player lifecycles |
+| `scenes/maps/range.scn`, `scripts/world/range/world.gd` | Editable Range scene with terrain, test grid, bowl, spawn platform, industrial yard and basketball court. `WINTER` in `scripts/world/range/world.gd` switches the Christmas look on |
+| `scripts/world/range/winter.gd`, `assets/winter/`, `scenes/maps/winter_decor.tscn`, `tools/build_winter.gd` | The Christmas Range: snow on the ground and trees, a light snowfall around the camera, and the decorations (tree, presents, snowmen, candy canes, bulbs). The builder script writes the decoration scene |
+| `scenes/maps/basketball_court.tscn`, `tools/build_court.gd`, `scripts/world/range/basketball.gdshader`, `scripts/world/range/hoop_net.gdshader` | The court on the test grid, built by the script: two hoops (group `hoop`), ball spots (group `ball_spawn`) and score labels |
+| `assets/range/terrain.tscn`, `scripts/world/range/range_terrain.gd` | Terrain3D regions and native loading for older exports |
+| `scripts/world/meadow.gd`, `scripts/world/meadow_particles.gdshader`, `scripts/world/meadow.gdshader` | GPU-planted curved grass. Terrain3D paint layers and slopes control placement |
 | `scenes/maps/market_world.scn`, `scenes/maps/studio.tscn` | Editable Wide Awake Market and Studio, including their fixtures and environment |
-| `scenes/maps/flat.tscn`, `flat.gd`, `flat_ground.gdshader`, `tools/build_flat.gd` | The Flat Test Map: level ground with no edges under the Range's sky, written by the builder script (run it again after changing it; it copies the sky out of `range.scn`). The ground is a `WorldBoundaryShape3D`; the picture is one 60 km sheet that `flat.gd` keeps under the camera, with a grid the shader draws from each pixel's place in the world (a line every 1, 10 and 100 m, yellow every kilometre) |
-| `scenes/maps/mega.tscn`, `mega.gd`, `mega_layout.gd`, `mega_terrain.gd`, `mega_forest.gd`, `mega_city.gd`, `mega_details.gd`, `mega_paving.gdshader`, `mega_building.gdshader`, `mega_detail.gdshader`, `mega_wire.gdshader`, `tools/build_mega.gd` | The Mega Map: 12.3 km of land that is built from a seed when the map loads; none of it is stored (the scene, written by the builder script, holds only the Range's sky). `mega_layout.gd` says where everything is (`AIRPORT`, `CITY`, `TEST`, `ROADS`, and the `PLACES` that `tp` knows) and lays out the roads from the places they pass through; `mega_terrain.gd` works out the land on threads (heights 4 m apart in 36 Terrain3D regions, the cuttings the roads lie in, the paint, where forest grows); `mega.gd` turns that into what is seen and stood on (a Terrain3D that only draws, height fields of its own for collision, road strips and concrete slabs with their collision, the test area's ramps and signs, the meadow grass); `mega_forest.gd` plants the Range's firs in blocks of 256 m (one batch of flat tree pictures per block from far away; full trees, shadows and solid trunks only near players); `mega_city.gd` builds the city from the same seed (`plan()` works out every block and building: 8 avenues and 17 streets, 112 blocks, about 950 buildings that get taller towards the middle, parking lots and four landmarks) and draws it cheaply: no textures, one mesh for all the streets and one for all the sidewalks, and the buildings as one mesh for each district of 400 m, in full with shadows only within `NEAR` (520 m), a plainer one beyond, and a single mesh for the whole city from `SKYLINE` (2.6 km); what is solid is a box for each part of a building, and the big buildings are occluders; `mega_paving.gdshader` paints the road markings, the runway's, the skid pad, the drag strip and the city's streets, crossings, sidewalks and parking places from each pixel's place; `mega_building.gdshader` paints every wall and roof (windows, shop fronts, windows lit at night); `mega_details.gd` stands everything else on it from the same seed (`plan()` says where: 869 street lamps and 78 masts in the parking lots, traffic lights on all 136 crossings, benches, bins, 3,800 parked cars along the kerbs and in the lots, stop, bend and parking signs, guardrails on the outside of tight bends and above drops, a power line along the Airport and City roads, a wire fence between the Perimeter road and the airfield, wooden fences along the Farm track, a green board at both ends of each main road, the gas station (`FUEL` in `mega_layout.gd`), two hangars (`HANGARS`) and the airfield's lamps) from a kit of low-polygon parts it makes in code: one mesh of furniture for each of the city's districts, the parked cars as one mesh a block (in full within `CARS_NEAR`, 240 m; plain boxes to `CARS_SEEN`, 1.3 km), the roadside in cells of 300 m seen to `ROADSIDE_SEEN` (800 m); what is solid is a box each on five bodies (`CityFurniture`, `CityCars`, `Roadside`, `GasStation`, `Hangars`); `mega_detail.gdshader` paints the kit (paint, glass, lamps that glow at night, traffic lights that change, the signs' faces) and `mega_wire.gdshader` the wires, the fence's mesh and the lamps as points of light |
-| `scenes/maps/garage.scn`, `scenes/maps/garage_compiled.scn`, `garage.gd` | Editable garage source, compiled garage with baked lighting, and live shadows from moving objects |
+| `scenes/maps/flat.tscn`, `scripts/world/flat.gd`, `scripts/world/flat_ground.gdshader`, `tools/build_flat.gd` | The Flat Test Map: level ground with no edges under the Range's sky, written by the builder script (run it again after changing it; it copies the sky out of `range.scn`). The ground is a `WorldBoundaryShape3D`; the picture is one 60 km sheet that `scripts/world/flat.gd` keeps under the camera, with a grid the shader draws from each pixel's place in the world (a line every 1, 10 and 100 m, yellow every kilometre) |
+| `scenes/maps/mega.tscn`, `scripts/world/mega/mega.gd`, `scripts/world/mega/mega_layout.gd`, `scripts/world/mega/mega_terrain.gd`, `scripts/world/mega/mega_forest.gd`, `scripts/world/mega/mega_city.gd`, `scripts/world/mega/mega_details.gd`, `scripts/world/mega/mega_paving.gdshader`, `scripts/world/mega/mega_building.gdshader`, `scripts/world/mega/mega_detail.gdshader`, `scripts/world/mega/mega_wire.gdshader`, `tools/build_mega.gd` | The Mega Map: 12.3 km of land that is built from a seed when the map loads; none of it is stored (the scene, written by the builder script, holds only the Range's sky). `scripts/world/mega/mega_layout.gd` says where everything is (`AIRPORT`, `CITY`, `TEST`, `ROADS`, and the `PLACES` that `tp` knows) and lays out the roads from the places they pass through; `scripts/world/mega/mega_terrain.gd` works out the land on threads (heights 4 m apart in 36 Terrain3D regions, the cuttings the roads lie in, the paint, where forest grows); `scripts/world/mega/mega.gd` turns that into what is seen and stood on (a Terrain3D that only draws, height fields of its own for collision, road strips and concrete slabs with their collision, the test area's ramps and signs, the meadow grass); `scripts/world/mega/mega_forest.gd` plants the Range's firs in blocks of 256 m (one batch of flat tree pictures per block from far away; full trees, shadows and solid trunks only near players); `scripts/world/mega/mega_city.gd` builds the city from the same seed (`plan()` works out every block and building: 8 avenues and 17 streets, 112 blocks, about 950 buildings that get taller towards the middle, parking lots and four landmarks) and draws it cheaply: no textures, one mesh for all the streets and one for all the sidewalks, and the buildings as one mesh for each district of 400 m, in full with shadows only within `NEAR` (520 m), a plainer one beyond, and a single mesh for the whole city from `SKYLINE` (2.6 km); what is solid is a box for each part of a building, and the big buildings are occluders; `scripts/world/mega/mega_paving.gdshader` paints the road markings, the runway's, the skid pad, the drag strip and the city's streets, crossings, sidewalks and parking places from each pixel's place; `scripts/world/mega/mega_building.gdshader` paints every wall and roof (windows, shop fronts, windows lit at night); `scripts/world/mega/mega_details.gd` stands everything else on it from the same seed (`plan()` says where: 869 street lamps and 78 masts in the parking lots, traffic lights on all 136 crossings, benches, bins, 3,800 parked cars along the kerbs and in the lots, stop, bend and parking signs, guardrails on the outside of tight bends and above drops, a power line along the Airport and City roads, a wire fence between the Perimeter road and the airfield, wooden fences along the Farm track, a green board at both ends of each main road, the gas station (`FUEL` in `scripts/world/mega/mega_layout.gd`), two hangars (`HANGARS`) and the airfield's lamps) from a kit of low-polygon parts it makes in code: one mesh of furniture for each of the city's districts, the parked cars as one mesh a block (in full within `CARS_NEAR`, 240 m; plain boxes to `CARS_SEEN`, 1.3 km), the roadside in cells of 300 m seen to `ROADSIDE_SEEN` (800 m); what is solid is a box each on five bodies (`CityFurniture`, `CityCars`, `Roadside`, `GasStation`, `Hangars`); `scripts/world/mega/mega_detail.gdshader` paints the kit (paint, glass, lamps that glow at night, traffic lights that change, the signs' faces) and `scripts/world/mega/mega_wire.gdshader` the wires, the fence's mesh and the lamps as points of light |
+| `scenes/maps/garage.scn`, `scenes/maps/garage_compiled.scn`, `scripts/world/garage.gd` | Editable garage source, compiled garage with baked lighting, and live shadows from moving objects |
 | `scenes/player/`, `scenes/props/` | Editable player, bot, vehicle, ragdoll, furniture and pickup templates. Chair `Seat` markers set hip position and recline |
-| `host_setup.gd`, `session_rules.gd`, `sandbox_console.gd` | Map and server setup, validated join rules, and the backtick console |
-| `atmosphere.gd`, `atmosphere.gdshader`, `clouds.gdshader` | Sun and moon clock, analytic atmospheric scattering, stars, and an animated, depth-tested cloud layer |
-| `forest.gd`, `tools/generate_trees.py` | Chunked Sapling firs with custom branch LODs, shadow meshes, and eight-view impostors baked by `tools/bake_tree_lods.gd` |
-| `player.gd` | Movement (stairs included), camera (F5 first/third person), animations, tools, guns, the sniper scope (`scope.gdshader`), throwing a basketball, VClip flight |
-| `player_stride.gd` | Holds the walking toes in place during contact and adjusts knee and pelvis poses for reach |
-| `inventory.gd` | Hotbar inventory (tools you own, keys 1–9 / scroll) and its HUD at the bottom center; local player only |
-| `combat.gd`, `sparring_bot.gd` | Host-owned health, recovery and gun fire (hitscan from the muzzle, pellets, head and leg hits, the Admin Gun's volleys), and bots that collapse into physics ragdolls |
-| `guns.gd`, `gun_model.gd` | Gun data (pistol, pump shotgun, rifle, bolt-action sniper, Admin Gun, plus `TOOL_SPEC` for the Multi-Tool), tracers, smoke, holes, casings; the held model with slide/bolt/pump/magazine animation, reloads, the Multi-Tool's screen and where each hand grips |
-| `player_weapon_pose.gd` | Poses both arms around the weapon's palm contacts using the visible rig's arm lengths and finger joints |
-| `viewmodel.gd` | Draws first-person guns and arms with their own 52 degree FOV and in front of the world; `apparent()` moves effects to where the gun is drawn |
+| `scripts/ui/host_setup.gd`, `scripts/network/session_rules.gd`, `scripts/ui/sandbox_console.gd` | Map and server setup, validated join rules, and the backtick console |
+| `scripts/world/atmosphere.gd`, `scripts/world/atmosphere.gdshader`, `scripts/world/clouds.gdshader` | Sun and moon clock, analytic atmospheric scattering, stars, and an animated, depth-tested cloud layer |
+| `scripts/world/forest.gd`, `tools/generate_trees.py` | Chunked Sapling firs with custom branch LODs, shadow meshes, and eight-view impostors baked by `tools/bake_tree_lods.gd` |
+| `scripts/player/player.gd` | Movement (stairs included), camera (F5 first/third person), animations, tools, guns, the sniper scope (`scripts/items/scope.gdshader`), throwing a basketball, VClip flight |
+| `scripts/player/player_stride.gd` | Holds the walking toes in place during contact and adjusts knee and pelvis poses for reach |
+| `scripts/items/inventory.gd` | Hotbar inventory (tools you own, keys 1–9 / scroll) and its HUD at the bottom center; local player only |
+| `scripts/items/combat.gd`, `scripts/player/sparring_bot.gd` | Host-owned health, recovery and gun fire (hitscan from the muzzle, pellets, head and leg hits, the Admin Gun's volleys), and bots that collapse into physics ragdolls |
+| `scripts/items/guns.gd`, `scripts/items/gun_model.gd` | Gun data (pistol, pump shotgun, rifle, bolt-action sniper, Admin Gun, plus `TOOL_SPEC` for the Multi-Tool), tracers, smoke, holes, casings; the held model with slide/bolt/pump/magazine animation, reloads, the Multi-Tool's screen and where each hand grips |
+| `scripts/player/player_weapon_pose.gd` | Poses both arms around the weapon's palm contacts using the visible rig's arm lengths and finger joints |
+| `scripts/items/viewmodel.gd` | Draws first-person guns and arms with their own 52 degree FOV and in front of the world; `apparent()` moves effects to where the gun is drawn |
 | `tools/build_guns.py`, `tools/prepare_gun_audio.py`, `tools/derive_audio.py`, `tools/build_pickups.gd` | Blender scripts that model and bake the guns and tool (`assets/guns/`), trim the gun sounds (`assets/audio/guns/`) and derive the sniper, Admin Gun, nuke and net sounds from them; the last one rebuilds the `pickup_<item>` scenes after a gun is added |
-| `avatar_import_menu.gd`, `avatar_converter.gd`, `avatar_model.gd`, `avatar_rig.gd` | Player model picker and preview, Blender/SourceIO conversion, and animation retargeting for shared GLBs |
-| `avatar_workshop.gd`, `avatar_tools.gd` | Steam Workshop lookup, collections, required addons, and portable Blender/SteamCMD tools |
-| `items.gd` | Hotbar items (Hands, the Multi-Tool and its modes, the guns) and the pickup props you press E on |
-| `car.gd` | Sports Car and Drift Car (`SPECS`, in the terms of Shift's tuning values). Each is a Godot `VehicleBody3D` whose four `VehicleWheel3D`s only find the ground under the tyres. The host drives it with the physics of Shift (`shift_physics.gd`), four of Shift's 240 Hz steps inside each tick (`SUBSTEPS`), and adds what Shift does not have: a driver who works Shift's manual gearbox and clutch (so the cars are automatics), an engine that idles, the handbrake, pedals that take a third of a second to go down (`PEDAL_DOWN`), and the steering keys. With the player's "Limit steering at speed" setting on (the default; it rides along in `send_drive_input`) a key turns the wheels at a hand's pace (`STEER_KEY`) and no further than a little past the way the front of the car is going (`_steer_reach`), so opposite lock is never held back; off, the keys go to full lock. That filter only shapes what the keys ask for: nothing brakes, lifts off or steers for the driver, and Shift's anti-lock brakes and traction control stay switched off (`abs`, `tc` in `Shift.Values`). Also the damage (bent suspension, burst tyres, lost wheels, the engine, the radiator, the glass), tyre smoke, the wheel and steering-wheel animation and self-righting |
-| `shift_physics.gd` | The car physics of Shift 1.2.0 by Kakoii Hito (https://github.com/kakoiihito/Shift, MIT; the licence is in the file's header), ported function for function as static functions that take numbers and give forces back: brush tyres, ride-frequency springs with dampers and anti-roll bars, engine, clutch, manual gearbox, open, Torsen and clutch differentials with a fixed front-to-rear split, brakes, Ackermann steering, drag and downforce, and anti-lock brakes and traction control (both off). The header lists every change made to Shift's maths. Do not swap its tyre formulas for others: the owner asked for Shift's as they are |
-| `car_structure.gd` | A car's body as a soft structure: a grid of points through the car (6 across, 4 up, 10 along) that are pushed in for good and swing about that. The host crushes it against what the car is about to hit, pushing back only as hard as that part of the body can bear (`SIDES`: nose, tail, sides, roof, floor), and dents it afterwards for what it did not see coming. The same grid bends the picture (the two car shaders), the two collision hulls, the wheels' places and the glass |
-| `surfaces.gd` | What the ground under a tyre is (grip, which a car's tyre friction is multiplied by; rolling drag; loose or hard; which rolling noise; dust colour): from the Terrain3D paint, a `surface` meta on the object, or a word in its name such as "Ice" or "Gravel" |
-| `car_audio.gd`, `assets/audio/cars/`, `tools/prepare_engine_loops.py`, `tools/build_car_audio.py` | One car's engine, tyre and gearbox sounds on every computer. The engine is recordings of real cars (FlimLick put them in): eight loops for each car, at four revs (`LAYERS`), on and off the throttle; the two nearest revs are blended, pitched to the rev counter, and the throttle mixes the two takes. `prepare_engine_loops.py` cuts those loops from the Freesound originals (FFmpeg, NumPy, SciPy). The Blender-Python script synthesizes the rolling noise, reverse whine, gear change and turbo blow-off (the tyre squeal is a recording), and also the crash, breaking-glass and tyre-burst sounds that `sfx.gd` plays (`-- <folder> --only crash` makes just those) |
+| `scripts/ui/avatar_import_menu.gd`, `scripts/avatars/avatar_converter.gd`, `scripts/avatars/avatar_model.gd`, `scripts/avatars/avatar_rig.gd` | Player model picker and preview, Blender/SourceIO conversion, and animation retargeting for shared GLBs |
+| `scripts/avatars/avatar_workshop.gd`, `scripts/avatars/avatar_tools.gd` | Steam Workshop lookup, collections, required addons, and portable Blender/SteamCMD tools |
+| `scripts/items/items.gd` | Hotbar items (Hands, the Multi-Tool and its modes, the guns) and the pickup props you press E on |
+| `scripts/vehicles/cars/car.gd` | Sports Car and Drift Car (`SPECS`, in the terms of Shift's tuning values). Each is a Godot `VehicleBody3D` whose four `VehicleWheel3D`s only find the ground under the tyres. The host drives it with the physics of Shift (`scripts/vehicles/cars/shift_physics.gd`), four of Shift's 240 Hz steps inside each tick (`SUBSTEPS`), and adds what Shift does not have: a driver who works Shift's manual gearbox and clutch (so the cars are automatics), an engine that idles, the handbrake, pedals that take a third of a second to go down (`PEDAL_DOWN`), and the steering keys. With the player's "Limit steering at speed" setting on (the default; it rides along in `send_drive_input`) a key turns the wheels at a hand's pace (`STEER_KEY`) and no further than a little past the way the front of the car is going (`_steer_reach`), so opposite lock is never held back; off, the keys go to full lock. That filter only shapes what the keys ask for: nothing brakes, lifts off or steers for the driver, and Shift's anti-lock brakes and traction control stay switched off (`abs`, `tc` in `Shift.Values`). Also the damage (bent suspension, burst tyres, lost wheels, the engine, the radiator, the glass), tyre smoke, the wheel and steering-wheel animation and self-righting |
+| `scripts/vehicles/cars/shift_physics.gd` | The car physics of Shift 1.2.0 by Kakoii Hito (https://github.com/kakoiihito/Shift, MIT; the licence is in the file's header), ported function for function as static functions that take numbers and give forces back: brush tyres, ride-frequency springs with dampers and anti-roll bars, engine, clutch, manual gearbox, open, Torsen and clutch differentials with a fixed front-to-rear split, brakes, Ackermann steering, drag and downforce, and anti-lock brakes and traction control (both off). The header lists every change made to Shift's maths. Do not swap its tyre formulas for others: the owner asked for Shift's as they are |
+| `scripts/vehicles/cars/car_structure.gd` | A car's body as a soft structure: a grid of points through the car (6 across, 4 up, 10 along) that are pushed in for good and swing about that. The host crushes it against what the car is about to hit, pushing back only as hard as that part of the body can bear (`SIDES`: nose, tail, sides, roof, floor), and dents it afterwards for what it did not see coming. The same grid bends the picture (the two car shaders), the two collision hulls, the wheels' places and the glass |
+| `scripts/world/surfaces.gd` | What the ground under a tyre is (grip, which a car's tyre friction is multiplied by; rolling drag; loose or hard; which rolling noise; dust colour): from the Terrain3D paint, a `surface` meta on the object, or a word in its name such as "Ice" or "Gravel" |
+| `scripts/vehicles/cars/car_audio.gd`, `assets/audio/cars/`, `tools/prepare_engine_loops.py`, `tools/build_car_audio.py` | One car's engine, tyre and gearbox sounds on every computer. The engine is recordings of real cars (FlimLick put them in): eight loops for each car, at four revs (`LAYERS`), on and off the throttle; the two nearest revs are blended, pitched to the rev counter, and the throttle mixes the two takes. `prepare_engine_loops.py` cuts those loops from the Freesound originals (FFmpeg, NumPy, SciPy). The Blender-Python script synthesizes the rolling noise, reverse whine, gear change and turbo blow-off (the tyre squeal is a recording), and also the crash, breaking-glass and tyre-burst sounds that `scripts/audio/sfx.gd` plays (`-- <folder> --only crash` makes just those) |
 | `scenes/props/car.scn`, `scenes/props/drift_car.scn`, `tools/build_cars.py`, `tools/build_cars.gd`, `assets/vehicles/`, `assets/vehicles/cars/` | The two car scenes, written by the builder scripts from two fan-made models with cabins that the open game Stunt Rally uses, wearing those models' own textures (`assets/vehicles/cars/`): a Lamborghini Veneno by hasapeta (CC BY) and a Subaru Impreza WRX STI by lubomircenovsky (CC BY-SA 3.0). The game only ever calls them Sports Car and Drift Car. Do not edit the scenes by hand; to rebuild, follow the three steps in the header of `build_cars.py` (download into a folder outside the project, Blender, then `build_cars.gd`). The scene has the steering wheel as a node of its own (`Steering`, turned by `Car.animate`) and each piece of glass knows its pane (windscreen, rear window, left, right, or a lamp cover that never breaks). The two shaders paint the body over the model's texture, light the lamps, bend the body and the glass with the structure's grid (that code is written out in both: keep them alike), wrinkle crumpled metal and crack the windows |
-| `plane.gd` | The Cessna 172 (kind `plane`): a plain `RigidBody3D` that the host flies from forces every tick, with no flying mode. Wing, tailplane and fin are 21 strips of a lifting line (lift, induced drag, the wing's wash on the tail, the stall and the spin all come out of one sum); a blade-element propeller with its slipstream; an engine; the fuselage; three sprung legs whose tyres grip by `surfaces.gd`. The keys are a pilot who only moves the yoke, pedals, throttle, flaps, brakes and trim wheel. While `Flight.careful` is on (always, in the game) that pilot keeps the wings where they were left, steadies the nose, eases a pull off before the wing stalls and trims forward when it flies too slowly. Its header says which numbers are measured from the model and which are the real aeroplane's. `WRECK` is what `plane_damage.gd` breaks it by (what each part weighs and bears, where the fuel is, with the sources beside it) and `LEG_BEARS` what folds a leg; with parts gone it flies on the strips, the weight and the balance that are left |
-| `plane_audio.gd`, `assets/audio/plane/`, `tools/build_plane_audio.py` | The plane's sounds on every computer: three engine loops pitched to the revs, wind, wheel rumble and a stall horn. The Blender-Python script synthesizes them |
-| `scenes/props/plane.scn`, `tools/build_plane.py`, `tools/build_plane.gd`, `assets/vehicles/plane/` | The plane's scene, written by the builder scripts from FlightGear's Cessna 172P (GNU GPL v2; the licence is beside the textures). The Python script also measures what `plane.gd` flies it with (wing and tail strips, propeller blades, fuselage, wheels, hinges; kept on the body as the meta `facts`). Do not edit the scene by hand |
-| `jet.gd` | The F-16 (kind `jet`), flown by the host from forces every tick like the Cessna, with no flying mode: 29 strips of the same lifting line with the air's compressibility on top (more lift per degree towards Mach 1, less beyond it, the lift moving aft, wave drag), a slender-body fuselage, an F110 engine worked out from the air it swallows (ram pressure, the intake's shock, the afterburner, the nozzle), three sprung legs that fold away, and a flight computer: the stick asks for g, roll rate and no sideslip, and the computer moves the tailplanes, flaperons and rudder to get them, keeping the wing under 25 degrees to the air and the load under 9 g. It also works out where cloud forms (over the wings, in the tip vortices, the cone near Mach 1) from how far the air's pressure drops there. `plane.gd` hands a jet on to it (`Aircraft.Jet`), so the rest of the game treats it as a plane. It has a `WRECK` and `LEG_BEARS` of its own |
-| `jet_effects.gd`, `jet_mist.gdshader`, `jet_flame.gdshader` | What that looks like on every computer: mist streaming back over the wings, the strakes' vortex ropes, lines from the wing tips that stay in the air behind it, the cloud cone, and the afterburner's flame with its shock diamonds and light |
-| `jet_audio.gd`, `assets/audio/jet/`, `tools/build_jet_audio.py` | The jet's sounds on every computer, late by the time sound takes to arrive: it remembers where the jet was for 14 s and plays the engine where the sound now reaching the camera was made, with Doppler. A jet coming faster than sound is silent until its shock passes, and then the boom plays. The Blender-Python script synthesizes the whine, roar, afterburner and boom with `build_plane_audio.py`'s functions |
-| `scenes/props/jet.scn`, `tools/build_jet.py`, `tools/build_jet.gd`, `assets/vehicles/jet/` | The jet's scene, written by the builder scripts from FlightGear's F-16 (GNU GPL v2 or later; the licence and the authors are beside the textures). The Python script also measures what `jet.gd` flies it with and how each piece of the undercarriage folds away (kept on the body as the meta `facts`). Do not edit the scene by hand |
-| `plane_damage.gd`, `plane_wreck.gdshader`, `plane_glass.gdshader` | Crash damage for both aeroplanes, decided by the host. Each is ten parts: the outer and the inner wing on each side, the two halves of the tailplane and the fin can come off; nose, cabin and rear are crushed. `ahead` sweeps the aeroplane's shapes along the coming step and works out a fast collision itself (a part that cannot bear the hit is torn off before it, anything else is stopped there and crushed); `knocked` dents it from the physics engine's slow contacts. Also folding legs, a bent propeller, broken glass, burst tanks, fires, the pilot's knock-out and the state that is sent (`pack`: 48 bytes and 11 for each fire). The header says how each is worked out. The two shaders draw a wreck from the model's own meshes: parts that are gone are left out, crushed ones squashed and wrinkled, bent ones swung about their hinge, and soot blackens what burns |
-| `props.gd`, `prop_effects.gd` | Spawned physics props (ragdoll, crate, ball, basketball, cars and the wheels that come off them, the plane, the jet and the parts that come off those, bomb, nuke, pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, the plane's pilot, pickups, hoops and scores, bomb blasts and the nuke's shockwave; the explosion, mushroom cloud (`nuke_cloud.gdshader`, `nuke_wave.gdshader`) and smoke effects, and a fuel fireball and a fuel fire that burns down (`fireball`, `fire`) |
-| `furniture_props.gd` | Furniture catalog entries, GLB models and compound collision shapes for each prop |
-| `prop_models.gd`, `tools/build_props.py` | Scanned Poly Haven props (wooden crate, cardboard box, barrel, propane tank, trash can, tyre, football, road barrier, floor sign, table, sofa): weight, collision shape and which ones explode. The Blender script downloads and converts them into `assets/props/`. Also builds the framed plain crate. |
-| `ragdoll_skin.gd`, `mannequin_look.gd` | Draws a ragdoll as the mannequin by moving its bones onto the eleven physics bodies each frame, and starts one in a character's current pose. The shell and joint materials shared by players, bots and ragdolls. |
-| `spawn_menu.gd` | Q catalog with categories, global search and a scrolling thumbnail grid. Add furniture to `furniture_props.gd` and other built-in catalog entries to `CATALOG`. Append new thumbnail slots and run `tools/bake_spawn_thumbnails.gd` with a display. |
-| `obj_import_menu.gd`, `obj_model.gd` | Import menu, spinning preview, bounded OBJ geometry, and rigid-body mesh/collision building |
-| `grab_outline.gd`, `grab_outline.gdshader` | Outline drawn on props you can grab |
-| `pause_menu.gd` | Esc menu (room code and players at the top), Settings (camera, mouse, field of view, "Limit steering at speed"), Graphics, Controls, a small Credits link (picture: `assets/credits_picture.webp`). Centered panels using `interface_theme.tres` |
-| `graphics.gd` | Graphics presets (Low/Medium/High/Max) and options; the Graphics menu is built from its `OPTIONS` list and `apply()` hands the saved values (`settings.gd`) to the engine |
-| `settings.gd` | Saved settings (among them `steering_limit`, the cars' "Limit steering at speed") plus runtime flags `menu_open` / `spawn_menu_open` |
-| `online.gd`, `mqtt_client.gd` | Room codes: STUN, MQTT signaling, UDP hole punching |
-| `interface_theme.tres` | Shared UI theme (FlimLick's). Use its type variations for new UI |
+| `scripts/vehicles/aircraft/plane.gd` | The Cessna 172 (kind `plane`): a plain `RigidBody3D` that the host flies from forces every tick, with no flying mode. Wing, tailplane and fin are 21 strips of a lifting line (lift, induced drag, the wing's wash on the tail, the stall and the spin all come out of one sum); a blade-element propeller with its slipstream; an engine; the fuselage; three sprung legs whose tyres grip by `scripts/world/surfaces.gd`. The keys are a pilot who only moves the yoke, pedals, throttle, flaps, brakes and trim wheel. While `Flight.careful` is on (always, in the game) that pilot keeps the wings where they were left, steadies the nose, eases a pull off before the wing stalls and trims forward when it flies too slowly. Its header says which numbers are measured from the model and which are the real aeroplane's. `WRECK` is what `scripts/vehicles/aircraft/plane_damage.gd` breaks it by (what each part weighs and bears, where the fuel is, with the sources beside it) and `LEG_BEARS` what folds a leg; with parts gone it flies on the strips, the weight and the balance that are left |
+| `scripts/vehicles/aircraft/plane_audio.gd`, `assets/audio/plane/`, `tools/build_plane_audio.py` | The plane's sounds on every computer: three engine loops pitched to the revs, wind, wheel rumble and a stall horn. The Blender-Python script synthesizes them |
+| `scenes/props/plane.scn`, `tools/build_plane.py`, `tools/build_plane.gd`, `assets/vehicles/plane/` | The plane's scene, written by the builder scripts from FlightGear's Cessna 172P (GNU GPL v2; the licence is beside the textures). The Python script also measures what `scripts/vehicles/aircraft/plane.gd` flies it with (wing and tail strips, propeller blades, fuselage, wheels, hinges; kept on the body as the meta `facts`). Do not edit the scene by hand |
+| `scripts/vehicles/aircraft/jet.gd` | The F-16 (kind `jet`), flown by the host from forces every tick like the Cessna, with no flying mode: 29 strips of the same lifting line with the air's compressibility on top (more lift per degree towards Mach 1, less beyond it, the lift moving aft, wave drag), a slender-body fuselage, an F110 engine worked out from the air it swallows (ram pressure, the intake's shock, the afterburner, the nozzle), three sprung legs that fold away, and a flight computer: the stick asks for g, roll rate and no sideslip, and the computer moves the tailplanes, flaperons and rudder to get them, keeping the wing under 25 degrees to the air and the load under 9 g. It also works out where cloud forms (over the wings, in the tip vortices, the cone near Mach 1) from how far the air's pressure drops there. `scripts/vehicles/aircraft/plane.gd` hands a jet on to it (`Aircraft.Jet`), so the rest of the game treats it as a plane. It has a `WRECK` and `LEG_BEARS` of its own |
+| `scripts/vehicles/aircraft/jet_effects.gd`, `scripts/vehicles/aircraft/jet_mist.gdshader`, `scripts/vehicles/aircraft/jet_flame.gdshader` | What that looks like on every computer: mist streaming back over the wings, the strakes' vortex ropes, lines from the wing tips that stay in the air behind it, the cloud cone, and the afterburner's flame with its shock diamonds and light |
+| `scripts/vehicles/aircraft/jet_audio.gd`, `assets/audio/jet/`, `tools/build_jet_audio.py` | The jet's sounds on every computer, late by the time sound takes to arrive: it remembers where the jet was for 14 s and plays the engine where the sound now reaching the camera was made, with Doppler. A jet coming faster than sound is silent until its shock passes, and then the boom plays. The Blender-Python script synthesizes the whine, roar, afterburner and boom with `build_plane_audio.py`'s functions |
+| `scenes/props/jet.scn`, `tools/build_jet.py`, `tools/build_jet.gd`, `assets/vehicles/jet/` | The jet's scene, written by the builder scripts from FlightGear's F-16 (GNU GPL v2 or later; the licence and the authors are beside the textures). The Python script also measures what `scripts/vehicles/aircraft/jet.gd` flies it with and how each piece of the undercarriage folds away (kept on the body as the meta `facts`). Do not edit the scene by hand |
+| `scripts/vehicles/aircraft/plane_damage.gd`, `scripts/vehicles/aircraft/plane_wreck.gdshader`, `scripts/vehicles/aircraft/plane_glass.gdshader` | Crash damage for both aeroplanes, decided by the host. Each is ten parts: the outer and the inner wing on each side, the two halves of the tailplane and the fin can come off; nose, cabin and rear are crushed. `ahead` sweeps the aeroplane's shapes along the coming step and works out a fast collision itself (a part that cannot bear the hit is torn off before it, anything else is stopped there and crushed); `knocked` dents it from the physics engine's slow contacts. Also folding legs, a bent propeller, broken glass, burst tanks, fires, the pilot's knock-out and the state that is sent (`pack`: 48 bytes and 11 for each fire). The header says how each is worked out. The two shaders draw a wreck from the model's own meshes: parts that are gone are left out, crushed ones squashed and wrinkled, bent ones swung about their hinge, and soot blackens what burns |
+| `scripts/props/props.gd`, `scripts/props/prop_effects.gd` | Spawned physics props (ragdoll, crate, ball, basketball, cars and the wheels that come off them, the plane, the jet and the parts that come off those, bomb, nuke, pickups, OBJ imports), syncing, grab/push/freeze/remove, welds, car drivers, the plane's pilot, pickups, hoops and scores, bomb blasts and the nuke's shockwave; the explosion, mushroom cloud (`scripts/props/nuke_cloud.gdshader`, `scripts/props/nuke_wave.gdshader`) and smoke effects, and a fuel fireball and a fuel fire that burns down (`fireball`, `fire`) |
+| `scripts/props/prop_catalog.gd`, `tools/build_props.py` | Chair and seat settings, plus scanned Poly Haven props (wooden crate, cardboard box, barrel, propane tank, trash can, tyre, football, road barrier, floor sign, table, sofa): weight, collision shape and which ones explode. The Blender script downloads and converts them into `assets/props/`. Also builds the framed plain crate. |
+| `scripts/props/ragdoll_skin.gd`, `scripts/avatars/mannequin_look.gd` | Draws a ragdoll as the mannequin by moving its bones onto the eleven physics bodies each frame, and starts one in a character's current pose. The shell and joint materials shared by players, bots and ragdolls. |
+| `scripts/ui/spawn_menu.gd` | Q catalog with categories, global search and a scrolling thumbnail grid. Add furniture to `scripts/props/prop_catalog.gd` and other built-in catalog entries to `CATALOG`. Append new thumbnail slots and run `tools/bake_spawn_thumbnails.gd` with a display. |
+| `scripts/ui/obj_import_menu.gd`, `scripts/props/obj_model.gd` | Import menu, spinning preview, bounded OBJ geometry, and rigid-body mesh/collision building |
+| `scripts/props/grab_outline.gd`, `scripts/props/grab_outline.gdshader` | Outline drawn on props you can grab |
+| `scripts/ui/pause_menu.gd` | Esc menu (room code and players at the top), Settings (camera, mouse, field of view, "Limit steering at speed"), Graphics, Controls, a small Credits link (picture: `assets/credits_picture.webp`). Centered panels using `assets/ui/interface_theme.tres` |
+| `scripts/ui/settings.gd` | Saved settings, runtime UI flags, graphics presets and the `OPTIONS` list for the Graphics menu. `apply_graphics()` applies the values to Godot. |
+| `scripts/network/online.gd`, `scripts/network/mqtt_client.gd` | Room codes: STUN, MQTT signaling, UDP hole punching |
+| `assets/ui/interface_theme.tres` | Shared UI theme (FlimLick's). Use its type variations for new UI |
 | `assets/` | Mannequin model (Quaternius, CC0), Space Mono font (OFL), credits, the sky photo |
-| `protogen.gd` | Secret player look: an original protogen-style robot (visor face, ears, tail) pinned to mannequin bones. Toggled by the faint switch at the very bottom of the Graphics menu (`settings.protogen`), sent to everyone in `_receive_state` |
+| `scripts/avatars/protogen.gd` | Secret player look: an original protogen-style robot (visor face, ears, tail) pinned to mannequin bones. Toggled by the faint switch at the very bottom of the Graphics menu (`settings.protogen`), sent to everyone in `_receive_state` |
 | `scenes/props/donut.scn` | Donut mesh, sprinkle instances, and compound collision |
-| `sfx.gd` | Recorded positional sounds, including the bomb blast, and the cars' synthesized crash, glass and tyre-burst sounds. The host plays prop impacts and tool effects for everyone. Sources are in `assets/audio/SOURCES.md`. |
+| `scripts/audio/sfx.gd` | Recorded positional sounds, including the bomb blast, and the cars' synthesized crash, glass and tyre-burst sounds. The host plays prop impacts and tool effects for everyone. Sources are in `assets/audio/SOURCES.md`. |
 | `tools/make_update.py` | Builds `dist/update-N.zip` + `dist/version.json` |
 | `export_presets.cfg` | Windows and Linux export presets (output in `builds/`) |
 
@@ -112,19 +112,19 @@ Static layouts live in scenes. Scripts handle session state, input, animation an
 - The host sends the map, rules, and current clock in the version handshake. Guests
   build the chosen map before authentication completes. The clock runs locally
   between periodic host updates.
-- The Mega Map is built from a seed (`SEED` in `mega.gd`), which the host sends with the rules (`seed`), so
+- The Mega Map is built from a seed (`SEED` in `scripts/world/mega/mega.gd`), which the host sends with the rules (`seed`), so
   every computer builds the same land, roads, trees, city, details and collision, in about 3 s. A guest answers nothing
   while it builds, so the host waits 30 s for its answer (`auth_timeout`) and 20 to 40 s before taking a
   silent peer for gone (ENet's own wait is 5 s).
 - Players have numbers: the host is 1, the guests 2, 3... in the order they joined (`_player_numbers` in
-  `main.gd`). The host gives a newcomer its number in the handshake (a third line, after the rules) and
+  `scripts/app/main.gd`). The host gives a newcomer its number in the handshake (a third line, after the rules) and
   sends everyone the whole list whenever it changes (`_apply_player_numbers`). A number is not given out
   again when its player leaves. The number also picks where a player spawns (`_spawn_player`): a spot each.
 - Physics props: only the host simulates. Clients get frozen kinematic copies that
   follow positions synced at 20 Hz. Grabbing: the client sends a target point and the
   host pushes the prop there with impulses. Late joiners get `send_everything_to`.
   The other tools work the same way: guests ask the host (`request_push`,
-  `request_remove`, `begin_grab`/`end_grab(freeze)` in `props.gd`) and the host does it for everyone.
+  `request_remove`, `begin_grab`/`end_grab(freeze)` in `scripts/props/props.gd`) and the host does it for everyone.
 - Chairs and cars share host-owned seat occupancy. Press E on a nearby seat to enter and E again to exit.
   The driver of a car sends throttle/steer/handbrake and their "Limit steering at speed" setting every
   physics frame (`send_drive_input`) and the host runs the car's wheels, tyres, steering and powertrain on
@@ -135,7 +135,7 @@ Static layouts live in scenes. Scripts handle session state, input, animation an
   and plays the sounds from them (`Car.animate`). The driver sits the way a chair is sat in
   (`seat`, `floor`, `recline` in `Car.SPECS`; `eye` and `head` place the first-person camera) with collision
   off on every computer.
-- Car damage is the host's. It crumples the body's structure (`car_structure.gd`), bends suspension, bursts
+- Car damage is the host's. It crumples the body's structure (`scripts/vehicles/cars/car_structure.gd`), bends suspension, bursts
   tyres, breaks wheels off (each becomes a prop of its own, kind `wheel_<car>_<0-3>`), hurts the engine and
   the radiator and cracks the glass. Bullets burst tyres and break windows (`Car.shot`) and blasts dent the
   body (`Car.blasted`). While a car's damage changes the host sends all of it, at most ten times a second
@@ -145,7 +145,7 @@ Static layouts live in scenes. Scripts handle session state, input, animation an
   (not while seated) drops as the prop kind `corpse_<peer ID>` in their color, created by the host with creator 0
   so Undo leaves it alone, and removed when they respawn or leave. Defeated bots become `bot_ragdoll`. Both start
   in the pose the character was in (`RagdollSkin.capture`), and the knocked-out player's camera follows their body.
-- Explosive props (`blast` in `prop_models.gd`: the red barrel and the propane tank) go off when the host sees a
+- Explosive props (`blast` in `scripts/props/prop_catalog.gd`: the red barrel and the propane tank) go off when the host sees a
   bullet hit them (`shot_as_host`) or a blast reaches them. They use the bomb's blast code with their own radius
   and speed, and do not go off from knocks.
 - The plane is entered like a car (E, from up to 7.5 m: a wing tip is 5.5 m out). Its pilot sends the yoke,
@@ -156,12 +156,12 @@ Static layouts live in scenes. Scripts handle session state, input, animation an
   (`Aircraft.animate`). A guest's copy of a plane keeps moving between the host's updates (`_update_prop_pose`
   and the loop in `_physics_process`): chasing each update, as other props do, stutters from a cockpit. The
   plane's body ignores the map's invisible edge walls (`MapEdge*`), so it can leave the valley.
-- The jet (kind `jet`) uses the plane's seat and messages: `plane.gd` passes it on to `jet.gd`. In
+- The jet (kind `jet`) uses the plane's seat and messages: `scripts/vehicles/aircraft/plane.gd` passes it on to `scripts/vehicles/aircraft/jet.gd`. In
   `send_flight_input` the flap notch is its undercarriage lever (1 down, 0 up) and the brake is the wheel
   brakes and the speed brakes together. Twenty-six numbers ride along at the end of the pose (`Jet.state_of`),
   among them how much mist, tip trail and cone there is, so every computer draws the same cloud. Each
-  computer works out for itself when the jet's sound and its boom reach its own camera (`jet_audio.gd`).
-- Aeroplane damage is the host's (`plane_damage.gd`). A part that comes off becomes a prop of its own, made by
+  computer works out for itself when the jet's sound and its boom reach its own camera (`scripts/vehicles/aircraft/jet_audio.gd`).
+- Aeroplane damage is the host's (`scripts/vehicles/aircraft/plane_damage.gd`). A part that comes off becomes a prop of its own, made by
   the host with creator 0 as a car's wheel is: `wingtip_<plane>_<l or r>`, `wingroot_...`, `wing_...` (a whole
   wing), `tailplane_...` and `fin_<plane>`, where `<plane>` is `plane` or `jet`. While an aeroplane's damage
   changes the host sends all of it, at most ten times a second (`_plane_damage` carrying `PlaneDamage.pack`,
@@ -217,7 +217,7 @@ The court and the Christmas decorations are ordinary scenes written by builder s
 (`tools/build_court.gd`, `tools/build_winter.gd`): edit them in the editor, or change the
 script and run it again (that overwrites editor changes). Run `build_winter.gd` without
 `--headless`: a headless run saves the bulbs and ornaments without their places.
-To end Christmas, set `WINTER` to `false` in `world.gd`.
+To end Christmas, set `WINTER` to `false` in `scripts/world/range/world.gd`.
 
 
 ## How updates reach players (read before publishing)
@@ -238,7 +238,7 @@ project. The launcher scripts and release workflow already do so. This fetches a
 the pinned Terrain3D libraries that are included in desktop exports and update packages.
 
 Older launchers that checked the source repository's `dist/` folder need a fresh standalone
-download from GitHub Releases. Changes to `boot.gd`, `project.godot`, export settings, or the
+download from GitHub Releases. Changes to `scripts/app/boot.gd`, `project.godot`, export settings, or the
 Godot version also require a fresh standalone download.
 
 Don't change these or updates break: script export mode **Text** in the presets, and
@@ -466,7 +466,7 @@ ramps, stairs, cubes, a wall and a 20 m tower) is about 75 m east. Drive straigh
 the grid to the 104 m wide, 16.5 m deep bowl; mountains ring the
 edge and invisible walls stop walkers 330 m out. The industrial yard is northwest of spawn
 and contains two warehouses, a workshop and a site office. The photo the owner sent (`assets/sky_face.png`)
-hangs 500 m above the spawn at 4.5% opacity on purpose (`world.gd`); it is meant to be
+hangs 500 m above the spawn at 4.5% opacity on purpose (`scripts/world/range/world.gd`); it is meant to be
 barely visible. The host spawns one donut near the spawn box with the starting items.
 A basketball court with two hoops and two balls is on the test grid (southwest part, at x 96, z 44).
 While `WINTER` is on the Range is snowed in, with a decorated tree 20 m north of the spawn platform.
@@ -523,10 +523,10 @@ the mountains the ground is level and endless.
   Godot's fullscreen modes. On the owner's PC both Godot fullscreen modes (even in an empty
   project) dropped to ~250 FPS with a 50 ms freeze every second while the window had focus.
 - Cars: a `VehicleBody3D` never sleeps while its `VehicleWheel3D`s are in the tree, so a car at rest takes
-  them out (`resting` in `car.gd`). `linear_velocity` read after `apply_impulse` in the same tick is the old
+  them out (`resting` in `scripts/vehicles/cars/car.gd`). `linear_velocity` read after `apply_impulse` in the same tick is the old
   one; `PhysicsServer3D.body_get_state` has the new one. The contact impulses Godot reports are a tick late,
   so `Car._knocked` goes by how the collision changed the body's velocity.
-- Shift's own stepping of a wheel's speed (`STEADY_WHEELS` off in `shift_physics.gd`) shakes every wheel
+- Shift's own stepping of a wheel's speed (`STEADY_WHEELS` off in `scripts/vehicles/cars/shift_physics.gd`) shakes every wheel
   that rolls slower than about 60 to 90 km/h: its speed jumps past the road's and back each step with the
   tyre at the limit of its grip both ways (coasting at 20 km/h, all four tyres read as sliding, and the
   squeal and smoke followed). Leave it on. Shift's tyre also gives no force at all to a car moving slower
@@ -535,13 +535,13 @@ the mountains the ground is level and endless.
   tick, and `Engine.time_scale` lengthens every physics step instead of running more of them. Time a tick
   from the `physics_frame` signal to the next `process_frame`.
 - `tools/make_update.py` does not pack `.gdshaderinc` files, so shaders cannot share code through includes.
-- A car's `seat` (`Car.SPECS`) is the top of the cushion: `player_stride.gd` puts the hips about 0.1 m above
+- A car's `seat` (`Car.SPECS`) is the top of the cushion: `scripts/player/player_stride.gd` puts the hips about 0.1 m above
   it and leans only the spine back, so the head ends up higher than the numbers suggest. Check a new cabin
   with a picture from outside. The player's node does not turn with the car it sits in, so the first-person
-  camera's step back (`head`) is turned by the car's basis in `player.gd`.
+  camera's step back (`head`) is turned by the car's basis in `scripts/player/player.gd`.
 - Car glass: `tools/build_cars.gd` gives every glass triangle its pane in the first number of its UV (0
   windscreen, 0.25 rear window, 0.5 left, 0.75 right, 1 a lamp cover) and `car_glass.gdshader` cracks by it.
-- The plane's body has `can_sleep` off: Godot's own falling asleep fights the impulses of its legs. `plane.gd`
+- The plane's body has `can_sleep` off: Godot's own falling asleep fights the impulses of its legs. `scripts/vehicles/aircraft/plane.gd`
   puts it to sleep itself (nobody aboard, propeller stopped, still for 1.5 s) and wakes it when the ground
   under a wheel changes.
 - The player's camera rig (`Yaw`) has physics interpolation off under an interpolated player. A camera placed
@@ -549,11 +549,11 @@ the mountains the ground is level and endless.
   `cam_pitch.get_global_transform_interpolated()`, or it sits a metre behind where it should while moving.
 - A ray cast straight down at whole-number x and z misses Terrain3D's collision in places. Sample a little off
   the grid (x + 0.37).
-- `props.gd` sends positions every fourth physics tick, 15 times a second, not the 20 that `SYNC_INTERVAL`
+- `scripts/props/props.gd` sends positions every fourth physics tick, 15 times a second, not the 20 that `SYNC_INTERVAL`
   says: its timer is a hair above zero on the third tick. Guests measure the real spacing (`_pose_period`).
 - A player's body is kinematic: put somewhere else in one go, the physics engine has it travel there within
   that tick, and whatever it touched where it stood is flung at that speed (a chair left at 57 m/s when its
-  sitter stood up, and a guest stepping out threw the car). Every such jump in `player.gd` (out of a seat, a
+  sitter stood up, and a guest stepping out threw the car). Every such jump in `scripts/player/player.gd` (out of a seat, a
   respawn, a teleport) goes through `_arrive()`, which keeps the capsule off for two ticks. A copy of another
   player that is further than `REMOTE_SNAP` (5 m) from where it really is jumps there instead of gliding
   through whatever is in between, and a copy that leaves a seat is stepped out on every computer at once
@@ -566,57 +566,57 @@ the mountains the ground is level and endless.
   everyone spawns on a spot of their own, by player number, and `tp` looks for a free spot around the one
   asked for.
 - `ground.height_at()` is NaN beyond the Range's Terrain3D regions, 512 m from the centre. `_catch_tunneling`
-  in `props.gd` takes NaN as "no ground here"; before that, every prop that got so far (the Cessna too) was
+  in `scripts/props/props.gd` takes NaN as "no ground here"; before that, every prop that got so far (the Cessna too) was
   pinned at the terrain's edge. Anything else that asks for the ground's height out there must check `is_nan`.
 - The jet's effects and sounds are only made when there is a display, and `JetEffects.build` runs before the
   jet is in the tree, so nothing in it may use global transforms. The side of a `CylinderMesh` only uses the
   top half of its UVs (v from 0 to 0.5): the flame's shader goes by the vertex's height instead.
-- The Flat Test Map's `flat.gd` raises the camera's `far` to 30 km every frame, over the view distance
-  setting, so its ground reaches the horizon from the air (one sheet, so it costs nothing). `player.gd` sets
-  `far` from the setting every frame, so `flat.gd` runs after it (`process_priority`).
+- The Flat Test Map's `scripts/world/flat.gd` raises the camera's `far` to 30 km every frame, over the view distance
+  setting, so its ground reaches the horizon from the air (one sheet, so it costs nothing). `scripts/player/player.gd` sets
+  `far` from the setting every frame, so `scripts/world/flat.gd` runs after it (`process_priority`).
 - Terrain3D takes `change_region_size`, `set_vertex_spacing`, `set_mesh_lods`, `set_mesh_size` and
-  `set_collision_mode` only once it is in the tree (`mega.gd` sets them after `add_child`).
+  `set_collision_mode` only once it is in the tree (`scripts/world/mega/mega.gd` sets them after `add_child`).
 - Terrain3D draws its finest ground round the camera and moves it there on its physics tick. It switches
   that tick off for good if it finds no camera on its first one, and `set_camera` does not switch it back
-  on. The Mega Map's land is built before the player is, so `mega.gd` switches it on again
+  on. The Mega Map's land is built before the player is, so `scripts/world/mega/mega.gd` switches it on again
   (`set_physics_process(true)`). Without that the fine ground stays at the middle of the map and everywhere
   else is drawn in triangles 16 to 64 m across, which cover the roads' shoulders on a slope. To see it, call
   `RenderingServer.set_debug_generate_wireframes(true)` before the map is made and set the viewport's
   `debug_draw` to wireframe.
 - The Mega Map's ground is solid through a body of its own (`GroundSolid`: one height field per region),
   not through Terrain3D's collision, which took 4.5 s to make for a map this size. The body carries the
-  Terrain3D as its meta `terrain`, which is how `surfaces.gd` finds the paint under a tyre. Godot's physics
-  cuts each square of a height field from (x+1, z) to (x, z+1), and `height_at()` in `mega_terrain.gd` does
+  Terrain3D as its meta `terrain`, which is how `scripts/world/surfaces.gd` finds the paint under a tyre. Godot's physics
+  cuts each square of a height field from (x+1, z) to (x, z+1), and `height_at()` in `scripts/world/mega/mega_terrain.gd` does
   the same, so it is the height a wheel finds. Terrain3D's own `data.get_height` blends the four corners and
   is up to 0.7 m off between heights on a slope.
 - A ray cast straight down a triangle's edge can miss both triangles: `tools/test_mega.gd` samples a road a
   little off its stations.
 - The land under a road lies 0.35 m below the road's surface (`ROAD_DROP`), level across the road and its
   shoulders and blending into the hills beyond. Where a road ends on another, the main road is made level
-  across the junction (`profile()` in `mega_layout.gd`); let the slope come back on gently after it, or cars
+  across the junction (`profile()` in `scripts/world/mega/mega_layout.gd`); let the slope come back on gently after it, or cars
   leave the ground at the crest.
-- The Mega Map shares the firs' meshes with the Range, whose winter look repaints them: `winter.gd` puts
+- The Mega Map shares the firs' meshes with the Range, whose winter look repaints them: `scripts/world/range/winter.gd` puts
   them back when the Range is left (`_exit_tree`). The Mega Map has no winter look.
 - In a shader, a pixel's width (`fwidth`) is rubbish inside an `if` that the pixels beside it do not take: it
-  drew dotted lines where one kind of street marking met the next. `mega_paving.gdshader` works out every
+  drew dotted lines where one kind of street marking met the next. `scripts/world/mega/mega_paving.gdshader` works out every
   kind of marking for every pixel and then picks one. `length`, `sign` and `out` cannot be the names of
   variables in a shader.
 - Two flat pieces of a mesh that meet with a corner of one part-way along the other's edge leave a line of
   open pixels between them: the city's streets are cut into crossings and stretches that share their corners.
 - Under this sky a colour of 0.05 looks like dark asphalt, 0.18 like light concrete and 0.3 nearly white, and
-  at night a glow of 0.4 is already bright: the city's colours (`TINTS` in `mega_city.gd`) and its lit
+  at night a glow of 0.4 is already bright: the city's colours (`TINTS` in `scripts/world/mega/mega_city.gd`) and its lit
   windows are smaller numbers than they look.
 - The city's far-away versions hang on `visibility_parent`: a district's full mesh is shown only while its
   plain one is hidden for being nearer than `NEAR`, and the plain ones only while the whole-city mesh is
   hidden for being nearer than `SKYLINE`, so never two at once (counted from above: 15,647 triangles of city
   at every height from 700 to 4000 m). Occlusion culling is switched on for the viewport only while the
-  camera is within 1.5 km of the city's middle (`_process` in `mega_city.gd`).
-- The city's streets and sidewalks are on visual layer 2 (`GROUND_LAYER` in `mega_city.gd`). The street lamps'
-  light on them is painted by `mega_paving.gdshader` (`lamp_light`, which repeats where `mega_details.gd`
-  stands the lamps: change both together), and the fourteen real lights that `mega_details.gd` moves to the
+  camera is within 1.5 km of the city's middle (`_process` in `scripts/world/mega/mega_city.gd`).
+- The city's streets and sidewalks are on visual layer 2 (`GROUND_LAYER` in `scripts/world/mega/mega_city.gd`). The street lamps'
+  light on them is painted by `scripts/world/mega/mega_paving.gdshader` (`lamp_light`, which repeats where `scripts/world/mega/mega_details.gd`
+  stands the lamps: change both together), and the fourteen real lights that `scripts/world/mega/mega_details.gd` moves to the
   lamps nearest the camera (for walls, cars and players; no shadows) leave that layer out, or the ground
-  would be lit twice. Bullet-hole decals (`guns.gd`) name layer 2 for that reason.
-- The details' solid parts are boxes handed straight to the physics server (`_solid` in `mega_details.gd`:
+  would be lit twice. Bullet-hole decals (`scripts/items/guns.gd`) name layer 2 for that reason.
+- The details' solid parts are boxes handed straight to the physics server (`_solid` in `scripts/world/mega/mega_details.gd`:
   `body_add_shape` on a few static bodies, one shared `BoxShape3D` for each size, no nodes). 8,800 of them
   cost nothing on a physics tick (0.12 ms with them and without).
 - Two meshes that take over from each other at a distance (`visibility_range_begin` and `_end`) are each
@@ -631,7 +631,7 @@ the mountains the ground is level and endless.
   does not reach it. Hand it a dictionary or an array and write into that (the F-16's legs in
   `tools/test_mega.gd`).
 - Building the Mega Map's land: the engine's worker pool ran it three times slower than threads of its own
-  (`_spread` in `mega_terrain.gd`), and a thread that reads the object's variables in its inner loop slows
+  (`_spread` in `scripts/world/mega/mega_terrain.gd`), and a thread that reads the object's variables in its inner loop slows
   all the others down (hold them in locals first).
 - Godot's guard against tunnelling (`continuous_cd`) stops a fast body dead: when a shape moves more than
   about a third of its own length in a step and something is in the way, the engine takes away all of the
@@ -643,7 +643,7 @@ the mountains the ground is level and endless.
   it 4 cm in), and neither honours `add_collision_exception_with`: list the bodies in `exclude`
   (`PlaneDamage.ignore`, `add_kin`).
 - An aeroplane's collision shapes are the model's own until its first part comes off (`_split` in
-  `plane_damage.gd`). Swapping them for a shape per part when it was spawned moved the Cessna's take-off
+  `scripts/vehicles/aircraft/plane_damage.gd`). Swapping them for a shape per part when it was spawned moved the Cessna's take-off
   figures by a metre: its tail brushes the ground when S is held, and the new shapes were not quite the old.
 - The Q menu spawns a prop where the player aims, and with nothing within 15 m that is 4 m in front of the
   camera, often a few metres up: an aeroplane drops in. That is why nothing breaks in its first three
@@ -652,14 +652,14 @@ the mountains the ground is level and endless.
   wreck lets go when the body leaves the tree). The sign is `ObjectDB instances were leaked at exit` after a
   test, with `RID allocations of type 'P12GodotShape3D' were leaked` when they held shapes.
 - A test that puts an aeroplane somewhere in one go must call `PlaneDamage.forget` on its wreck, or the jump
-  in speed is taken for a crash (`send()` in the two tests; `props.gd` does it for pushes and blasts).
+  in speed is taken for a crash (`send()` in the two tests; `scripts/props/props.gd` does it for pushes and blasts).
 
 ## Status (keep this short and current)
 
-- Each hand in a gun's `hands` (`guns.gd`) is [palm point, finger direction, back of the hand, thumb direction] in
+- Each hand in a gun's `hands` (`scripts/items/guns.gd`) is [palm point, finger direction, back of the hand, thumb direction] in
   gun space; `HAND_CURLS` (picked by `right_curl` / `left_curl`) bends the fingers, and the thumb is swung along the
   weapon. The hand directions and the first-person shoulders were fitted so both wrists stay close to straight;
-  `player_weapon_pose.gd` also swings each elbow to where the wrist and forearm are least twisted.
+  `scripts/player/player_weapon_pose.gd` also swings each elbow to where the wrist and forearm are least twisted.
   First-person arms keep one shooter's stance at every look angle and are drawn from the shoulders down: a long
   gun's butt sits in the right shoulder (`VIEW_STOCK`), other items hang off `VIEW_SHOULDERS`.
 - Guns and held tools use the mannequin's or imported model's own arm lengths, including in first person.
@@ -674,7 +674,7 @@ the mountains the ground is level and endless.
 - The Admin Gun, the nuke and the cars have only been tried on one PC (host and guest side by side), not over the internet.
 - The cars' engines are recordings (V8 for the Sports Car, inline six for the Drift Car; sources in
   `assets/audio/SOURCES.md`); apart from the tyre squeal, the rest of their sounds are synthesized. `ENGINE_DB` and its neighbours in
-  `car_audio.gd` set the mix.
+  `scripts/vehicles/cars/car_audio.gd` set the mix.
   The crash, glass and tyre-burst sounds were only measured for loudness and clipping.
 - The plane has only been flown on one PC (host and guest side by side). It has no working gauges, fuel use
   or passenger seats, and its stall horn has not been heard in a test. The Range has no runway: the test
@@ -692,7 +692,7 @@ the mountains the ground is level and endless.
   licence, so it was not taken); it steps 240 times a second, not 120; and it has no automatic gearbox, idle
   speed, handbrake, turbocharger, welded differential or coupling between the axles. Shift itself was never
   run here (running the downloaded project was not allowed), so the port was made by reading it and nothing
-  was compared against the original. The changes to its maths are listed in `shift_physics.gd`'s header. If
+  was compared against the original. The changes to its maths are listed in `scripts/vehicles/cars/shift_physics.gd`'s header. If
   he finds a car wrong, the knobs are in `SPECS` (`grip`, `bite`, `split`, `diff`, `brake`, `launch`,
   `steer_speed`) and `STEER_BITE`, `STEER_KEY` and `PEDAL_DOWN`: tune Shift's values, do not write another
   tyre.
@@ -738,9 +738,9 @@ the mountains the ground is level and endless.
   US gallons of petrol in its two wing tanks, of which the game puts 36 kg in each; the F-16 7,000 lb of
   kerosene in the fuselage and wings, of which the game puts 975 kg in each of two fuselage tanks) and how
   fuel fires burn (a fireball 5.8 m wide and 0.45 s long for each cube root of a kilogram; pools burning
-  0.055 kg/m2 a second for petrol and 0.039 for kerosene). The sources are beside `WRECK` in `plane.gd` and
-  `jet.gd`. If he finds one too weak or too tough, the knobs are `bears` for each part there, `LEG_BEARS`,
-  and `SOAKS`, `HARD_HIT`, `KNOCK_OUT` and `MIST` in `plane_damage.gd`.
+  0.055 kg/m2 a second for petrol and 0.039 for kerosene). The sources are beside `WRECK` in `scripts/vehicles/aircraft/plane.gd` and
+  `scripts/vehicles/aircraft/jet.gd`. If he finds one too weak or too tough, the knobs are `bears` for each part there, `LEG_BEARS`,
+  and `SOAKS`, `HARD_HIT`, `KNOCK_OUT` and `MIST` in `scripts/vehicles/aircraft/plane_damage.gd`.
   Figures from the tests, a pilot aboard. Cessna: lands sinking 3.1 m/s with nothing broken, 3.6 folds the
   nose leg and bends the propeller, 4.5 folds all three, and at 9 the cabin is still at 92%; a wing tip into
   a pole at 10 kt is bent (81%) and swings it round 63 degrees, at 60 kt the outer wing comes off and it

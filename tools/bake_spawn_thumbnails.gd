@@ -1,8 +1,8 @@
 extends SceneTree
 
 ## Run with a display to rebuild the spawn catalog's static previews from the game meshes.
-const Catalog := preload("res://spawn_menu.gd")
-const Props := preload("res://props.gd")
+const Catalog := preload("res://scripts/ui/spawn_menu.gd")
+const Props := preload("res://scripts/props/props.gd")
 
 
 func _initialize() -> void:
@@ -69,7 +69,7 @@ func _bake() -> void:
 				bounds = bounds.merge(box) if bounds.has_volume() else box
 		var center := bounds.get_center()
 		var angle := Vector3(2.8, 1.4, -1.1) if kind.begins_with("pickup_") else Vector3(2.1, 1.5, 2.7)
-		var furniture := Props.Furniture.ITEMS.has(kind) or Props.Car.SPECS.has(kind) # (the cars too are seen from the front)
+		var furniture := Props.Catalog.CHAIRS.has(kind) or Props.Car.SPECS.has(kind) # (the cars too are seen from the front)
 		if furniture:
 			angle.z = -2.7
 		key.rotation_degrees.y = 145 if furniture else 35

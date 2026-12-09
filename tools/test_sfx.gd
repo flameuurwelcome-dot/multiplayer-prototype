@@ -1,6 +1,6 @@
 extends SceneTree
 
-const Sfx := preload("res://sfx.gd")
+const Sfx := preload("res://scripts/audio/sfx.gd")
 const NEAR := Vector3(0.0, 0.0, -5.0)
 
 

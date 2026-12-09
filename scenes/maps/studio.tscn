@@ -1,8 +1,8 @@
 [gd_scene format=4]
 
-[ext_resource type="Script" path="res://studio.gd" id="1_r2jkr"]
-[ext_resource type="Script" path="res://atmosphere.gd" id="2_7l3i5"]
-[ext_resource type="Script" path="res://studio_lighting.gd" id="3_we7y6"]
+[ext_resource type="Script" path="res://scripts/world/studio/studio.gd" id="1_r2jkr"]
+[ext_resource type="Script" path="res://scripts/world/atmosphere.gd" id="2_7l3i5"]
+[ext_resource type="Script" path="res://scripts/world/studio/studio_lighting.gd" id="3_we7y6"]
 [ext_resource type="Texture2D" path="res://assets/textures/concrete_floor_worn_001_diff_1k.jpg" id="4_3opsu"]
 [ext_resource type="Texture2D" path="res://assets/textures/concrete_floor_worn_001_nor_gl_512.png" id="5_5jfmk"]
 

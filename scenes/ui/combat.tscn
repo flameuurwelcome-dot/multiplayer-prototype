@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://combat.gd" id="1_k86a5"]
-[ext_resource type="Theme" path="res://interface_theme.tres" id="2_6cqrd"]
+[ext_resource type="Script" path="res://scripts/items/combat.gd" id="1_k86a5"]
+[ext_resource type="Theme" path="res://assets/ui/interface_theme.tres" id="2_6cqrd"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_v5p1a"]
 bg_color = Color(0.09019608, 0.1254902, 0.14117648, 0.7372549)

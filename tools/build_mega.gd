@@ -11,7 +11,7 @@ const HAZE := 0.00011
 func _initialize() -> void:
 	var world := Node3D.new()
 	world.name = "World"
-	world.set_script(load("res://mega.gd"))
+	world.set_script(load("res://scripts/world/mega/mega.gd"))
 
 	# The sky is the Range's, with copies of its own of what that scene keeps inside itself
 	# (or this map would have to load the whole Range to get them).

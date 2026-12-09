@@ -3,7 +3,7 @@ extends SceneTree
 ## Run with the editor binary in a graphical session:
 ## godot --path . --script tools/bake_tree_lods.gd
 
-const Forest := preload("res://forest.gd")
+const Forest := preload("res://scripts/world/forest.gd")
 const TILE := 256
 
 

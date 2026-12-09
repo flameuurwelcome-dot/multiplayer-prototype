@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://map_geometry.gd" id="1_1ks7m"]
+[ext_resource type="Script" path="res://scripts/world/map_geometry.gd" id="1_1ks7m"]
 [ext_resource type="Texture2D" path="res://assets/textures/concrete_floor_worn_001_diff_1k.jpg" id="2_ua36e"]
 [ext_resource type="Texture2D" path="res://assets/textures/concrete_floor_worn_001_nor_gl_512.png" id="3_ob8ge"]
 

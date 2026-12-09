@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Shader" path="res://basketball.gdshader" id="1_skin"]
+[ext_resource type="Shader" path="res://scripts/world/range/basketball.gdshader" id="1_skin"]
 
 [sub_resource type="PhysicsMaterial" id="bounce"]
 friction = 0.8

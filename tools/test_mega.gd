@@ -25,12 +25,12 @@ extends SceneTree
 ## to ten in the evening, when the lamps are lit. "only" and the names of spots measures just
 ## those; "only legs" just the F-16's four legs.
 
-const Layout := preload("res://mega_layout.gd")
-const Land := preload("res://mega_terrain.gd")
-const City := preload("res://mega_city.gd")
-const Details := preload("res://mega_details.gd")
-const Car := preload("res://car.gd")
-const Jet := preload("res://jet.gd")
+const Layout := preload("res://scripts/world/mega/mega_layout.gd")
+const Land := preload("res://scripts/world/mega/mega_terrain.gd")
+const City := preload("res://scripts/world/mega/mega_city.gd")
+const Details := preload("res://scripts/world/mega/mega_details.gd")
+const Car := preload("res://scripts/vehicles/cars/car.gd")
+const Jet := preload("res://scripts/vehicles/aircraft/jet.gd")
 const KT := 0.514444
 const PARTS := ["land", "roads", "city", "details", "cars", "jet"]
 const EXTRA := ["fps"]
@@ -981,7 +981,7 @@ func test_fps() -> void:
 		return
 	var preset := "High"
 	for word in asked:
-		if game.settings.Graphics.PRESETS.has(word):
+		if game.settings.PRESETS.has(word):
 			preset = word
 	game.settings.apply_preset(preset) # for this run only: nothing is saved
 	game.settings.apply_graphics(root)

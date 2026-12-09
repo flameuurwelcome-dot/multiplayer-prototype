@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://spawn_menu.gd" id="1_tjbwu"]
-[ext_resource type="Theme" path="res://interface_theme.tres" id="2_y3vpa"]
+[ext_resource type="Script" path="res://scripts/ui/spawn_menu.gd" id="1_tjbwu"]
+[ext_resource type="Theme" path="res://assets/ui/interface_theme.tres" id="2_y3vpa"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_h3vg3"]
 content_margin_left = 28.0

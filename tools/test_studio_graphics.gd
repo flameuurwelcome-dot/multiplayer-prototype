@@ -1,6 +1,6 @@
 extends SceneTree
 
-const Graphics := preload("res://graphics.gd")
+const Settings := preload("res://scripts/ui/settings.gd")
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -26,9 +26,9 @@ func run() -> void:
 		for view: Viewport in [root, lobby, feed]:
 			assert(is_equal_approx(view.scaling_3d_scale, game.settings.render_scale))
 			assert(view.msaa_3d == game.settings.msaa and view.use_taa == (forward_plus and game.settings.taa))
-			assert(view.mesh_lod_threshold == Graphics.LOD_THRESHOLDS[game.settings.model_detail])
+			assert(view.mesh_lod_threshold == Settings.LOD_THRESHOLDS[game.settings.model_detail])
 			assert(is_equal_approx(view.get_camera_3d().far, game.settings.view_distance))
-		var atlas: int = Graphics.SHADOW_SIZES[game.settings.shadows]
+		var atlas: int = Settings.SHADOW_SIZES[game.settings.shadows]
 		assert(root.positional_shadow_atlas_size == atlas and lobby.positional_shadow_atlas_size == atlas)
 		assert(feed.positional_shadow_atlas_size == atlas >> 2)
 		for photo_set: WorldEnvironment in get_nodes_in_group("world_environment"):

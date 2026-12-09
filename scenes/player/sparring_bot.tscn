@@ -1,8 +1,8 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://sparring_bot.gd" id="controller"]
+[ext_resource type="Script" path="res://scripts/player/sparring_bot.gd" id="controller"]
 [ext_resource type="PackedScene" path="res://assets/mannequin.glb" id="mannequin"]
-[ext_resource type="Script" path="res://player_motion.gd" id="motion"]
+[ext_resource type="Script" path="res://scripts/player/player_motion.gd" id="motion"]
 
 [sub_resource type="CapsuleShape3D" id="capsule"]
 radius = 0.31

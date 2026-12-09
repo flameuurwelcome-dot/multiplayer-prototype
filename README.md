@@ -1,6 +1,6 @@
 # Multiplayer Prototype
 
-A multiplayer physics sandbox with two maps, Test Range and Wide Awake Market. Made with Godot 4.7.
+A physics sandbox with multiplayer and offline play, made with Godot 4.7.2.
 
 ## Download and play
 
@@ -22,7 +22,7 @@ On Linux, run `./tools/open-godot.sh` from the repository to open it in the edit
 ## Play with a friend
 - **Room code (any network, no port forwarding):** host clicks Host and shares the 6-character room code
   shown in a notification and under **Esc > Match Info**. The friend types it under "Room code" and clicks Join with code.
-  Behind the scenes (see `online.gd`): both games find their public address with a STUN server, swap
+  Behind the scenes (see `scripts/network/online.gd`): both games find their public address with a STUN server, swap
   addresses through a public MQTT broker (broker.hivemq.com), then punch a direct UDP path through
   both routers. Doesn't work on every network (phone hotspots, some school/work Wi-Fi).
 - **Same Wi-Fi:** the friend can also join by the host's IP under **Esc > Match Info**.
@@ -86,14 +86,19 @@ The launcher checks the latest GitHub Release at startup, then downloads and ver
 
 To publish, update `version.txt` and `RELEASE_NOTES.md`, commit them, then push the matching `vN` tag. GitHub Actions builds and publishes the standalone ZIPs and update files as release assets.
 
-## Files
-- `main.gd` builds the world and menu, and handles hosting/joining.
-- `interface_theme.tres` styles the lobby, HUD, pause menu, and settings. Each screen is built in GDScript.
-- `player.gd` is the player: movement, camera, and sending position to the other player.
-- `pause_menu.gd` is the Esc menu and the Settings screen.
-- `settings.gd` holds the settings and saves/loads them.
-- `online.gd` does room codes: STUN, the MQTT handshake and UDP hole punching.
-- `mqtt_client.gd` is a tiny MQTT client used by `online.gd`.
-- `boot.gd` / `boot.tscn` run first: the updater.
-- `version.txt` is the game version. `tools/make_update.py` packages an update into `dist/`.
-- `Test multiplayer.bat` opens two windows already hosting/joining. `Open in Godot editor.bat` opens the project.
+## Project layout
+
+| Folder | What's inside |
+| --- | --- |
+| `scenes/maps/` | Editable maps and their compiled versions |
+| `scenes/player/`, `scenes/props/`, `scenes/ui/` | Player, spawnable objects, and interface scenes |
+| `scripts/app/` | Launcher, lobby, and session lifecycle |
+| `scripts/world/` | Map behavior, terrain, vegetation, and map shaders |
+| `scripts/player/`, `scripts/avatars/` | Movement, animation, and player models |
+| `scripts/items/`, `scripts/props/`, `scripts/vehicles/` | Inventory, physics props, and vehicle behavior |
+| `scripts/ui/`, `scripts/network/`, `scripts/audio/` | Menus and settings, online sessions, and shared sound effects |
+| `assets/`, `addons/`, `tools/` | Game assets, Godot plugins, and build and test tools |
+
+Open `boot.tscn` to work on the launcher or `main.tscn` to edit the lobby. The shared theme lives at `assets/ui/interface_theme.tres`. Add built-in chairs and scanned objects in `scripts/props/prop_catalog.gd`.
+
+`version.txt` is the release version. `Test multiplayer.bat` opens a local host and guest. `Open in Godot editor.bat` opens the project.

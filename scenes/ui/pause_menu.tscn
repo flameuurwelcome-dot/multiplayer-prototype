@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://pause_menu.gd" id="1_r2cqe"]
-[ext_resource type="Theme" path="res://interface_theme.tres" id="2_ua1f3"]
+[ext_resource type="Script" path="res://scripts/ui/pause_menu.gd" id="1_r2cqe"]
+[ext_resource type="Theme" path="res://assets/ui/interface_theme.tres" id="2_ua1f3"]
 [ext_resource type="Texture2D" path="res://assets/credits_picture.webp" id="3_sgqga"]
 
 [node name="PauseMenu" type="CanvasLayer" unique_id=180223942]

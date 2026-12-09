@@ -1,8 +1,8 @@
 extends SceneTree
 
-const Motion := preload("res://player_motion.gd")
-const AvatarModel := preload("res://avatar_model.gd")
-const Viewmodel := preload("res://viewmodel.gd")
+const Motion := preload("res://scripts/player/player_motion.gd")
+const AvatarModel := preload("res://scripts/avatars/avatar_model.gd")
+const Viewmodel := preload("res://scripts/items/viewmodel.gd")
 
 func _initialize() -> void:
 	run.call_deferred()

@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://inventory.gd" id="1_1ro75"]
-[ext_resource type="Theme" path="res://interface_theme.tres" id="2_vj58i"]
+[ext_resource type="Script" path="res://scripts/items/inventory.gd" id="1_1ro75"]
+[ext_resource type="Theme" path="res://assets/ui/interface_theme.tres" id="2_vj58i"]
 
 [node name="Inventory" type="CanvasLayer" unique_id=1462224210]
 layer = 2

@@ -1,10 +1,10 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://mega.gd" id="1_w0tw4"]
-[ext_resource type="Script" path="res://atmosphere.gd" id="2_e0ich"]
-[ext_resource type="Shader" path="res://atmosphere.gdshader" id="3_rvcoc"]
+[ext_resource type="Script" path="res://scripts/world/mega/mega.gd" id="1_w0tw4"]
+[ext_resource type="Script" path="res://scripts/world/atmosphere.gd" id="2_e0ich"]
+[ext_resource type="Shader" path="res://scripts/world/atmosphere.gdshader" id="3_rvcoc"]
 [ext_resource type="Texture2D" path="res://scenes/maps/star_map.res" id="4_fdht0"]
-[ext_resource type="Shader" path="res://clouds.gdshader" id="5_i2ti6"]
+[ext_resource type="Shader" path="res://scripts/world/clouds.gdshader" id="5_i2ti6"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_pfaek"]
 resource_local_to_scene = true

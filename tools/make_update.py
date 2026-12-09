@@ -1,4 +1,4 @@
-"""Builds an update for the in-game updater (see boot.gd).
+"""Builds an update for the in-game updater (see scripts/app/boot.gd).
 
 Run from the project folder:  python tools/make_update.py
 It builds the update ZIP and version.json release assets in the ignored dist/

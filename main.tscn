@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://main.gd" id="main"]
-[ext_resource type="Theme" path="res://interface_theme.tres" id="theme"]
+[ext_resource type="Script" path="res://scripts/app/main.gd" id="main"]
+[ext_resource type="Theme" path="res://assets/ui/interface_theme.tres" id="theme"]
 [ext_resource type="PackedScene" path="res://scenes/ui/studio_menu.tscn" id="studio"]
 [ext_resource type="PackedScene" path="res://scenes/ui/host_setup.tscn" id="host_setup"]
 [ext_resource type="PackedScene" path="res://scenes/ui/loading_screen.tscn" id="loading"]

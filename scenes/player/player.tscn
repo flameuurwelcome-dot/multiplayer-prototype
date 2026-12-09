@@ -1,10 +1,10 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://player.gd" id="player"]
+[ext_resource type="Script" path="res://scripts/player/player.gd" id="player"]
 [ext_resource type="PackedScene" path="res://assets/mannequin.glb" id="mannequin"]
-[ext_resource type="Script" path="res://player_motion.gd" id="motion"]
+[ext_resource type="Script" path="res://scripts/player/player_motion.gd" id="motion"]
 
-[ext_resource type="Shader" path="res://grab_beam.gdshader" id="beam"]
+[ext_resource type="Shader" path="res://scripts/props/grab_beam.gdshader" id="beam"]
 
 [sub_resource type="ImmediateMesh" id="beam_mesh"]
 resource_local_to_scene = true

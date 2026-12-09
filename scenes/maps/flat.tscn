@@ -1,11 +1,11 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://flat.gd" id="1_whys4"]
-[ext_resource type="Script" path="res://atmosphere.gd" id="2_84a3l"]
-[ext_resource type="Shader" path="res://atmosphere.gdshader" id="3_q7h7c"]
+[ext_resource type="Script" path="res://scripts/world/flat.gd" id="1_whys4"]
+[ext_resource type="Script" path="res://scripts/world/atmosphere.gd" id="2_84a3l"]
+[ext_resource type="Shader" path="res://scripts/world/atmosphere.gdshader" id="3_q7h7c"]
 [ext_resource type="Texture2D" path="res://scenes/maps/star_map.res" id="4_32768"]
-[ext_resource type="Shader" path="res://clouds.gdshader" id="5_ldvwe"]
-[ext_resource type="Shader" path="res://flat_ground.gdshader" id="6_8gefm"]
+[ext_resource type="Shader" path="res://scripts/world/clouds.gdshader" id="5_ldvwe"]
+[ext_resource type="Shader" path="res://scripts/world/flat_ground.gdshader" id="6_8gefm"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_q8rep"]
 resource_local_to_scene = true

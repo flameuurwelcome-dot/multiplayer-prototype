@@ -1,7 +1,6 @@
 extends SceneTree
 
-const World := preload("res://world.gd")
-const Yard := preload("res://industrial_yard.gd")
+const World := preload("res://scripts/world/range/world.gd")
 const SIDE := 1024
 const HALF := SIDE / 2
 const MEADOW := 0
@@ -63,7 +62,7 @@ func _bake() -> void:
 				base = SLATE
 				overlay = SNOW
 				blend = smoothstep(snow_line, snow_line + 29.0, h) * (1.0 - smoothstep(0.62, 1.20, slope))
-			if range_layout.is_in_test_area(point.x, point.y) or Yard.YARD.grow(1.25).has_point(point) 					or Yard.ACCESS.grow(1.25).has_point(point):
+			if range_layout.is_in_test_area(point.x, point.y) or World.YARD.grow(1.25).has_point(point) 					or World.YARD_ACCESS.grow(1.25).has_point(point):
 				base = EARTH
 				overlay = EARTH
 				blend = 0.0
