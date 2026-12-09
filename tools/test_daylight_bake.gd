@@ -70,9 +70,48 @@ func run() -> void:
 	menu._open_graphics()
 	assert(not menu._daylight_row.visible)
 
+	for map: String in ["garage", "studio", "flat", "range", "mega"]:
+		game.session_rules.map = map
+		game.session_rules.cycle = false
+		game.session_rules.hour = 14.0
+		game._start_offline_test_game()
+		var spawn: Marker3D = game.world.get_node("PlayerSpawn")
+		camera.position = spawn.global_position + Vector3.UP * 1.7
+		camera.make_current()
+		var yard_light := 0.0
+		var yard_point := Vector2(0.5, 0.667)
+		if map == "range":
+			camera.position = Vector3(-59, 6, -9)
+			camera.look_at(Vector3(-85, 2, -31))
+			menu.close_all()
+			yard_light = await surface_light(yard_point)
+		menu._open_graphics()
+		var mode = game.world.get_node("DaylightBake")
+		assert(menu._daylight_row.visible and not menu._daylight_button.disabled)
+		menu._daylight_button.pressed.emit()
+		while mode.busy:
+			await process_frame
+		assert(mode.baked and menu._daylight_button.text == "Restore live lighting")
+		menu.close_all()
+		if map == "range":
+			assert(await surface_light(yard_point) > yard_light * 0.90, "Baking must preserve sunlight on the open yard.")
+		if map == "garage":
+			assert(mode.lightmap.light_data == mode._original)
+		if map == "studio":
+			assert(mode.lightmap.light_data != mode._original)
+			var rig = game.world.get_node("Lighting")
+			rig._set_blackout(true)
+			assert(not mode.baked and mode.lightmap.light_data == null)
+			rig._set_blackout(false)
+			assert(mode.lightmap.light_data == mode._original)
+		else:
+			menu._daylight_button.pressed.emit()
+			assert(not mode.baked)
+		game._leave_game("")
+
 	game.queue_free()
 	await process_frame
-	print("RUNTIME LIGHTMAP: cancellation, baked sun and moon, shadow options and clock changes passed.")
+	print("RUNTIME LIGHTING: all six maps, cancellation, baked sun and moon, and rig changes passed.")
 	quit()
 
 

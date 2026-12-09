@@ -188,8 +188,8 @@ func apply_graphics(viewport: Viewport) -> void:
 			_apply_viewport(studio_view, renderer)
 		# The console monitor has a 480×270 render target.
 		studio_view.positional_shadow_atlas_size = shadow_atlas >> 2 if studio_view is SubViewport and not studio_view.own_world_3d else shadow_atlas
-	for world in viewport.get_tree().get_nodes_in_group("baked_fixture_shadows"):
-		world.set_shadow_quality(shadows, shadow_distance, shadow_atlas)
+	for lights in viewport.get_tree().get_nodes_in_group("positional_shadows"):
+		lights.configure(shadows, shadow_distance, shadow_atlas)
 
 	for meadow in viewport.get_tree().get_nodes_in_group("meadow"):
 		meadow.set_detail(model_detail)
@@ -202,13 +202,9 @@ func apply_graphics(viewport: Viewport) -> void:
 		sky_light.directional_shadow_max_distance = shadow_distance
 	for daylight in viewport.get_tree().get_nodes_in_group("daylight_bake"):
 		daylight.update_shadows()
-	for lamp: Light3D in viewport.get_tree().get_nodes_in_group("industrial_lights"):
-		lamp.shadow_enabled = shadows > 1 and lamp.get_meta("shadow_fixture", true)
 	for lamp: SpotLight3D in viewport.get_tree().get_nodes_in_group("studio_lights"):
-		lamp.shadow_enabled = shadows > 0
-		lamp.distance_fade_enabled = true
-		lamp.distance_fade_shadow = shadow_distance
-		lamp.distance_fade_begin = maxf(view_distance, shadow_distance) + lamp.spot_range
+		if lamp.get_viewport() != viewport:
+			lamp.shadow_enabled = shadows > 0
 
 	var fog_active: bool = fog and fog_density > 0.0
 	for world_env: WorldEnvironment in viewport.get_tree().get_nodes_in_group("world_environment"):

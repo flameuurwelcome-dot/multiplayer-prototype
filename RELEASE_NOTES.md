@@ -1,3 +1,3 @@
-Wide Awake Market (AM/PM) has a **Bake current lighting** action under **Settings → Graphics** on Forward+. With Advance Time off, it bakes the sun or moon at the current hour into the building and forecourt. Players and props still cast live shadows. Use **Restore live lighting** to switch back. Changing the clock also restores live lighting.
+The lighting bake option is available on all six maps under **Settings → Graphics** on Forward+. Pause the session clock before baking an outdoor map. Studio bakes its current light rig, and the garage uses its saved fixture bake.
 
-The bake uses precise depth sampling to keep flat pavement and roof surfaces free of self-shadow bands.
+Nearby lights now share a shadow budget. Shadows fade between fixtures as you move, with two extra slots to overlap the handoff. Garage wall lights and AM/PM exterior fixtures can take part in the same system.

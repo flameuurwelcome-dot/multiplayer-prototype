@@ -205,8 +205,7 @@ Static layouts live in scenes. Scripts handle session state, input, animation an
 Open the map under `scenes/maps/`. Change its `PlayerSpawn` marker to move the two
 player spawn positions and its `StarterProps` marker to move the optional car and donut.
 In `garage.scn`, move a solid section by selecting its StaticBody3D so the mesh, collider,
-and occluder stay aligned. A new garage fixture can join the nearest-light shadow selection
-by adding it to the `garage_shadow_fixture` group. After saving edits, run
+and occluder stay aligned. After saving edits, run
 `godot --headless --script res://tools/compile_garage.gd` from the project folder.
 Open `garage_compiled.scn`, select **LightmapGI**, click **Bake Lightmaps**, and save.
 Then run `godot --headless --script res://tools/compile_garage.gd -- --finalize`
@@ -217,15 +216,24 @@ Studio and Wide Awake Market bake directly from `studio.tscn` and `market_world.
 After changing their static geometry or fixtures, select **LightmapGI**, click **Bake
 Lightmaps**, and save the scene. Keep each EXR atlas and `.lmbake` beside its scene.
 Studio bakes the default rig's bounce light and uses live light after console edits.
-Market bakes the permanent fixtures. Its sun and moon stay live so the clock can move
-their shadows. Fixtures in the `baked_shadow_fixture` group can cast live shadows from
-players and props onto the baked surfaces, which use visual layer 19.
+Market bakes the permanent fixtures. Its sun and moon stay live while the clock runs.
+Static fixtures can cast live shadows from players and props onto baked surfaces on visual
+layer 19.
 
-Market's `DaylightBake` node adds **Bake current lighting** under Graphics on Forward+.
-With Advance Time off, it renders static shadows at the session's current hour and
-adds direct sun or moon lighting to a copy of the authored atlas. The result stays in
-memory for that local session. Changing the hour or resuming the clock restores the
-live sky light. Run `tools/test_daylight_bake.gd` with a Forward+ display to check it.
+On Forward+, **Bake current lighting** under Graphics freezes lighting at the current
+hour when Advance Time is off. Market adds the sun or moon to its authored lightmap,
+Studio bakes the active rig into its atlas, and the garage uses its saved fixture bake.
+The Range and Mega Terrain capture building and foliage shadows in a region that follows
+the camera. Terrain3D relief keeps its native directional shadows.
+Flat Grass calculates its ground lighting from the sky angle. Bakes stay in memory.
+Changing the hour, resuming the clock, or editing the Studio rig restores live lighting.
+Run `tools/test_daylight_bake.gd` with a Forward+ display to check all six maps.
+
+All maps rank visible omni and spot fixtures by proximity and reserve two shadow slots
+for fades. Map metadata can set `shadow_budget`, `shadow_fade_distance`,
+`shadow_atlas_cap`, and `shadow_occlusion`. On a lamp, `shadow_priority` biases its
+ranking by meters and `shadow_policy` can be `off` or `always`. A lamp with
+`shadow_receiver_mask` can add moving shadows to surfaces with separately lit materials.
 
 The court and the Christmas decorations are ordinary scenes written by builder scripts
 (`tools/build_court.gd`, `tools/build_winter.gd`): edit them in the editor, or change the

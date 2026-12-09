@@ -65,8 +65,13 @@ func run() -> void:
 	strip_state.intensity = 3.5
 	lighting._replace_fixture(strip_index, strip_state)
 	assert(lightmap.light_data == null and game.atmosphere.environment.sdfgi_enabled == forward_plus)
+	var studio_shadows = game.world.get_node("PositionalShadows")
 	for strip: SpotLight3D in strips:
-		assert(strip.light_energy == 3.5 and strip.visible and strip.shadow_enabled)
+		assert(strip.light_energy == 3.5 and strip.visible and studio_shadows._fixtures.has(strip))
+	studio_shadows.select(strips[2].global_position)
+	studio_shadows.advance(0.2)
+	assert(studio_shadows._moving_shadow_lights[strips[2]][0].shadow_enabled)
+	assert(studio_shadows._moving_shadow_lights[strips[2]][0].spot_angle < 90.0)
 	lighting._set_blackout(true)
 	assert(lightmap.light_data == null and not game.atmosphere.environment.sdfgi_enabled)
 	assert(game.atmosphere.environment.sdfgi_energy == 0.0)
@@ -100,12 +105,18 @@ func run() -> void:
 	game.pause_menu._graphics_widgets["shadows"][0].item_selected.emit(2)
 	assert(game.atmosphere.moon.shadow_enabled)
 	var canopy: Node3D = game.world.get_node("FuelCanopy")
-	game.world._update_nearby_shadows(canopy.global_position + Vector3(0, 1.5, 2.5))
-	var active: Array = game.world._active_shadows
+	var market_shadows = game.world.get_node("PositionalShadows")
+	market_shadows.select(canopy.global_position + Vector3(0, 1.5, 2.5))
+	market_shadows.advance(0.2)
+	var active: Array = market_shadows._desired.keys()
 	assert(not active.is_empty())
 	for fixture: Light3D in active:
-		var pair: Array = game.world._moving_shadow_lights[fixture]
+		var pair: Array = market_shadows._moving_shadow_lights[fixture]
 		assert(pair.size() == 2 and pair[0].shadow_enabled and pair[1].light_negative)
+	var exterior: Light3D = game.world.get_node("VergeRetainingWalls").find_children("*", "SpotLight3D", true, false)[0]
+	market_shadows.select(exterior.global_position + Vector3.DOWN)
+	market_shadows.advance(0.35)
+	assert(not exterior.is_in_group("baked_shadow_fixture") and exterior.shadow_enabled)
 	game.atmosphere.configure(14.0, false)
 	assert(game.atmosphere.sun.visible and not game.atmosphere.moon.visible)
 	print("HYBRID LIGHTING: Studio controls, Market bake bindings and day/night shadows passed.")

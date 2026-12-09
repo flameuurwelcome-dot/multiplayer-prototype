@@ -23,12 +23,12 @@ var _live_receivers: Array[VisualInstance3D] = []
 var _shadow_pair: Array[Light3D] = []
 
 @onready var world := get_parent() as Node3D
-@onready var lightmap := world.get_node("LightmapGI") as LightmapGI
+@onready var lightmap := world.get_node_or_null("LightmapGI") as LightmapGI
 @onready var atmosphere = world.get_node("Atmosphere")
 
 
 func _ready() -> void:
-	_original = lightmap.light_data
+	_original = lightmap.light_data if lightmap else null
 	add_to_group("daylight_bake")
 	atmosphere.clock_changed.connect(restore)
 
@@ -38,7 +38,11 @@ func _exit_tree() -> void:
 
 
 func available() -> bool:
-	return RenderingServer.get_current_rendering_method() == &"forward_plus" 			and DisplayServer.get_name() != "headless" and _original != null
+	return RenderingServer.get_current_rendering_method() == &"forward_plus" and DisplayServer.get_name() != "headless" and _original != null
+
+
+func action_label() -> String:
+	return "Bake current lighting"
 
 
 func can_bake() -> bool:
@@ -134,56 +138,20 @@ func bake() -> void:
 	if generation != _generation:
 		return
 
-	var atlas := _viewport(ATLAS_EDGE)
-	var chart := MeshInstance3D.new()
-	var background := MeshInstance3D.new()
-	background.mesh = QuadMesh.new()
-	atlas.add_child(background)
-	atlas.add_child(chart)
 	var paint := ShaderMaterial.new()
 	paint.shader = AtlasShader
-	paint.set_shader_parameter(&"fixture_lightmap", textures[0])
 	paint.set_shader_parameter(&"static_depth", depth.get_texture())
 	paint.set_shader_parameter(&"depth_origin", camera.global_position)
 	paint.set_shader_parameter(&"depth_basis", basis)
 	paint.set_shader_parameter(&"depth_extent", camera.size)
 	paint.set_shader_parameter(&"depth_range", camera.far)
 	paint.set_shader_parameter(&"sunlight", Vector3(sunlight.r, sunlight.g, sunlight.b))
-	var background_paint := paint.duplicate() as ShaderMaterial
-	paint.set_shader_parameter(&"receiver", true)
-	background.material_override = background_paint
-	chart.material_override = paint
-	chart.custom_aabb = AABB(Vector3(-1024, -1024, -1024), Vector3(2048, 2048, 2048))
-
-	var images: Array[Image] = []
-	var pages := textures[0].get_layers() / 4
-	for page in pages:
-		if not users_by_page.has(page):
-			_fail()
-			return
-		_report("Baking lighting · %d of %d pages" % [page + 1, pages])
-		chart.mesh = _chart_mesh(users_by_page[page])
-		for paint_material in [paint, background_paint]:
-			paint_material.set_shader_parameter(&"page", page)
-		for coefficient in 4:
-			for paint_material in [paint, background_paint]:
-				paint_material.set_shader_parameter(&"coefficient", coefficient)
-			atlas.render_target_update_mode = SubViewport.UPDATE_ONCE
-			await RenderingServer.frame_post_draw
-			if generation != _generation:
-				return
-			var layer := atlas.get_texture().get_image()
-			if layer == null or layer.is_empty():
-				_fail()
-				return
-			images.append(layer)
-
-	var result := Texture2DArray.new()
-	if result.create_from_images(images) != OK:
+	var combined := await _render_atlas(users_by_page, paint, generation)
+	if generation != _generation:
+		return
+	if not combined:
 		_fail()
 		return
-	var combined := _original.duplicate() as LightmapGIData
-	combined.set("lightmap_textures", [result] as Array[TextureLayered])
 	lightmap.light_data = combined
 	for visual: VisualInstance3D in world.find_children("*", "VisualInstance3D"):
 		if (visual.layers & Fixtures.STRUCTURE_LAYER) != 0 and (visual.layers & LIVE_SKY_LAYER) == 0 and visual not in receivers:
@@ -198,6 +166,49 @@ func bake() -> void:
 	baked = true
 	busy = false
 	_report("Lighting baked at %s" % SessionRules.format_hour(atmosphere.hour))
+
+
+func _render_atlas(users_by_page: Dictionary, paint: ShaderMaterial, token: int) -> LightmapGIData:
+	paint.set_shader_parameter(&"fixture_lightmap", _original.lightmap_textures[0])
+	var atlas := _viewport(ATLAS_EDGE)
+	var chart := MeshInstance3D.new()
+	var background := MeshInstance3D.new()
+	background.mesh = QuadMesh.new()
+	atlas.add_child(background)
+	atlas.add_child(chart)
+	var background_paint := paint.duplicate() as ShaderMaterial
+	paint.set_shader_parameter(&"receiver", true)
+	background.material_override = background_paint
+	chart.material_override = paint
+	chart.custom_aabb = AABB(Vector3(-1024, -1024, -1024), Vector3(2048, 2048, 2048))
+
+	var images: Array[Image] = []
+	var pages := _original.lightmap_textures[0].get_layers() / 4
+	for page in pages:
+		if not users_by_page.has(page):
+			return null
+		_report("Baking lighting · %d of %d pages" % [page + 1, pages])
+		chart.mesh = _chart_mesh(users_by_page[page])
+		for paint_material in [paint, background_paint]:
+			paint_material.set_shader_parameter(&"page", page)
+		for coefficient in 4:
+			for paint_material in [paint, background_paint]:
+				paint_material.set_shader_parameter(&"coefficient", coefficient)
+			atlas.render_target_update_mode = SubViewport.UPDATE_ONCE
+			await RenderingServer.frame_post_draw
+			if token != _generation:
+				return null
+			var layer := atlas.get_texture().get_image()
+			if layer == null or layer.is_empty():
+				return null
+			images.append(layer)
+
+	var result := Texture2DArray.new()
+	if result.create_from_images(images) != OK:
+		return null
+	var combined := _original.duplicate() as LightmapGIData
+	combined.set("lightmap_textures", [result] as Array[TextureLayered])
+	return combined
 
 
 func _viewport(edge: int) -> SubViewport:
@@ -217,12 +228,17 @@ func _viewport(edge: int) -> SubViewport:
 	return view
 
 
-func _add_foliage_casters(view: SubViewport, opaque: ShaderMaterial) -> void:
+func _add_foliage_casters(view: SubViewport, opaque: ShaderMaterial, area := Rect2()) -> void:
 	var shadow_meshes := {}
 	for visual: MultiMeshInstance3D in world.find_children("*", "MultiMeshInstance3D"):
 		if (not visual.multimesh or not visual.multimesh.mesh or not visual.is_visible_in_tree()
 				or visual.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF):
 			continue
+		if area.has_area():
+			var bounds := visual.global_transform * visual.get_aabb()
+			var footprint := Rect2(Vector2(bounds.position.x, bounds.position.z), Vector2(bounds.size.x, bounds.size.z))
+			if not area.intersects(footprint):
+				continue
 		var source := visual.multimesh.mesh
 		if not shadow_meshes.has(source):
 			var mesh := source.duplicate() as Mesh

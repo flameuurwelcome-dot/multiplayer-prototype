@@ -60,27 +60,39 @@ func run() -> void:
 	assert(player.spawn_position.is_equal_approx(world.player_spawn.position + Vector3.LEFT * 3.0))
 
 	var space := world.get_world_3d().direct_space_state
-	world.set_shadow_quality(3, 140.0, 4096)
-	world._update_nearby_shadows(Vector3(21.8, 1.6, 0.0))
-	var first_shadows: Array = world._active_shadows.duplicate()
+	var shadows = world.get_node("PositionalShadows")
+	shadows.configure(3, 140.0, 4096)
+	shadows.select(Vector3(21.8, 1.6, 0.0))
+	shadows.advance(0.2)
+	var first_shadows: Array = shadows._desired.keys()
 	assert(first_shadows.size() == 4)
 	assert(first_shadows[0].global_position.is_equal_approx(Vector3(21.8, 3.56, 0.0)))
 	for fixture: Light3D in first_shadows:
-		var pair: Array = world._moving_shadow_lights[fixture]
+		var pair: Array = shadows._moving_shadow_lights[fixture]
 		assert(pair.size() == 2 and pair[0].shadow_enabled and pair[1].light_negative)
 		assert(pair[0].shadow_caster_mask & Garage.STRUCTURE_LAYER == 0)
 		assert(fixture.shadow_caster_mask == Garage.STRUCTURE_LAYER)
 		assert(pair[0].light_cull_mask == (Garage.STRUCTURE_LAYER | Garage.MOVING_LAYER))
 		assert(pair[0].light_cull_mask == pair[1].light_cull_mask and pair[0].light_energy == pair[1].light_energy)
 	var raised_deck := 2.0 * Garage.RISE
-	world._update_nearby_shadows(Vector3(42.0, raised_deck + 0.50, 0.0))
-	assert(world._active_shadows.size() == 4)
-	assert(world._active_shadows[0].global_position.is_equal_approx(Vector3(42.0, raised_deck + 3.56, 0.0)))
+	shadows.select(Vector3(42.0, raised_deck + 0.50, 0.0))
+	assert(shadows._desired.size() == 4)
+	assert(shadows._desired.keys()[0].global_position.y > raised_deck)
+	assert(shadows._desired.keys()[0].global_position.y < raised_deck + Garage.RISE)
+	shadows.advance(0.08)
+	assert(shadows._opacity.size() == 6)
+	assert(shadows._opacity[first_shadows[0]] < 1.0)
+	shadows.advance(0.35)
 	for lamp: Light3D in first_shadows:
 		assert(not lamp.shadow_enabled)
-	world.set_shadow_quality(0, 140.0, 0)
-	assert(world._active_shadows.is_empty() and root.positional_shadow_atlas_size == 0)
-	assert(world._moving_shadow_lights.is_empty())
+	shadows.select(Vector3(-41.8, 1.6, 0.0))
+	shadows.advance(0.35)
+	var wall: Light3D = shadows._desired.keys()[0]
+	assert(not wall.is_in_group("garage_shadow_fixture"))
+	assert(shadows._moving_shadow_lights[wall][0].shadow_enabled)
+	shadows.configure(0, 140.0, 0)
+	assert(shadows._opacity.is_empty() and root.positional_shadow_atlas_size == 0)
+	assert(shadows._moving_shadow_lights.is_empty())
 	for deck in Garage.DECKS:
 		var y := deck * Garage.RISE
 		for point: Vector2 in [Vector2(-23, 0), Vector2(42, 0), Vector2(0, 32)]:

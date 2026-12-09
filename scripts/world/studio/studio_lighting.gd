@@ -23,6 +23,7 @@ var _states: Array[Dictionary] = []
 var _environment: Environment
 var _lightmap: LightmapGI
 var _default_bake: LightmapGIData
+var _runtime_bake: LightmapGIData
 var _bounce_energy := 0.0
 var _live_gi := false
 var _live_ssil := false
@@ -65,6 +66,11 @@ func set_environment(environment: Environment, lightmap: LightmapGI) -> void:
 func set_indirect_quality(gi: bool, ssil: bool) -> void:
 	_live_gi = gi
 	_live_ssil = ssil
+	_update_indirect_light()
+
+
+func set_runtime_bake(data: LightmapGIData) -> void:
+	_runtime_bake = data
 	_update_indirect_light()
 
 
@@ -123,6 +129,7 @@ func send_to(peer: int) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _set_blackout(active: bool) -> void:
+	_runtime_bake = null
 	blackout = active
 	for index in _lights.size():
 		_apply(index)
@@ -134,6 +141,7 @@ func _set_blackout(active: bool) -> void:
 func _replace_all(states: Array) -> void:
 	if states.size() != _states.size():
 		return
+	_runtime_bake = null
 	for index in states.size():
 		_states[index] = states[index].duplicate()
 		_apply(index)
@@ -144,6 +152,7 @@ func _replace_all(states: Array) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _replace_fixture(index: int, state: Dictionary) -> void:
+	_runtime_bake = null
 	_states[index] = state.duplicate()
 	_apply(index)
 	_update_indirect_light()
@@ -172,10 +181,11 @@ func _update_indirect_light() -> void:
 	var lit := not blackout and _states.any(func(state: Dictionary) -> bool:
 		return state.enabled and state.intensity > 0.0 and state.color != Color.BLACK)
 	# The bake belongs to the default rig and must disappear as soon as the rig changes.
-	var baked := not blackout and _default_bake != null and _states == _defaults
-	var data := _default_bake if baked else null
+	var data := _runtime_bake
+	if not data and not blackout and _states == _defaults:
+		data = _default_bake
 	if _lightmap.light_data != data:
 		_lightmap.light_data = data
-	_environment.sdfgi_enabled = _live_gi and lit and not baked
-	_environment.ssil_enabled = _live_ssil and lit and not baked
+	_environment.sdfgi_enabled = _live_gi and lit and not data
+	_environment.ssil_enabled = _live_ssil and lit and not data
 	_environment.sdfgi_energy = _bounce_energy if lit else 0.0

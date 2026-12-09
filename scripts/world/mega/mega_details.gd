@@ -74,6 +74,8 @@ var _boxes := {} # size -> BoxShape3D: one shape for all the boxes of a size
 var _slanted: Array[Shape3D] = []
 var _heads := PackedVector3Array() # every street lamp's light, for the real lights
 var _lights: Array[OmniLight3D] = []
+var _street_slots: Dictionary[int, OmniLight3D] = {}
+var _street_handoff := false
 var _by_night: Array[Node3D] = [] # shown only when it is dark
 var _night := -1.0
 var _wait := 0.0
@@ -1150,6 +1152,7 @@ func _make_lights() -> void:
 		light.shadow_enabled = false
 		light.light_specular = 0.3
 		light.light_cull_mask = 0xfffff & ~Town.GROUND_LAYER # the paving shader paints the lamps' light on the streets itself
+		light.set_meta(&"shadow_receiver_mask", Town.GROUND_LAYER)
 		light.distance_fade_enabled = true
 		light.distance_fade_begin = LIGHT_REACH - 25.0
 		light.distance_fade_length = 25.0
@@ -1181,7 +1184,7 @@ func _process(delta: float) -> void:
 	if camera == null or (_night < 0.05 and not _lights[0].visible):
 		return
 	var from := camera.global_position
-	if from.distance_squared_to(_lit_from) < 9.0:
+	if from.distance_squared_to(_lit_from) < 9.0 and not _street_handoff:
 		return
 	_lit_from = from
 	var found := []
@@ -1191,9 +1194,28 @@ func _process(delta: float) -> void:
 			if away < LIGHT_REACH * LIGHT_REACH:
 				found.append([away, index])
 		found.sort()
-	for index in LIGHTS:
-		var light := _lights[index]
-		light.visible = index < found.size()
-		if light.visible:
-			light.position = _heads[found[index][1]]
+	var wanted := {}
+	for index in mini(LIGHTS, found.size()):
+		wanted[found[index][1]] = true
+	var shadows := get_parent().get_node_or_null("PositionalShadows")
+	_street_handoff = false
+	for head in _street_slots.keys():
+		var light := _street_slots[head]
+		if wanted.has(head):
+			light.set_meta(&"shadow_retiring", null)
 			light.light_energy = 2.6 * _night
+		elif shadows and shadows.is_transitioning(light):
+			shadows.retire(light)
+			_street_handoff = true
+		else:
+			light.hide()
+			light.set_meta(&"shadow_retiring", null)
+			_street_slots.erase(head)
+	var free := _lights.filter(func(light: OmniLight3D) -> bool: return not light.visible)
+	for head: int in wanted:
+		if not _street_slots.has(head) and not free.is_empty():
+			var light := free.pop_back() as OmniLight3D
+			light.position = _heads[head]
+			light.light_energy = 2.6 * _night
+			light.show()
+			_street_slots[head] = light

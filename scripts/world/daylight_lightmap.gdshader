@@ -11,9 +11,54 @@ uniform vec3 sunlight;
 uniform int page;
 uniform int coefficient;
 uniform bool receiver = false;
+uniform bool keep_fixture_bounce = true;
+uniform sampler2DArray studio_depth : filter_nearest, repeat_disable;
+uniform mat4 studio_views[40];
+uniform vec4 studio_settings[40]; // tan(half-FOV), range, angular falloff, distance falloff
+uniform vec3 studio_colors[40];
+uniform int studio_count = 0;
 
 varying vec3 world_point;
 varying vec3 world_normal;
+
+vec3 studio_light(vec3 at, vec3 normal) {
+	vec3 total = vec3(0.0);
+	vec2 resolution = vec2(textureSize(studio_depth, 0).xy);
+	for (int i = 0; i < studio_count; i++) {
+		mat4 inverse_light = studio_views[i];
+		vec4 settings = studio_settings[i];
+		vec3 local = (inverse_light * vec4(at + normal * 0.045, 1.0)).xyz;
+		float distance = length(local);
+		if (local.z > -0.06 || distance >= settings.y) {
+			continue;
+		}
+		vec3 ray = -local / distance;
+		float cone_end = inversesqrt(1.0 + settings.x * settings.x);
+		float angular = clamp((ray.z - cone_end) / (1.0 - cone_end), 0.0, 1.0);
+		vec3 local_normal = normalize(mat3(inverse_light) * normal);
+		float incidence = max(dot(local_normal, ray), 0.0);
+		if (angular <= 0.0 || incidence <= 0.025) {
+			continue;
+		}
+		float w = -local.z * settings.x * 2.0;
+		vec2 uv = vec2(local.x, -local.y) / w + 0.5;
+		ivec2 pixel = ivec2(uv * resolution);
+		float visibility = 0.0;
+		for (int y = -1; y <= 1; y++) {
+			for (int x = -1; x <= 1; x++) {
+				ivec2 tap = clamp(pixel + ivec2(x, y), ivec2(0), ivec2(resolution) - ivec2(1));
+				vec2 z = texelFetch(studio_depth, ivec3(tap, i), 0).rg;
+				vec2 offset = ((vec2(tap) + 0.5) / resolution - uv) * vec2(w, -w);
+				float projected_depth = -local.z + dot(local_normal.xy, offset) * ray.z / max(incidence, 0.12);
+				visibility += step(projected_depth - 0.035, (z.x + z.y / 256.0) * settings.y);
+			}
+		}
+		float weight = pow(max(0.0, 1.0 - pow(distance / settings.y, 4.0)), 2.0);
+		float attenuation = weight * pow(max(distance, 1.0), -settings.w) * (1.0 - pow(1.0 - angular, settings.z));
+		total += studio_colors[i] * (visibility * incidence * attenuation / 9.0);
+	}
+	return total;
+}
 
 void vertex() {
 	world_point = VERTEX;
@@ -24,7 +69,18 @@ void vertex() {
 void fragment() {
 	float layer = float(page * 4);
 	vec3 original = texture(fixture_lightmap, vec3(UV, layer + float(coefficient))).rgb;
-	if (receiver) {
+	if (!keep_fixture_bounce) {
+		original = coefficient == 0 ? vec3(0.0) : vec3(0.5);
+	}
+	if (receiver && studio_count > 0) {
+		vec3 direct = studio_light(world_point, normalize(world_normal));
+		if (coefficient == 0) {
+			original += direct;
+		} else if (keep_fixture_bounce) {
+			vec3 base = texture(fixture_lightmap, vec3(UV, layer)).rgb;
+			original = mix(original, vec3(0.5), direct / max(base + direct, vec3(0.0001)));
+		}
+	} else if (receiver) {
 		vec3 normal = normalize(world_normal);
 		mat3 world_to_depth = transpose(depth_basis);
 		vec3 direction = depth_basis[2];

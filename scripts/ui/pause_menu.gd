@@ -299,7 +299,7 @@ func _show_daylight() -> void:
 	if not _daylight_row.visible:
 		return
 	_daylight_button.text = "Cancel bake" if _daylight.busy else (
-		"Restore live lighting" if _daylight.baked else "Bake current lighting")
+		"Restore live lighting" if _daylight.baked else _daylight.action_label())
 	_daylight_button.disabled = not (_daylight.can_bake() or _daylight.busy or _daylight.baked)
 	_daylight_status.text = _daylight.status
 	if _daylight_status.text.is_empty() and _daylight_button.disabled:

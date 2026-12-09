@@ -1,5 +1,6 @@
 shader_type spatial;
 
+uniform vec3 baked_sky = vec3(0.0);
 // The flat map's ground: a grey slab with a grid on it, a line every metre, every 10 m,
 // every 100 m and (yellow) every kilometre. Each pixel works out which point of the ground
 // it is looking at from the camera alone, not from the sheet it is drawn on, so the sheet
@@ -30,5 +31,6 @@ void fragment() {
 	colour = mix(colour, vec3(0.52, 0.53, 0.55), lines(at, 100.0, 0.2));
 	colour = mix(colour, vec3(0.89, 0.52, 0.04), lines(at, 1000.0, 0.6));
 	ALBEDO = colour;
+	EMISSION = colour * baked_sky;
 	ROUGHNESS = 0.92;
 }

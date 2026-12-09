@@ -39,6 +39,8 @@ const MAP_SCENES := {
 }
 const StudioWorld := preload("res://scripts/world/studio/studio.gd")
 const GarageWorld := preload("res://scripts/world/garage.gd")
+const PositionalShadows := preload("res://scripts/world/positional_shadows.gd")
+const StaticShadowBake := preload("res://scripts/world/static_shadow_bake.gd")
 const StudioMenu := preload("res://scripts/ui/studio_menu.gd")
 const MenuMotion := preload("res://scripts/ui/menu_motion.gd")
 const SessionRules := preload("res://scripts/network/session_rules.gd")
@@ -817,6 +819,14 @@ func _set_world(map_id: String, map_seed := 0, prepared := {}) -> void:
 		world.prepared = prepared.mega
 	add_child(world)
 	atmosphere = world.get_node("Atmosphere")
+	var shadows := PositionalShadows.new()
+	shadows.name = "PositionalShadows"
+	world.add_child(shadows)
+	if not world.has_node("DaylightBake"):
+		var lighting_bake := StaticShadowBake.new()
+		lighting_bake.name = "DaylightBake"
+		lighting_bake.map_id = map_id
+		world.add_child(lighting_bake)
 	settings.apply_graphics(get_viewport())
 
 
