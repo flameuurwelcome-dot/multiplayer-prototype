@@ -1,5 +1,7 @@
 extends Node3D
 
+const Photometry := preload("res://scripts/world/photometry.gd")
+
 ## The Mega Map's details: what makes it look lived in. In the city street lights, traffic
 ## lights, benches, bins and parked cars; along the back roads guardrails, bend and stop signs,
 ## direction boards, a power line and fences; a gas station where the City road comes in; two
@@ -725,6 +727,8 @@ func _night_light(at: Vector3, reach: float, energy: float) -> void:
 	light.distance_fade_begin = 180.0
 	light.distance_fade_length = 60.0
 	light.set_meta(&"full", energy)
+	light.light_energy = energy
+	Photometry.calibrate_fixture(light, 2800.0, 3800.0)
 	add_child(light)
 	_by_night.append(light)
 
@@ -1151,6 +1155,8 @@ func _make_lights() -> void:
 		light.omni_range = 17.0
 		light.shadow_enabled = false
 		light.light_specular = 0.3
+		light.light_energy = 2.6
+		Photometry.calibrate_fixture(light, 7500.0, 4000.0)
 		light.light_cull_mask = 0xfffff & ~Town.GROUND_LAYER # the paving shader paints the lamps' light on the streets itself
 		light.set_meta(&"shadow_receiver_mask", Town.GROUND_LAYER)
 		light.distance_fade_enabled = true
@@ -1165,6 +1171,7 @@ func _set_night(night: float) -> void:
 	_night = night
 	_detail.set_shader_parameter("night", night)
 	_wire.set_shader_parameter("night", night)
+	_wire.set_shader_parameter("wire_radiance", 1.0 - 0.92 * night)
 	for node in _by_night:
 		node.visible = night > 0.02
 		if node is OmniLight3D:
@@ -1180,6 +1187,10 @@ func _process(delta: float) -> void:
 	_wait = 0.5
 	if absf(city.night - _night) > 0.01:
 		_set_night(city.night)
+	if Photometry.physical_units():
+		var sky = get_parent().get_node("Atmosphere")
+		_wire.set_shader_parameter("wire_radiance", sky.environment.ambient_light_energy + Photometry.render_energy(sky.sun) * 0.28)
+		_wire.set_shader_parameter("lamp_radiance", 0.006)
 	var camera := get_viewport().get_camera_3d()
 	if camera == null or (_night < 0.05 and not _lights[0].visible):
 		return

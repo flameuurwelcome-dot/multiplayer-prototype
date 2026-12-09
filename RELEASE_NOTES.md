@@ -1,3 +1,3 @@
-The lighting bake option is available on all six maps under **Settings → Graphics** on Forward+. Pause the session clock before baking an outdoor map. Studio bakes its current light rig, and the garage uses its saved fixture bake.
+The standalone game now uses physical light units. Daylight and moonlight use measured illuminance references, and the garage, market, studio, and street fixtures use realistic lumen outputs. The existing lighting bakes and live shadows work with the new exposure.
 
-Nearby lights now share a shadow budget. Shadows fade between fixtures as you move, with two extra slots to overlap the handoff. Garage wall lights and AM/PM exterior fixtures can take part in the same system.
+**Settings → Graphics → Picture → Auto exposure** adapts the camera to changes in scene brightness on Forward+. Download the full v109 build to enable physical units. Earlier launchers can receive the auto exposure update and will keep their relative lighting units.

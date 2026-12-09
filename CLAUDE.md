@@ -235,6 +235,36 @@ for fades. Map metadata can set `shadow_budget`, `shadow_fade_distance`,
 ranking by meters and `shadow_policy` can be `off` or `always`. A lamp with
 `shadow_receiver_mask` can add moving shadows to surfaces with separately lit materials.
 
+## Physical lighting
+
+The standalone project enables Godot's physical light units. The sky uses a clear
+sun reference of 100,000 lux and a full-moon reference of 0.12 lux at zenith. Direct
+light falls with atmospheric air mass, and both elevation and surface angle affect
+what reaches the ground. The camera's exposure leaves the existing field of view
+and depth-of-field controls alone. Older launchers that receive this update as a
+resource pack retain their relative light units until they use the new full download.
+[Godot light units](https://docs.godotengine.org/en/stable/tutorials/3d/physical_light_and_camera_units.html),
+[measured daylight illuminance](https://doi.org/10.21595/jme.2020.21667),
+[measured moonlight](https://doi.org/10.1093/astrogeo/atx025),
+[air mass model](https://doi.org/10.1364/ao.28.004735)
+
+Garage fixtures use 4,200-lumen overhead lights and 1,200-lumen side lights.
+Wide Awake Market uses 4,000-lumen interior fixtures and 10,000-lumen canopy fixtures.
+The fixtures and dimmers use manufacturer output ranges, with 50 lux for indoor parking
+and 300 lux for sales areas as design references. Add `fixture_lumens` or
+`fixture_kelvin` metadata to tune an individual lamp. The original baked atlases
+are exposure-scaled and remain editable in their existing scenes.
+[Parking structure field measurements](https://www.pnnl.gov/main/publications/external/technical_reports/pnnl-22388.pdf),
+[indoor illumination design levels](https://help.iesve.com/ve2026/room_design_details_.htm),
+[sales floor design levels](https://www.normsplash.com/Samples/DIN/152919279/DIN-EN-12464-1-2021-en-2.pdf#page=7),
+[Luminaire specifications](https://www.acuitybrands.com/-/media/abl/acuitybrands/files/resources/industries/convenience-store-and-gas/convenience-store-brochure.pdf?forceBehavior=open#page=6),
+[Canopy specifications](https://insights.acuitybrands.com/new-products-blog/light-up-your-canopy-all-new-lithonia-lighting-pcny-scny-2)
+
+**Settings → Graphics → Picture → Auto exposure** uses Forward+ GPU luminance
+metering. Each map has limits for the adaptation. With auto exposure off, the
+camera uses its reference exposure for the map and clock. The title screen uses
+a fixed exposure. Run `tools/test_photometry.gd` on Forward+ to check metering.
+
 The court and the Christmas decorations are ordinary scenes written by builder scripts
 (`tools/build_court.gd`, `tools/build_winter.gd`): edit them in the editor, or change the
 script and run it again (that overwrites editor changes). Run `build_winter.gd` without

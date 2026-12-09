@@ -10,7 +10,7 @@ const NAMES := ["camera_first_person", "mouse_sensitivity", "invert_y", "fov", "
 		"graphics_preset", "render_scale", "upscaler", "msaa", "screen_aa", "taa", "shadows",
 		"shadow_distance", "view_distance", "ambient_occlusion", "indirect_light", "reflections",
 		"global_illumination", "glow", "fog", "fog_density", "texture_filtering", "model_detail", "debanding",
-		"brightness", "contrast", "saturation", "protogen"]
+		"auto_exposure", "brightness", "contrast", "saturation", "protogen"]
 
 const PRESETS := {
 	"Low": {"render_scale": 0.67, "upscaler": 1, "msaa": 0, "screen_aa": 1, "taa": false,
@@ -68,6 +68,7 @@ const OPTIONS := [
 		["model_detail", "Model detail", ["Low", "Medium", "High", "Max"]],
 	]],
 	["Picture", [
+		["auto_exposure", "Auto exposure"],
 		["brightness", "Brightness", Vector3(0.0, INF, 0.01), "×"],
 		["contrast", "Contrast", Vector3(0.0, INF, 0.01), "×"],
 		["saturation", "Saturation", Vector3(0.0, INF, 0.01), "×"],
@@ -110,6 +111,7 @@ var fog_density := 1.0
 var texture_filtering := 3 # 0 off, 1 2x, 2 4x, 3 8x, 4 16x
 var model_detail := 2 # 0 low .. 3 max
 var debanding := true
+var auto_exposure := true
 var brightness := 1.0
 var contrast := 1.0
 var saturation := 1.0
@@ -209,6 +211,9 @@ func apply_graphics(viewport: Viewport) -> void:
 	var fog_active: bool = fog and fog_density > 0.0
 	for world_env: WorldEnvironment in viewport.get_tree().get_nodes_in_group("world_environment"):
 		var env: Environment = world_env.environment
+		var lighting := world_env.get_parent()
+		if lighting.has_method("set_auto_exposure"):
+			lighting.set_auto_exposure(auto_exposure and forward_plus)
 		var indoor: bool = world_env.get_meta("indoor", false)
 		var baked_lighting: bool = world_env.get_meta("baked_lighting", false)
 		env.ssao_enabled = ambient_occlusion and renderer != "mobile"

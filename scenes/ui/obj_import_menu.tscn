@@ -3,6 +3,8 @@
 [ext_resource type="Script" path="res://scripts/ui/obj_import_menu.gd" id="1_s0pv7"]
 [ext_resource type="Theme" path="res://assets/ui/dark_theme.tres" id="2_ubp2a"]
 
+[sub_resource type="CameraAttributesPractical" id="CameraAttributes_preview"]
+
 [sub_resource type="Environment" id="Environment_ftcvb"]
 background_mode = 1
 background_color = Color(0.1254902, 0.14901961, 0.1764706, 1)
@@ -69,6 +71,7 @@ render_target_update_mode = 4
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer/SubViewportContainer/Preview" unique_id=1095345709]
 environment = SubResource("Environment_ftcvb")
+camera_attributes = SubResource("CameraAttributes_preview")
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="Root/PanelContainer/VBoxContainer/HBoxContainer/VBoxContainer/SubViewportContainer/Preview" unique_id=914493740]
 transform = Transform3D(0.8480481, 0.3545852, -0.39380676, 0, 0.7431448, 0.6691306, 0.52991927, -0.56745493, 0.63022256, 0, 0, 0)

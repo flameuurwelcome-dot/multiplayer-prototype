@@ -743,6 +743,7 @@ func _prepare_gameplay() -> void:
 	add_child(view)
 	var camera := Camera3D.new()
 	camera.position = Vector3(0.25, 0.25, 1.7)
+	camera.attributes = CameraAttributesPractical.new()
 	view.add_child(camera)
 	camera.look_at(Vector3.ZERO)
 	camera.make_current()

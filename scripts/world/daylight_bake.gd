@@ -4,6 +4,7 @@ extends Node
 signal changed
 
 const Fixtures := preload("res://scripts/world/baked_fixture_shadows.gd")
+const Photometry := preload("res://scripts/world/photometry.gd")
 const DepthShader := preload("res://scripts/world/daylight_depth.gdshader")
 const AtlasShader := preload("res://scripts/world/daylight_lightmap.gdshader")
 const SessionRules := preload("res://scripts/network/session_rules.gd")
@@ -46,7 +47,11 @@ func action_label() -> String:
 
 
 func can_bake() -> bool:
-	return available() and not atmosphere.cycling and maxf(atmosphere.sun.light_energy, atmosphere.moon.light_energy) > 0.01
+	return available() and not atmosphere.cycling and _sky_light().visible
+
+
+func _sky_light() -> DirectionalLight3D:
+	return atmosphere.sun if Photometry.render_energy(atmosphere.sun) >= Photometry.render_energy(atmosphere.moon) else atmosphere.moon
 
 
 func restore() -> void:
@@ -76,9 +81,9 @@ func update_shadows() -> void:
 func bake() -> void:
 	if not can_bake() or busy or baked:
 		return
-	var source: DirectionalLight3D = atmosphere.sun if atmosphere.sun.light_energy >= atmosphere.moon.light_energy else atmosphere.moon
+	var source := _sky_light()
 	var basis := source.global_basis.orthonormalized()
-	var sunlight := source.light_color.srgb_to_linear() * source.light_energy
+	var sunlight := Photometry.render_color(source) * (Photometry.render_energy(source) / Photometry.atlas_scale(_original))
 	var textures := _original.lightmap_textures
 	if textures.size() != 1 or textures[0].get_layers() % 4 != 0 or not _original.get("_uses_packed_directional"):
 		_report("This lightmap layout does not support a daylight bake.")

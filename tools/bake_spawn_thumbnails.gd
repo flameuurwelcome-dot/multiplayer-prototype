@@ -21,6 +21,7 @@ func _bake() -> void:
 	view.add_child(camera)
 	camera.make_current()
 	var world := WorldEnvironment.new()
+	world.camera_attributes = CameraAttributesPractical.new()
 	world.environment = Environment.new()
 	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	world.environment.ambient_light_color = Color(0.88, 0.93, 1.0)

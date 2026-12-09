@@ -7,12 +7,14 @@ extends Node3D
 const DECOR := preload("res://scenes/maps/winter_decor.tscn")
 const NEEDLES := preload("res://assets/winter/snowy_needles.gdshader")
 const FLAKES := preload("res://assets/winter/snowfall.gdshader")
+const Photometry := preload("res://scripts/world/photometry.gd")
 const FLAKE_COUNT := 1400
 const FLAKE_BOX := Vector3(48.0, 24.0, 48.0) # the flakes wrap around this much space about the camera
 const CHECK_PERIOD := 0.25
 
 var _snowfall: ShaderMaterial
 var _sun: DirectionalLight3D
+var _atmosphere: Node
 var _glows: Array[OmniLight3D] = []
 var _roofed := false
 var _repainted: Array[Array] = [] # what _cover_trees changed: [mesh, surface, its plain material] or [picture material, -1, null]
@@ -30,8 +32,10 @@ func _ready() -> void:
 	_cover_ground(world.get_node("Ground"))
 	_cover_trees(world.get_node("Vegetation"))
 	_start_snowfall()
-	_sun = world.get_node("Atmosphere/Sun")
+	_atmosphere = world.get_node("Atmosphere")
+	_sun = _atmosphere.sun
 	for light in get_tree().get_nodes_in_group(&"festive_glow"):
+		Photometry.calibrate_fixture(light, 280.0, 2900.0)
 		light.set_meta(&"glow", light.light_energy)
 		_glows.append(light)
 
@@ -117,7 +121,11 @@ func _process(delta: float) -> void:
 			var up := PhysicsRayQueryParameters3D.create(eye, eye + Vector3.UP * 40.0)
 			_roofed = not get_world_3d().direct_space_state.intersect_ray(up).is_empty()
 		var daylight := clampf(_sun.light_energy, 0.0, 1.0)
-		_snowfall.set_shader_parameter("light", lerpf(0.3, 1.0, daylight))
+		var snow_light := lerpf(0.3, 1.0, daylight)
+		if Photometry.physical_units():
+			snow_light = Photometry.render_energy(_sun) * 0.55 + _atmosphere.environment.ambient_light_energy
+			snow_light += Photometry.render_energy(_atmosphere.moon)
+		_snowfall.set_shader_parameter("light", snow_light)
 		for light in _glows:
 			light.light_energy = float(light.get_meta(&"glow")) * lerpf(1.0, 0.15, daylight)
 	var shelter := move_toward(_shelter, float(_roofed), delta * 3.0)

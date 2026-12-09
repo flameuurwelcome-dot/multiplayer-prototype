@@ -11,6 +11,7 @@ func run() -> void:
 	var game := (load("res://main.tscn") as PackedScene).instantiate()
 	root.add_child(game)
 	game.settings.apply_preset("High")
+	game.settings.auto_exposure = false
 	game.session_rules.map = "market"
 	game.session_rules.hour = 14.0
 	game._start_offline_test_game()

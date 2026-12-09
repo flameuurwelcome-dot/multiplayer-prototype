@@ -7,6 +7,7 @@ uniform vec3 moon_direction = vec3(-0.3, -0.8, -0.5);
 uniform float moonlight = 0.0;
 uniform float daylight = 1.0;
 uniform float warmth = 0.0;
+uniform float radiance_scale = 1.0;
 
 varying vec3 sky_ray;
 
@@ -34,6 +35,6 @@ void fragment() {
 	vec3 night_lit = vec3(0.028, 0.038, 0.063) + vec3(0.072, 0.10, 0.15) * moonward;
 	vec3 lit = mix(night_lit, mix(vec3(1.15, 1.21, 1.28),
 		vec3(1.22, 0.72, 0.43), warmth * sunward), daylight);
-	ALBEDO = mix(shadow, lit, cloud.r);
+	ALBEDO = mix(shadow, lit, cloud.r) * radiance_scale;
 	ALPHA = cloud.a * smoothstep(0.008, 0.075, view.y) * mix(0.52, 0.94, daylight);
 }

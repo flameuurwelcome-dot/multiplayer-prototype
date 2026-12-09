@@ -3,6 +3,8 @@
 [ext_resource type="Script" path="res://scripts/ui/avatar_import_menu.gd" id="1_ytiar"]
 [ext_resource type="Theme" path="res://assets/ui/dark_theme.tres" id="2_gb7b4"]
 
+[sub_resource type="CameraAttributesPractical" id="CameraAttributes_preview"]
+
 [sub_resource type="Environment" id="Environment_cp1gk"]
 background_mode = 1
 background_color = Color(0.1254902, 0.14509805, 0.16862746, 1)
@@ -76,6 +78,7 @@ render_target_update_mode = 4
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/SubViewportContainer/SubViewport" unique_id=1744316384]
 environment = SubResource("Environment_cp1gk")
+camera_attributes = SubResource("CameraAttributes_preview")
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="CenterContainer/PanelContainer/VBoxContainer/HBoxContainer2/SubViewportContainer/SubViewport" unique_id=937178867]
 transform = Transform3D(0.79863554, 0.41043684, -0.44013962, 0, 0.7313537, 0.6819984, 0.601815, -0.54466814, 0.58408505, 0, 0, 0)

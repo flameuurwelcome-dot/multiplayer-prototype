@@ -5,7 +5,7 @@ uniform sampler2D scene_depth : hint_depth_texture, filter_nearest, repeat_disab
 uniform sampler2D scene_normals : hint_normal_roughness_texture, filter_nearest, repeat_disable;
 uniform sampler2DArray static_depth : filter_nearest, repeat_disable;
 uniform mat4 light_view;
-uniform vec4 light_settings; // extent, shadow depth range, unused, light energy
+uniform vec4 light_settings; // extent, shadow depth range, unused, shadow contrast
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 0.01, 1.0);
@@ -44,7 +44,6 @@ void fragment() {
 		discard;
 	}
 	float falloff = 1.0 - smoothstep(0.38, 0.49, edge);
-	float contrast = 0.72 * light_settings.w / (light_settings.w + 0.12);
-	ALBEDO = vec3(1.0 - contrast * falloff * blocked / 9.0);
+	ALBEDO = vec3(1.0 - light_settings.w * falloff * blocked / 9.0);
 	ALPHA = 1.0;
 }

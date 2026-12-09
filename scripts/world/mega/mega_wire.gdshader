@@ -10,6 +10,8 @@ render_mode unshaded, cull_disabled, shadows_disabled;
 //   2 a point of light. UV is the corner (-1 to 1), UV2.y how big the lamp is. It is there only at night.
 
 uniform float night = 0.0; // 0 by day, 1 at night
+uniform float wire_radiance = 1.0;
+uniform float lamp_radiance = 1.0;
 
 varying float cover;
 
@@ -51,7 +53,9 @@ void fragment() {
 		alpha = cover * point * point * night;
 	}
 	if (style < 1.5) {
-		colour *= 1.0 - 0.92 * night; // nothing lights these, so they dim with the day
+		colour *= wire_radiance;
+	} else {
+		colour *= lamp_radiance;
 	}
 	ALBEDO = colour;
 	ALPHA = alpha;

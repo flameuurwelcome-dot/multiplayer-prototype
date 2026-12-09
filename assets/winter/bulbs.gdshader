@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded;
+render_mode shadows_disabled;
 
 // Fairy lights: every bulb in the string has its own colour and twinkles at its own pace.
 varying float glow;
@@ -10,5 +10,6 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = COLOR.rgb * glow * 1.5;
+	ALBEDO = vec3(0.0);
+	EMISSION = COLOR.rgb * glow * 1.5;
 }

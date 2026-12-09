@@ -313,6 +313,9 @@ func _add_graphics_row(grid: GridContainer, option: Array) -> void:
 	var control: Control
 	if kind == null:
 		var switch := CheckButton.new()
+		if setting == "auto_exposure" and RenderingServer.get_current_rendering_method() != &"forward_plus":
+			switch.disabled = true
+			switch.tooltip_text = "Auto exposure requires Forward+."
 		switch.toggled.connect(func(on: bool) -> void: _graphics_changed(setting, on))
 		control = switch
 	elif kind is Vector3:

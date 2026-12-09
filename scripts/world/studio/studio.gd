@@ -23,7 +23,7 @@ func _ready() -> void:
 	if menu_preview:
 		atmosphere.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		atmosphere.environment.ambient_light_color = Color("#bac7d1")
-		atmosphere.environment.ambient_light_energy = 0.39
+		atmosphere.environment.ambient_light_energy = 0.0021 if atmosphere._physical else 0.39
 
 	var linked_lights := {}
 	for fixture: SpotLight3D in lighting.get_children():

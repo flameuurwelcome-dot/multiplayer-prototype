@@ -21,6 +21,7 @@ func _bake() -> void:
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(viewport)
 	var lighting := WorldEnvironment.new()
+	lighting.camera_attributes = CameraAttributesPractical.new()
 	lighting.environment = Environment.new()
 	lighting.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	lighting.environment.ambient_light_color = Color.WHITE

@@ -28,8 +28,7 @@ func available() -> bool:
 
 
 func can_bake() -> bool:
-	return available() and (atmosphere.indoor or (not atmosphere.cycling
-			and maxf(atmosphere.sun.light_energy, atmosphere.moon.light_energy) > 0.01))
+	return available() and (atmosphere.indoor or (not atmosphere.cycling and _sky_light().visible))
 
 
 func action_label() -> String:
@@ -102,7 +101,10 @@ func _bake_flat() -> void:
 	_flat_sheet = world.get_node("GroundLook") as MeshInstance3D
 	_flat_material = _flat_sheet.material_override as ShaderMaterial
 	var material := _flat_material.duplicate() as ShaderMaterial
-	var colour := _source.light_color.srgb_to_linear() * (_source.light_energy * maxf(_source.global_basis.z.y, 0.0))
+	var strength := Photometry.render_energy(_source) * maxf(_source.global_basis.z.y, 0.0)
+	if Photometry.physical_units():
+		strength /= Photometry.NORMALIZATION # Godot normalizes material emission after the shader.
+	var colour := Photometry.render_color(_source) * strength
 	material.set_shader_parameter(&"baked_sky", Vector3(colour.r, colour.g, colour.b))
 	_flat_sheet.material_override = material
 	_structure_layers[_flat_sheet.get_instance_id()] = _flat_sheet.layers
@@ -116,6 +118,10 @@ func _bake_flat() -> void:
 
 func _capture(center: Vector3) -> void:
 	var studio := map_id == "studio"
+	if studio and (not _original or not _original.get("_uses_packed_directional")):
+		_fail()
+		return
+	var atlas_gain := 1.0 / Photometry.atlas_scale(_original) if studio else 1.0
 	var lights: Array[Light3D] = []
 	if studio:
 		for fixture: SpotLight3D in world.get_node("Lighting").find_children("*", "SpotLight3D", true, false):
@@ -170,7 +176,7 @@ func _capture(center: Vector3) -> void:
 			capture.global_transform = lamp.global_transform
 			extent = tan(deg_to_rad(capture.fov * 0.5))
 			falloff = maxf(lamp.spot_angle_attenuation, 0.05)
-			var color := lamp.light_color.srgb_to_linear() * lamp.light_energy
+			var color := Photometry.render_color(lamp) * Photometry.render_energy(lamp) * atlas_gain
 			colors.append(Vector3(color.r, color.g, color.b))
 		else:
 			capture.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -180,7 +186,9 @@ func _capture(center: Vector3) -> void:
 			capture.global_transform = Transform3D(basis, center + basis.z * 360.0)
 		depth_material.set_shader_parameter(&"depth_range", capture.far)
 		matrices.append(Projection(capture.global_transform.affine_inverse()))
-		settings.append(Vector4(extent, capture.far, falloff, lamp.spot_attenuation if studio else lamp.light_energy))
+		var energy := Photometry.render_energy(lamp)
+		var contrast := 0.72 * energy / maxf(energy + atmosphere.environment.ambient_light_energy, 0.0000001)
+		settings.append(Vector4(extent, capture.far, falloff, lamp.spot_attenuation if studio else contrast))
 		view.render_target_update_mode = SubViewport.UPDATE_ONCE
 		await RenderingServer.frame_post_draw
 		if token != _generation:
@@ -227,9 +235,6 @@ func _capture(center: Vector3) -> void:
 
 func _bake_studio_atlas(depth: Texture2DArray, poses: Array[Projection], settings: PackedVector4Array,
 		colors: PackedVector3Array, lights: Array[Light3D], token: int) -> void:
-	if not _original or not _original.get("_uses_packed_directional"):
-		_fail()
-		return
 	var bindings := {}
 	var users: Array = _original.get("user_data")
 	for index in range(0, users.size(), 4):
@@ -295,10 +300,6 @@ func _mark_structure() -> void:
 func _studio_fixture_changed(_value: Variant) -> void:
 	if busy or baked:
 		restore()
-
-
-func _sky_light() -> DirectionalLight3D:
-	return atmosphere.sun if atmosphere.sun.light_energy >= atmosphere.moon.light_energy else atmosphere.moon
 
 
 func _add_caster(view: SubViewport, mesh: Mesh, pose: Transform3D, material: ShaderMaterial) -> void:
