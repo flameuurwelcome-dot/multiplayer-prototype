@@ -85,8 +85,8 @@ game's public source: parts merged and separated, textures shrunk, the game's ow
 put on them. The converted model stays under the same licence.
 How it flies is this game's own code (plane.gd), after Prandtl's lifting line in Phillips and
 Snyder's numerical form, blade-element and momentum theory for the propeller, and the figures
-FlightGear's flight model gives for the real aeroplane. Its sounds are synthesized by
-tools/build_plane_audio.py.
+FlightGear's flight model gives for the real aeroplane. The engine, stall warning and wheel
+sounds also come from the Cessna 172P team's FlightGear project under the same license.
 
 F-16 model
 "General Dynamics F-16" for the FlightGear flight simulator by Erik Hofman, Nikolai V. Chr.,
@@ -99,7 +99,8 @@ put on them. The converted model stays under the same licence.
 How it flies is this game's own code (jet.gd): the Cessna's lifting line with the air's
 compressibility after Prandtl, Glauert and Ackeret, slender-body theory for the fuselage, a
 flight computer, and the figures FlightGear's flight model and NASA TP-1538 give for the real
-aeroplane. Its sounds are synthesized by tools/build_jet_audio.py.
+aeroplane. Sandermotions recorded the engine loops at Leeuwarden, CC0. The boom comes from
+the USC Optical Sound Effects Library, digitized by Craig Smith, CC0. See assets/audio/SOURCES.md.
 
 Car sounds
 The tyre squeal is "Car tire squeal skid loop" by audible-edge (Tom Haigh), CC BY 3.0
@@ -116,7 +117,19 @@ https://freesound.org/people/editboy23/sounds/496171/
 https://creativecommons.org/licenses/by/4.0/
 https://creativecommons.org/publicdomain/zero/1.0/
 The recordings were trimmed, filtered, pitch-matched, and edited into loops.
-The rolling, gear, turbo, and crash effects are synthesized by tools/build_car_audio.py.
+Road, snow, gravel, gearbox, turbo and damage effects use field recordings and recorded Foley.
+The creators, original sound links, and licenses for these and the other sound effects are
+listed in assets/audio/SOURCES.md.
+
+Outdoor clouds and particle art
+Kloofendal 48d Partly Cloudy (Pure Sky) by Greg Zaal and Jarod Guest, CC0
+https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+The game's cloud layer uses the photograph's cloud shapes and brightness with live sky lighting.
+Mega Map facades reuse the Poly Haven Concrete Wall 009, Red Bricks 04 and Corrugated Iron 02
+scans listed above.
+Smoke and flame frames from Kenney Vleugels' Smoke particle assets pack, CC0
+https://opengameart.org/content/smoke-particle-assets
+White Puff 01, 03, 06 and 09 and Explosion 01, 02, 04 and 06 resized into frame strips.
 
 Wide Awake Market materials from Poly Haven, CC0 1.0
 Square Floor by Rob Tuytel — https://polyhaven.com/a/square_floor

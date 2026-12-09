@@ -8,8 +8,7 @@ extends Node3D
 ## A jet coming faster than its own sound has nothing that has arrived yet: it is silent until
 ## its shock waves pass, which is the boom, and only then is its engine heard, from behind it.
 ## Whoever is in it hears the engine through the airframe, at once.
-## The whine, roar, afterburner and boom are made by tools/build_jet_audio.py; the wind is the
-## Cessna's and the wheels are the cars'.
+## The engine layers come from F-16 field recordings. Wind and rolling share the Cessna clips.
 
 const PlaneAudio := preload("res://scripts/vehicles/aircraft/plane_audio.gd")
 
@@ -55,7 +54,7 @@ func _init() -> void:
 	boom.volume_db = BOOM_DB
 	boom.max_db = BOOM_DB
 	wind = _player(self, load("res://assets/audio/plane/wind.wav"), 5.0, 120.0)
-	roll = _player(self, load("res://assets/audio/cars/roll_road.wav"), 5.0, 90.0)
+	roll = _player(self, load("res://assets/audio/plane/roll.wav"), 5.0, 90.0)
 
 
 func _player(under: Node, stream: AudioStream, unit: float, reach: float) -> AudioStreamPlayer3D:

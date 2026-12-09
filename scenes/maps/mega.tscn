@@ -5,6 +5,7 @@
 [ext_resource type="Shader" path="res://scripts/world/atmosphere.gdshader" id="3_rvcoc"]
 [ext_resource type="Texture2D" path="res://scenes/maps/star_map.res" id="4_fdht0"]
 [ext_resource type="Shader" path="res://scripts/world/clouds.gdshader" id="5_i2ti6"]
+[ext_resource type="Texture2D" path="res://assets/sky/kloofendal_clouds.png" id="cloud_photo"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_pfaek"]
 resource_local_to_scene = true
@@ -32,22 +33,11 @@ fog_density = 0.00011
 fog_aerial_perspective = 0.25
 fog_sky_affect = 0.0
 
-[sub_resource type="FastNoiseLite" id="FastNoiseLite_e7she"]
-seed = 315039
-frequency = 0.014
-
-[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_134vm"]
-width = 256
-height = 256
-noise = SubResource("FastNoiseLite_e7she")
-seamless = true
-seamless_blend_skirt = 0.18
-
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_glgbn"]
 resource_local_to_scene = true
 render_priority = -100
 shader = ExtResource("5_i2ti6")
-shader_parameter/cover_texture = SubResource("NoiseTexture2D_134vm")
+shader_parameter/cloud_panorama = ExtResource("cloud_photo")
 shader_parameter/sun_direction = Vector3(0.13266394, 0.98768836, 0.08289765)
 shader_parameter/daylight = 1.0
 shader_parameter/warmth = 0.0

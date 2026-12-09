@@ -1,9 +1,7 @@
 shader_type spatial;
 
-// Every wall and roof of the Mega Map's city, in one material. Nothing here is a texture:
-// windows, shop fronts and roofs are worked out per pixel from where the pixel is on its
-// wall, and windows too small to see from where the camera is blend into the wall's average
-// colour instead of shimmering. At night some of the windows are lit.
+// One material for the city. Scanned surfaces tile in metres. Windows and shop
+// fronts adapt to each facade, with distant windows blending into the wall.
 //
 // UV: x is metres along the wall from its left end, y metres above the street.
 // UV2: x is the style (below), y the wall's whole length, so that its windows divide it evenly.
@@ -22,6 +20,9 @@ const float GROUND = 4.6; // the height of the ground floor, with its shop front
 const float STOREY = 3.6;
 
 uniform float night = 0.0; // 0 by day, 1 at night
+uniform sampler2D concrete : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D brick : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D steel : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 
 float hash(vec2 p) {
 	p = fract(p * vec2(0.1031, 0.1030));
@@ -29,11 +30,16 @@ float hash(vec2 p) {
 	return fract((p.x + p.y) * p.x);
 }
 
-float grain(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+float surface_grain(float style, vec2 uv) {
+	vec3 scanned;
+	if (style == SHED) {
+		scanned = texture(steel, uv / 2.0).rgb;
+	} else if (style == MASONRY || style == FLATS) {
+		scanned = texture(brick, uv / 2.7).rgb;
+	} else {
+		scanned = texture(concrete, uv / 4.0).rgb;
+	}
+	return sqrt(dot(scanned, vec3(0.2126, 0.7152, 0.0722)));
 }
 
 // 1 inside low..high, with edges a pixel soft. `at` and the bounds are in the same units.
@@ -52,13 +58,12 @@ void fragment() {
 	float metal = 0.0;
 	vec3 glow = vec3(0.0);
 	if (style == ROOF) {
-		// Gravel and felt, with a darker patch here and there.
-		float speck = grain(UV * 5.0) * 0.5 + grain(UV * 0.6) * 0.5;
+		float speck = surface_grain(style, UV);
 		float patch = step(0.82, hash(floor(UV / 7.0) + own * 37.0));
 		colour = wall * (0.82 + 0.3 * speck) * (1.0 - 0.25 * patch);
 		rough = 0.95;
 	} else if (style == PLAIN) {
-		colour = wall * (0.92 + 0.14 * grain(UV * 1.7));
+		colour = wall * (0.74 + 0.52 * surface_grain(style, UV));
 	} else {
 		float height = UV.y;
 		float span = max(UV2.y, 1.0);
@@ -72,7 +77,7 @@ void fragment() {
 		// How much of the pattern a pixel covers: past about one bay a pixel, only the average is left.
 		float coarse = max(fwidth(across), fwidth(up));
 		float fine = 1.0 - smoothstep(0.35, 0.9, coarse);
-		float speck = grain(vec2(UV.x, height) * 3.0);
+		float speck = style == GLASS ? 0.5 : surface_grain(style, UV);
 		vec3 glass = vec3(0.045, 0.06, 0.075);
 		float window = 0.0; // how much of this pixel is glass
 		float share = 0.0; // and how much of the whole wall is
@@ -91,8 +96,8 @@ void fragment() {
 			lit_share = 0.2;
 			lamp = vec3(0.92, 0.9, 0.82);
 		} else if (style == SHED) {
-			// Ribbed sheet, a row of small windows under the eaves, a roller door now and then.
-			colour = wall * (0.9 + 0.1 * speck) * (1.0 - 0.1 * fine * step(0.5, fract(UV.x / 0.35)));
+			// A row of small windows under the eaves, a roller door now and then.
+			colour = wall * (0.72 + 0.55 * speck);
 			window = pane(vec2(cell.x, height), vec2(0.3, 5.2), vec2(0.7, 6.1)) * fine;
 			float door = step(0.6, hash(vec2(which.x, own * 91.0))) * pane(vec2(cell.x, height), vec2(0.12, 0.0), vec2(0.88, 4.3));
 			colour = mix(colour, wall * 0.45 * (0.85 + 0.15 * step(0.5, fract(height / 0.3))), door * fine);
@@ -117,10 +122,8 @@ void fragment() {
 			}
 			window = pane(cell, low, high) * (style == CIVIC ? step(1.2, height) : 1.0);
 			share = (high.x - low.x) * (high.y - low.y);
-			// Brick or stone: courses, and a sill under each window.
-			colour = wall * (0.9 + 0.12 * speck);
+			colour = wall * (0.72 + 0.60 * speck);
 			if (style != RIBBON) {
-				colour *= 1.0 - 0.07 * fine * step(0.82, fract(height / 0.3));
 				colour = mix(colour, wall * 1.25, fine * pane(cell, vec2(low.x - 0.04, low.y - 0.045), vec2(high.x + 0.04, low.y)));
 			}
 			// A frame round the glass.

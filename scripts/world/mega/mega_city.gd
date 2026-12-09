@@ -7,8 +7,7 @@ extends Node3D
 ## included.
 ##
 ## What keeps it cheap to draw:
-##   - No textures. Two materials do the lot: mega_building.gdshader paints every wall and
-##     roof, mega_paving.gdshader the streets and sidewalks.
+##   - Two shared materials draw the buildings and paving. Facades tile three scanned surfaces.
 ##   - The blocks are grouped in districts 400 m square. A district's buildings are one mesh:
 ##     in full (parapets, things on the roofs, shadows) only within NEAR of the camera, a
 ##     plainer one beyond that, and from SKYLINE away the whole city is a single mesh.
@@ -20,6 +19,9 @@ extends Node3D
 const Layout := preload("res://scripts/world/mega/mega_layout.gd")
 const Surfaces := preload("res://scripts/world/surfaces.gd")
 const FACADE := preload("res://scripts/world/mega/mega_building.gdshader")
+const CONCRETE := preload("res://assets/textures/garage/concrete_wall_009_color.jpg")
+const BRICK := preload("res://assets/textures/red_bricks_04_diff_1k.jpg")
+const STEEL := preload("res://assets/textures/corrugated_iron_02_diff_1k.jpg")
 const PAVING := preload("res://scripts/world/mega/mega_paving.gdshader")
 
 const SOLID := 1 # the collision layer and mask of the map's ground
@@ -677,6 +679,9 @@ func _lay_walks(walks: Array[Dictionary], level: float) -> void:
 func _raise_buildings(made: Dictionary, level: float) -> void:
 	facade = ShaderMaterial.new()
 	facade.shader = FACADE
+	facade.set_shader_parameter("concrete", CONCRETE)
+	facade.set_shader_parameter("brick", BRICK)
+	facade.set_shader_parameter("steel", STEEL)
 	var areas := {}
 	for block: Dictionary in made.blocks:
 		areas[block.district] = areas[block.district].merge(block.rect) if areas.has(block.district) else block.rect

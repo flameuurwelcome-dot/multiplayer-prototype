@@ -19,6 +19,7 @@ SKIP_DIRS = {"dist", "tools", ".git", ".godot", "addons_disabled", "builds"}
 SKIP_FILES = {"project.godot", "export_presets.cfg", "README.md"}
 EDITOR_ONLY = {"scenes/maps/garage.scn", "scenes/maps/garage.lmbake", "scenes/maps/garage.exr.import"}
 EXTRA_FILES = {
+    "assets/audio/SOURCES.md",
     "assets/importer/convert_source.py",
     "assets/player_motion.res",
     "scenes/maps/star_map.res",

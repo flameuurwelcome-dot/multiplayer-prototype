@@ -4,7 +4,7 @@ Needs numpy, which Blender bundles:
     blender -b --factory-startup --python tools/derive_audio.py
 
 Writes 16-bit mono WAV files: the sniper's shot, bolt and reload, the Admin Gun's short
-crack, a scope click, the nuke and the basketball net.
+crack, a scope click and the nuke.
 """
 import os
 import wave
@@ -14,7 +14,6 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AUDIO = os.path.join(ROOT, "assets", "audio")
 RATE = 44100
-rng = np.random.default_rng(11)
 
 
 def load(name):
@@ -73,15 +72,11 @@ def write(name, data, peak_db=-1.0, rate=RATE):
     print("AUDIO", name, round(len(data) / rate, 2), "s")
 
 
-def noise(seconds):
-    return rng.standard_normal(int(seconds * RATE))
-
-
 # Sniper: the rifle's crack played lower, the shotgun's body under it, and a long tail.
 rifle = load("guns/rifle_shot")
 shotgun = load("guns/shotgun_shot")
-tail = lowpass(noise(1.9), 900.0) * np.exp(-np.linspace(0.0, 6.5, int(1.9 * RATE)))
-shot = mix((speed(rifle, 0.74), 0.0, 1.0), (speed(shotgun, 0.82), 0.0, 0.7), (tail, 0.03, 0.5))
+tail = fade(lowpass(speed(shotgun[int(0.10 * RATE):], 0.76), 950.0), 0.035, 0.4)
+shot = mix((speed(rifle, 0.74), 0.0, 1.0), (speed(shotgun, 0.82), 0.0, 0.7), (tail, 0.08, 0.45))
 write("guns/sniper_shot", fade(np.tanh(shot * 2.2), 0.001, 0.6))
 
 # Bolt: the pump's two clacks, tighter and brighter, spread over the bolt's stroke.
@@ -105,13 +100,8 @@ write("guns/scope", mix((tick, 0.0, 0.7), (tick, 0.055, 1.0)), -9.0)
 
 # Nuke: the bomb's crack, the same blast slowed into a roar, and a long rolling rumble.
 blast = load("bomb-blast")
-rumble = lowpass(lowpass(noise(8.0), 140.0), 140.0)
-rumble *= np.exp(-np.linspace(0.0, 4.2, len(rumble))) * (1.0 + 0.35 * np.sin(np.linspace(0.0, 60.0, len(rumble))))
+rumble = lowpass(speed(blast, 0.21), 140.0)
+rumble = fade(rumble, 0.08, 1.9)
 roar = lowpass(speed(blast, 0.36), 1800.0)
 nuke = mix((speed(blast, 0.8), 0.0, 0.9), (roar, 0.05, 1.0), (rumble / np.abs(rumble).max(), 0.1, 1.1))
 write("nuke", fade(np.tanh(nuke * 1.8), 0.001, 2.5), -0.5, 22050)
-
-# Basketball net: a short airy swish.
-swish = noise(0.34)
-swish = (swish - lowpass(swish, 1800.0)) * np.sin(np.linspace(0.0, np.pi, len(swish))) ** 1.5
-write("swish", lowpass(swish, 7000.0), -8.0, 22050)

@@ -50,6 +50,10 @@ jobs:
           "$GODOT_BIN" --headless --export-release "Windows Desktop" "$PWD/builds/windows/MultiplayerPrototype.exe"
           for platform in linux windows; do
             test -s "builds/$platform/MultiplayerPrototype.pck"
+            install -Dm644 assets/CREDITS.txt "builds/$platform/CREDITS.txt"
+            install -Dm644 assets/audio/SOURCES.md "builds/$platform/credits/audio-sources.md"
+            install -Dm644 assets/vehicles/plane/LICENSE.txt "builds/$platform/credits/cessna-license.txt"
+            install -Dm644 assets/vehicles/jet/LICENSE.txt "builds/$platform/credits/f16-license.txt"
             (cd "builds/$platform" && zip -qr "../../dist/MultiplayerPrototype-$platform-x86_64.zip" .)
           done
           test -x builds/linux/MultiplayerPrototype.x86_64

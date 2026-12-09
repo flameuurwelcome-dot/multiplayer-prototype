@@ -3,8 +3,9 @@ extends RefCounted
 const PlumeShader := preload("res://scripts/props/blast_plume.gdshader")
 const CloudShader := preload("res://scripts/props/nuke_cloud.gdshader")
 const WaveShader := preload("res://scripts/props/nuke_wave.gdshader")
+const FIRE_FRAMES := preload("res://assets/effects/fire_frames.png")
+const SMOKE_FRAMES := preload("res://assets/effects/smoke_frames.png")
 
-static var _plume_noise: NoiseTexture2D
 static var _hot_plume: QuadMesh
 static var _smoke_plume: QuadMesh
 static var _soft_quad: QuadMesh
@@ -199,8 +200,9 @@ static func puff(parent: Node, where: Vector3, size: float, tint := Color(0.88, 
 		return
 	var effect := _effect_at(parent, where)
 	effect.add_to_group(&"minor_prop_effect")
-	_emit(effect, 3, 1.1, 60.0, Vector2(0.3, 1.2), Vector3.UP * 0.5, Vector2(0.7, 1.5) * size,
+	var smoke := _emit(effect, 3, 1.1, 60.0, Vector2(0.3, 1.2), Vector3.UP * 0.5, Vector2(0.7, 1.5) * size,
 			[Color(tint, 0.0), tint, Color(tint.darkened(0.08), 0.0)], 1.6, 0.15)
+	smoke.draw_pass_1 = _plume_quad(false)
 	effect.create_tween().tween_interval(1.3).finished.connect(effect.queue_free)
 
 
@@ -345,22 +347,10 @@ static func _plume_quad(hot: bool) -> QuadMesh:
 	var cached := _hot_plume if hot else _smoke_plume
 	if cached:
 		return cached
-	if not _plume_noise:
-		var noise := FastNoiseLite.new()
-		noise.frequency = 0.035
-		noise.fractal_octaves = 4
-		_plume_noise = NoiseTexture2D.new()
-		_plume_noise.width = 128
-		_plume_noise.height = 128
-		_plume_noise.seamless = true
-		_plume_noise.noise = noise
 	var material := ShaderMaterial.new()
 	material.shader = PlumeShader
-	material.set_shader_parameter("billows", _plume_noise)
-	if hot:
-		material.set_shader_parameter("fire", true)
-		material.set_shader_parameter("shadow_tint", Color("#961d07"))
-		material.set_shader_parameter("light_tint", Color("#ffc463"))
+	material.set_shader_parameter("plume_frames", FIRE_FRAMES if hot else SMOKE_FRAMES)
+	material.set_shader_parameter("fire", hot)
 	var quad := QuadMesh.new()
 	quad.material = material
 	if hot:

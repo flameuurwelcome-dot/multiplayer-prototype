@@ -1,5 +1,5 @@
-The interface now uses a dark enamel palette with light lettering and oxide-red accents. It carries through the title screen, loading, settings, the spawn menu, import dialogs, and the HUD.
+The Cessna and F-16 now use sourced aircraft sounds. The car tyres, gearbox, turbo and damage effects use field recordings and Foley. Metal impacts, shell clinks and basketball net sounds have new recorded cues.
 
-Menus and in-game notifications expand into place when they open. The transitions are brief and respect the system’s reduced-motion preference where Godot provides it.
+Range, Flat, Mega and Wide Awake Market use photographed clouds that change with the time of day. Mega's building exteriors use scanned concrete, brick and steel. Fire and smoke use authored sprites with soft depth fades.
 
-Download the standalone ZIP to get the dark loading screen from startup.
+The standalone downloads include the source credits and aircraft licenses.
