@@ -107,8 +107,12 @@ func _set_fixture_shadows(lamp: Light3D, enabled: bool) -> void:
 		_moving_shadow_lights.erase(lamp)
 		return
 	lamp.shadow_caster_mask = STRUCTURE_LAYER
+	_moving_shadow_lights[lamp] = add_moving_shadow_pair(lamp, BAKED_SHADOW_STRENGTH)
+
+
+static func add_moving_shadow_pair(lamp: Light3D, strength: float) -> Array[Light3D]:
 	# The positive light must also see movers as receivers so Godot invalidates its cached shadow map.
-	var pair := []
+	var pair: Array[Light3D] = []
 	for subtract: bool in [false, true]:
 		var light := lamp.duplicate(0) as Light3D
 		light.transform = Transform3D.IDENTITY
@@ -117,10 +121,10 @@ func _set_fixture_shadows(lamp: Light3D, enabled: bool) -> void:
 		light.shadow_caster_mask = MOVING_LAYER
 		light.light_specular = 0.0
 		light.light_volumetric_fog_energy = 0.0
-		light.light_energy *= BAKED_SHADOW_STRENGTH
+		light.light_energy *= strength
 		light.light_negative = subtract
 		light.shadow_enabled = not subtract
 		pair.append(light)
 	for light: Light3D in pair:
 		lamp.add_child(light)
-	_moving_shadow_lights[lamp] = pair
+	return pair

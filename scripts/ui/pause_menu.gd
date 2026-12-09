@@ -15,6 +15,7 @@ signal avatar_requested(from_settings: bool)
 const Settings := preload("res://scripts/ui/settings.gd")
 const PlayerMotion := preload("res://scripts/player/player_motion.gd")
 const MenuMotion := preload("res://scripts/ui/menu_motion.gd")
+const DaylightBake := preload("res://scripts/world/daylight_bake.gd")
 
 var settings # the shared settings object, handed to us by main.gd
 var in_game := false # main.gd sets this; Esc only opens the menu during a game
@@ -34,6 +35,10 @@ var _pose_previous_menu := false
 var _preset_buttons := {} # preset name -> Button
 @onready var _preset_note: Label = %PresetNote
 var _graphics_widgets := {} # setting -> [control, option row from Settings.OPTIONS]
+var _daylight: DaylightBake
+var _daylight_row: VBoxContainer
+var _daylight_button: Button
+var _daylight_status: Label
 @onready var match_connection: Label = %MatchConnection # room code / how to join, shown at the top of the pause menu
 @onready var match_players: Label = %MatchPlayers
 var settings_opened_from_main_menu := false
@@ -232,6 +237,12 @@ func _settings_changed() -> void:
 func _open_graphics() -> void:
 	settings_root.hide()
 	_show_graphics_values()
+	if is_instance_valid(_daylight):
+		_daylight.changed.disconnect(_show_daylight)
+	_daylight = get_tree().get_first_node_in_group("daylight_bake") if in_game else null
+	if _daylight:
+		_daylight.changed.connect(_show_daylight)
+	_show_daylight()
 	_reveal(graphics_root)
 	graphics_done.grab_focus()
 
@@ -261,8 +272,39 @@ func _populate_graphics() -> void:
 		list.add_child(grid)
 		for option in section[1]:
 			_add_graphics_row(grid, option)
+		if section[0] == "Lighting":
+			_daylight_row = VBoxContainer.new()
+			list.add_child(_daylight_row)
+			_daylight_button = _add_button(_daylight_row, "Bake current lighting", _toggle_daylight)
+			_daylight_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			_daylight_status = Label.new()
+			_daylight_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_daylight_status.theme_type_variation = &"MutedLabel"
+			_daylight_row.add_child(_daylight_status)
+			_daylight_row.hide()
 	_add_secret_row(list)
 
+
+func _toggle_daylight() -> void:
+	if not is_instance_valid(_daylight):
+		return
+	if _daylight.busy or _daylight.baked:
+		_daylight.restore()
+	else:
+		_daylight.bake()
+
+
+func _show_daylight() -> void:
+	_daylight_row.visible = is_instance_valid(_daylight) and _daylight.available()
+	if not _daylight_row.visible:
+		return
+	_daylight_button.text = "Cancel bake" if _daylight.busy else (
+		"Restore live lighting" if _daylight.baked else "Bake current lighting")
+	_daylight_button.disabled = not (_daylight.can_bake() or _daylight.busy or _daylight.baked)
+	_daylight_status.text = _daylight.status
+	if _daylight_status.text.is_empty() and _daylight_button.disabled:
+		_daylight_status.text = "Set a fixed time in the session to bake."
+	_daylight_status.visible = not _daylight_status.text.is_empty()
 
 
 func _add_graphics_row(grid: GridContainer, option: Array) -> void:

@@ -3,6 +3,8 @@ extends Node3D
 ## The physical sky and its reflection cubemap are only refreshed when the sun moves.
 ## Cloud drift lives in a separate, depth-tested pass so it can stay smooth at any FPS.
 
+signal clock_changed
+
 const HOURS_PER_SECOND := 0.02
 const REFRESH_PERIOD := 0.25
 
@@ -35,11 +37,15 @@ func _ready() -> void:
 
 
 func configure(value: float, advance: bool) -> void:
-	hour = fposmod(value, 24.0)
+	var wrapped := fposmod(value, 24.0)
+	var clock_updated := not is_equal_approx(hour, wrapped) or cycling != advance
+	hour = wrapped
 	cycling = advance
 	set_process(advance)
 	if sun:
 		_refresh()
+	if clock_updated:
+		clock_changed.emit()
 
 
 func _process(delta: float) -> void:

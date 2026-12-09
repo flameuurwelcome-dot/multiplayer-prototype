@@ -200,6 +200,8 @@ func apply_graphics(viewport: Viewport) -> void:
 	for sky_light: DirectionalLight3D in viewport.get_tree().get_nodes_in_group("sun"):
 		sky_light.shadow_enabled = shadows > 0
 		sky_light.directional_shadow_max_distance = shadow_distance
+	for daylight in viewport.get_tree().get_nodes_in_group("daylight_bake"):
+		daylight.update_shadows()
 	for lamp: Light3D in viewport.get_tree().get_nodes_in_group("industrial_lights"):
 		lamp.shadow_enabled = shadows > 1 and lamp.get_meta("shadow_fixture", true)
 	for lamp: SpotLight3D in viewport.get_tree().get_nodes_in_group("studio_lights"):

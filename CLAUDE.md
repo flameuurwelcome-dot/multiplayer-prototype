@@ -221,6 +221,12 @@ Market bakes the permanent fixtures. Its sun and moon stay live so the clock can
 their shadows. Fixtures in the `baked_shadow_fixture` group can cast live shadows from
 players and props onto the baked surfaces, which use visual layer 19.
 
+Market's `DaylightBake` node adds **Bake current lighting** under Graphics on Forward+.
+With Advance Time off, it renders static shadows at the session's current hour and
+adds direct sun or moon lighting to a copy of the authored atlas. The result stays in
+memory for that local session. Changing the hour or resuming the clock restores the
+live sky light. Run `tools/test_daylight_bake.gd` with a Forward+ display to check it.
+
 The court and the Christmas decorations are ordinary scenes written by builder scripts
 (`tools/build_court.gd`, `tools/build_winter.gd`): edit them in the editor, or change the
 script and run it again (that overwrites editor changes). Run `build_winter.gd` without
