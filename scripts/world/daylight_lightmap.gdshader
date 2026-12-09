@@ -26,18 +26,25 @@ void fragment() {
 	vec3 original = texture(fixture_lightmap, vec3(UV, layer + float(coefficient))).rgb;
 	if (receiver) {
 		vec3 normal = normalize(world_normal);
-		vec3 local = transpose(depth_basis) * (world_point + normal * 0.045 - depth_origin);
+		mat3 world_to_depth = transpose(depth_basis);
+		vec3 direction = depth_basis[2];
+		vec3 local = world_to_depth * (world_point + normal * 0.045 - depth_origin);
+		vec3 local_normal = world_to_depth * normal;
 		vec2 sample_uv = vec2(local.x, -local.y) / depth_extent + 0.5;
-		vec2 texel = 1.0 / vec2(textureSize(static_depth, 0));
+		ivec2 depth_size = textureSize(static_depth, 0);
+		ivec2 center = ivec2(sample_uv * vec2(depth_size));
 		float lit = 0.0;
 		for (int y = -1; y <= 1; y++) {
 			for (int x = -1; x <= 1; x++) {
-				vec2 depth = texture(static_depth, sample_uv + vec2(float(x), float(y)) * texel).rg;
-				float blocker = (depth.x + depth.y / 255.0) * depth_range;
-				lit += step(-local.z - 0.025, blocker);
+				ivec2 tap = clamp(center + ivec2(x, y), ivec2(0), depth_size - ivec2(1));
+				vec2 depth = texelFetch(static_depth, tap, 0).rg;
+				float blocker = (depth.x + depth.y / 256.0) * depth_range;
+				// Compare each sample at the receiver plane's depth at that pixel, including on sloped roofs.
+				vec2 offset = ((vec2(tap) + 0.5) / vec2(depth_size) - sample_uv) * depth_extent * vec2(1.0, -1.0);
+				float receiver_depth = -local.z + dot(local_normal.xy, offset) / max(local_normal.z, 0.12);
+				lit += step(receiver_depth - 0.025, blocker);
 			}
 		}
-		vec3 direction = depth_basis[2];
 		float facing = max(dot(normal, direction), 0.0);
 		vec3 light = sunlight * (lit / 9.0);
 		vec3 direct_light = light * facing;

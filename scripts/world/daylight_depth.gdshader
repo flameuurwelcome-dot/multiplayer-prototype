@@ -10,7 +10,7 @@ void fragment() {
 	if (cutout && texture(opacity_texture, UV).a < opacity_threshold) {
 		discard;
 	}
-	// Two channels preserve sub-centimeter depth precision in the HDR render target.
-	float depth = clamp(-VERTEX.z / depth_range, 0.0, 1.0) * 255.0;
-	ALBEDO = vec3(floor(depth) / 255.0, fract(depth), 0.0);
+	// Binary fractions keep the high byte exact in the half-float render target.
+	float depth = clamp(-VERTEX.z / depth_range, 0.0, 1.0) * 256.0;
+	ALBEDO = vec3(floor(depth) / 256.0, fract(depth), 0.0);
 }
