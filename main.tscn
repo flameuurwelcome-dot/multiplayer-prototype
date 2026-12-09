@@ -6,16 +6,6 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/host_setup.tscn" id="host_setup"]
 [ext_resource type="PackedScene" path="res://scenes/ui/loading_screen.tscn" id="loading"]
 
-[sub_resource type="Gradient" id="shade_gradient"]
-interpolation_mode = 2
-offsets = PackedFloat32Array(0, 0.38, 0.62, 1)
-colors = PackedColorArray(0, 0, 0, 0.86, 0, 0, 0, 0.78, 0, 0, 0, 0.56, 0, 0, 0, 0)
-
-[sub_resource type="GradientTexture2D" id="shade"]
-gradient = SubResource("shade_gradient")
-width = 512
-height = 1
-
 [node name="Main" type="Node3D"]
 script = ExtResource("main")
 
@@ -35,94 +25,122 @@ theme = ExtResource("theme")
 [node name="StudioMenu" parent="HUD/Lobby" instance=ExtResource("studio")]
 layout_mode = 1
 
-[node name="TitleShade" type="TextureRect" parent="HUD/Lobby"]
+[node name="TitleRail" type="ColorRect" parent="HUD/Lobby"]
 layout_mode = 1
 anchor_bottom = 1.0
-offset_right = 640.0
+offset_right = 404.0
 grow_vertical = 2
 mouse_filter = 2
-texture = SubResource("shade")
-expand_mode = 1
+color = Color(0.886275, 0.901961, 0.870588, 1)
 
 [node name="Content" type="MarginContainer" parent="HUD/Lobby"]
 layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
 anchor_bottom = 1.0
-grow_horizontal = 2
+offset_right = 404.0
 grow_vertical = 2
 mouse_filter = 2
-theme_override_constants/margin_left = 42
+theme_override_constants/margin_left = 36
+theme_override_constants/margin_top = 40
+theme_override_constants/margin_right = 36
+theme_override_constants/margin_bottom = 26
 
 [node name="Actions" type="VBoxContainer" parent="HUD/Lobby/Content"]
-custom_minimum_size = Vector2(316, 0)
 layout_mode = 2
-size_flags_horizontal = 0
-size_flags_vertical = 4
-theme_override_constants/separation = 14
+theme_override_constants/separation = 10
 
 [node name="Title" type="Label" parent="HUD/Lobby/Content/Actions"]
 layout_mode = 2
-theme_type_variation = &"TechnicalLabel"
+theme_type_variation = &"DisplayLabel"
 theme_override_constants/line_spacing = -10
-theme_override_font_sizes/font_size = 39
+theme_override_font_sizes/font_size = 64
 text = "Multiplayer\nPrototype"
 
+[node name="TitleRule" type="HSeparator" parent="HUD/Lobby/Content/Actions"]
+layout_mode = 2
+
+[node name="UpperSpace" type="Control" parent="HUD/Lobby/Content/Actions"]
+layout_mode = 2
+mouse_filter = 2
+size_flags_vertical = 3
+size_flags_stretch_ratio = 0.35
+
+[node name="MapLabel" type="Label" parent="HUD/Lobby/Content/Actions"]
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+text = "Map"
+
 [node name="Map" type="OptionButton" parent="HUD/Lobby/Content/Actions"]
+custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 accessibility_name = "Map to play"
 
 [node name="Host" type="Button" parent="HUD/Lobby/Content/Actions"]
-custom_minimum_size = Vector2(0, 50)
+custom_minimum_size = Vector2(0, 46)
 layout_mode = 2
 theme_type_variation = &"AccentButton"
 text = "Host a game"
+alignment = 0
 
 [node name="Offline" type="Button" parent="HUD/Lobby/Content/Actions"]
-custom_minimum_size = Vector2(0, 39)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 text = "Play offline"
+alignment = 0
+
+[node name="JoinSpace" type="Control" parent="HUD/Lobby/Content/Actions"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 8)
+mouse_filter = 2
 
 [node name="JoinRow" type="HBoxContainer" parent="HUD/Lobby/Content/Actions"]
 layout_mode = 2
+theme_override_constants/separation = 6
 
 [node name="Address" type="LineEdit" parent="HUD/Lobby/Content/Actions/JoinRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 accessibility_name = "Room code or IP address"
 placeholder_text = "Room code or IP address"
-alignment = 1
 
 [node name="Join" type="Button" parent="HUD/Lobby/Content/Actions/JoinRow"]
-custom_minimum_size = Vector2(80, 44)
+custom_minimum_size = Vector2(70, 42)
 layout_mode = 2
 text = "Join"
 
 [node name="Status" type="Label" parent="HUD/Lobby/Content/Actions"]
 visible = false
-custom_minimum_size = Vector2(316, 0)
 layout_mode = 2
 theme_type_variation = &"AccentLabel"
-horizontal_alignment = 1
 autowrap_mode = 3
+
+[node name="LowerSpace" type="Control" parent="HUD/Lobby/Content/Actions"]
+layout_mode = 2
+mouse_filter = 2
+size_flags_vertical = 3
 
 [node name="Divider" type="HSeparator" parent="HUD/Lobby/Content/Actions"]
 layout_mode = 2
 
 [node name="BottomRow" type="HBoxContainer" parent="HUD/Lobby/Content/Actions"]
 layout_mode = 2
+theme_override_constants/separation = 4
 
 [node name="Settings" type="Button" parent="HUD/Lobby/Content/Actions/BottomRow"]
 layout_mode = 2
-size_flags_horizontal = 3
 theme_type_variation = &"MenuAction"
 text = "Settings"
 
 [node name="Quit" type="Button" parent="HUD/Lobby/Content/Actions/BottomRow"]
 layout_mode = 2
-size_flags_horizontal = 3
 theme_type_variation = &"MenuAction"
 text = "Quit"
+
+[node name="Version" type="Label" parent="HUD/Lobby/Content/Actions/BottomRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"MutedLabel"
+horizontal_alignment = 2
+vertical_alignment = 1
 
 [node name="HostSetup" parent="HUD/Lobby" instance=ExtResource("host_setup")]
 layout_mode = 1
@@ -133,8 +151,8 @@ layout_mode = 1
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -404.0
-offset_top = 60.0
+offset_left = -354.0
+offset_top = 52.0
 offset_right = -24.0
 grow_horizontal = 0
 mouse_filter = 2
@@ -151,7 +169,7 @@ grow_vertical = 2
 mouse_filter = 2
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 5
-theme_override_font_sizes/font_size = 22
+theme_override_font_sizes/font_size = 20
 text = "+"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -164,6 +182,8 @@ offset_left = -150.0
 offset_top = 24.0
 offset_right = -24.0
 theme = ExtResource("theme")
+theme_type_variation = &"OverlayNumber"
+theme_override_font_sizes/font_size = 14
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 6
 horizontal_alignment = 2

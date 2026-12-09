@@ -151,3 +151,8 @@ Parking Garage architectural reference photography
 Parking du Rosset by SG Architecte — https://www.sg-architecte.com/wp-content/uploads/2020/04/SGA-DP-ParkingRosset_fr-uk.pdf#page=13
 Underground parking garage in Warsaw by A-Projekt — https://a-pr.pl/en/projects/3175-dwukondygnacyjny-garaz-podziemny-w-warszawie
 Veranda Parking Garage by Paul de Ruiter Architects — https://paulderuiter.nl/en/projects/veranda
+
+Interface fonts
+Barlow Condensed by The Barlow Project Authors — https://github.com/jpt/barlow
+Atkinson Hyperlegible by Braille Institute of America — https://www.brailleinstitute.org/freefont/
+Both are licensed under the SIL Open Font License 1.1. License texts are in assets/ui/fonts/.

@@ -6,7 +6,7 @@ const AvatarRig := preload("res://scripts/avatars/avatar_rig.gd")
 const FADE_TIME := 1.10
 # Two track endpoints, the height of the framing point, the lens, and the shot length.
 const SHOTS := [
-	[Vector3(-4.15, 2.60, 7.25), Vector3(-2.55, 1.96, 5.30), 1.00, 38.0, 16.0],
+	[Vector3(-3.55, 2.45, 6.40), Vector3(-2.55, 1.96, 5.30), 1.00, 36.0, 16.0],
 	[Vector3(2.70, 1.68, 3.65), Vector3(1.95, 1.52, 3.85), 0.98, 35.0, 14.0],
 	[Vector3(-0.92, 1.53, 2.80), Vector3(-0.24, 1.62, 2.45), 1.40, 30.0, 13.0],
 	[Vector3(4.30, 1.63, 4.72), Vector3(3.48, 1.91, 4.27), 1.03, 36.0, 17.0],
@@ -81,7 +81,7 @@ func _sync_visibility() -> void:
 	set_process(active)
 	if active:
 		_shot = 0
-		_elapsed = 0.0
+		_elapsed = FADE_TIME
 		_frame_shot()
 
 

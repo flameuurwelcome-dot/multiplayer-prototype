@@ -115,7 +115,7 @@ theme_override_constants/separation = 12
 [node name="StudioLighting" type="Label" parent="Display/PanelContainer/VBoxContainer/HBoxContainer" unique_id=1555155915]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_type_variation = &"TechnicalLabel"
+theme_type_variation = &"DisplayLabel"
 theme_override_font_sizes/font_size = 38
 text = "Studio lighting"
 
@@ -185,7 +185,7 @@ theme_override_constants/separation = 16
 [node name="Title" type="Label" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer2" unique_id=1653618547]
 unique_name_in_owner = true
 layout_mode = 2
-theme_type_variation = &"TechnicalLabel"
+theme_type_variation = &"DisplayLabel"
 theme_override_font_sizes/font_size = 28
 text = "Stage key"
 
@@ -332,7 +332,7 @@ layout_mode = 2
 
 [node name="Color2" type="Label" parent="Display/PanelContainer/VBoxContainer/HBoxContainer2/VBoxContainer3" unique_id=744784115]
 layout_mode = 2
-theme_type_variation = &"TechnicalLabel"
+theme_type_variation = &"DisplayLabel"
 theme_override_font_sizes/font_size = 24
 text = "Color"
 

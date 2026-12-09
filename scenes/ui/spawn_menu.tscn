@@ -3,35 +3,6 @@
 [ext_resource type="Script" path="res://scripts/ui/spawn_menu.gd" id="1_tjbwu"]
 [ext_resource type="Theme" path="res://assets/ui/interface_theme.tres" id="2_y3vpa"]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_h3vg3"]
-content_margin_left = 28.0
-content_margin_top = 18.0
-content_margin_right = 28.0
-content_margin_bottom = 18.0
-bg_color = Color(0.115, 0.125, 0.143, 1)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.25, 0.27, 0.3, 1)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-
-[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_pgt38"]
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ifd77"]
-bg_color = Color(0.1882353, 0.20392157, 0.23529412, 1)
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_u25hx"]
-bg_color = Color(0.21568628, 0.1882353, 0.15686275, 1)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.6313726, 0.49411765, 0.3372549, 1)
-
 [node name="SpawnMenu" type="CanvasLayer" unique_id=1768748507]
 layer = 5
 script = ExtResource("1_tjbwu")
@@ -43,7 +14,6 @@ offset_top = 357.0
 offset_right = 880.0
 offset_bottom = 923.0
 theme = ExtResource("2_y3vpa")
-theme_override_styles/panel = SubResource("StyleBoxFlat_h3vg3")
 
 [node name="VBoxContainer" type="VBoxContainer" parent="PanelRoot" unique_id=953173791]
 layout_mode = 2
@@ -55,8 +25,8 @@ theme_override_constants/separation = 20
 
 [node name="SpawnMenu" type="Label" parent="PanelRoot/VBoxContainer/HBoxContainer" unique_id=22639105]
 layout_mode = 2
-theme_type_variation = &"TechnicalLabel"
-theme_override_font_sizes/font_size = 23
+theme_type_variation = &"DisplayLabel"
+theme_override_font_sizes/font_size = 36
 text = "Spawn menu"
 
 [node name="Search" type="LineEdit" parent="PanelRoot/VBoxContainer/HBoxContainer" unique_id=388954023]
@@ -100,15 +70,13 @@ layout_mode = 2
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_type_variation = &"TechnicalLabel"
+theme_type_variation = &"DisplayLabel"
 text = "All items"
 
 [node name="Count" type="Label" parent="PanelRoot/VBoxContainer/HBoxContainer2/VBoxContainer/HBoxContainer" unique_id=975274463]
 unique_name_in_owner = true
-modulate = Color(0.72, 0.76, 0.81, 1)
 layout_mode = 2
-theme_override_font_sizes/font_size = 13
-text = "32 items"
+theme_type_variation = &"MutedLabel"
 
 [node name="Control" type="Control" parent="PanelRoot/VBoxContainer/HBoxContainer2/VBoxContainer" unique_id=1479111471]
 layout_mode = 2
@@ -119,15 +87,11 @@ unique_name_in_owner = true
 layout_mode = 0
 anchor_right = 1.0
 anchor_bottom = 1.0
-theme_override_colors/font_color = Color(0.8666667, 0.88235295, 0.9019608, 1)
+theme_type_variation = &"CatalogList"
 theme_override_constants/h_separation = 6
 theme_override_constants/v_separation = 8
 theme_override_constants/icon_margin = 4
 theme_override_font_sizes/font_size = 14
-theme_override_styles/panel = SubResource("StyleBoxEmpty_pgt38")
-theme_override_styles/hovered = SubResource("StyleBoxFlat_ifd77")
-theme_override_styles/selected = SubResource("StyleBoxFlat_u25hx")
-theme_override_styles/selected_focus = SubResource("StyleBoxFlat_u25hx")
 max_text_lines = 2
 max_columns = 0
 same_column_width = true
@@ -210,7 +174,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 32)
 layout_mode = 2
 theme_override_font_sizes/font_size = 14
-text = "Import OBJ…"
+text = "Import model…"
 
 [node name="Control" type="Control" parent="PanelRoot/VBoxContainer/HBoxContainer3" unique_id=1288034012]
 layout_mode = 2

@@ -4,7 +4,7 @@
 [ext_resource type="Theme" path="res://assets/ui/interface_theme.tres" id="2_6cqrd"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_v5p1a"]
-bg_color = Color(0.09019608, 0.1254902, 0.14117648, 0.7372549)
+bg_color = Color(0.27, 0.34, 0.29, 1)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_bl0p5"]
 bg_color = Color(1, 1, 1, 1)
@@ -26,29 +26,33 @@ anchor_bottom = 1.0
 mouse_filter = 2
 color = Color(0.79607844, 0.23137255, 0.12941177, 0.10980392)
 
-[node name="VBoxContainer" type="VBoxContainer" parent="Hud" unique_id=43956929]
+[node name="Health" type="PanelContainer" parent="Hud"]
 anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 24.0
-offset_top = -69.0
-offset_right = 114.0
+offset_top = -91.0
+offset_right = 150.0
 offset_bottom = -24.0
 mouse_filter = 2
 theme = ExtResource("2_6cqrd")
+theme_type_variation = &"OverlayPanel"
 
-[node name="Status" type="Label" parent="Hud/VBoxContainer" unique_id=846362592]
+[node name="Readout" type="VBoxContainer" parent="Hud/Health"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 4
+
+[node name="Status" type="Label" parent="Hud/Health/Readout" unique_id=846362592]
 unique_name_in_owner = true
 layout_mode = 2
-theme_type_variation = &"TechnicalLabel"
-theme_override_colors/font_outline_color = Color(0.08627451, 0.11372549, 0.1254902, 1)
-theme_override_constants/outline_size = 4
+theme_type_variation = &"OverlayNumber"
 theme_override_font_sizes/font_size = 22
 text = "100 HP"
 
-[node name="Meter" type="ProgressBar" parent="Hud/VBoxContainer" unique_id=413340902]
+[node name="Meter" type="ProgressBar" parent="Hud/Health/Readout" unique_id=413340902]
 unique_name_in_owner = true
-modulate = Color(0.50980395, 0.7254902, 0.6509804, 1)
+modulate = Color(0.796078, 0.847059, 0.768627, 1)
 custom_minimum_size = Vector2(0, 4)
 layout_mode = 2
 mouse_filter = 2
@@ -70,7 +74,7 @@ offset_top = -90.0
 offset_right = -24.0
 offset_bottom = -24.0
 theme = ExtResource("2_6cqrd")
-theme_type_variation = &"TechnicalLabel"
+theme_type_variation = &"OverlayNumber"
 theme_override_colors/font_outline_color = Color(0.08627451, 0.11372549, 0.1254902, 1)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 22
@@ -98,7 +102,7 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 theme = ExtResource("2_6cqrd")
-theme_type_variation = &"TechnicalLabel"
+theme_type_variation = &"OverlayNumber"
 theme_override_constants/outline_size = 7
 text = "Knocked out
 Press E or Space to respawn"

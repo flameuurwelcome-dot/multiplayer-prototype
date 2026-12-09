@@ -67,19 +67,12 @@ func _ready() -> void:
 	_search.text_submitted.connect(_submit_search)
 	var categories: VBoxContainer = %Categories
 	var group := ButtonGroup.new()
-	var selected := StyleBoxFlat.new()
-	selected.bg_color = Color("#35302a")
-	selected.border_color = Color("#efb368")
-	selected.border_width_left = 2
-	selected.content_margin_left = 16
 	for category: String in ["All items"] + _groups.keys() + ["Session models"]:
 		var button := _button(category)
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.toggle_mode = true
 		button.button_group = group
-		button.theme_type_variation = &"MenuAction"
-		button.add_theme_stylebox_override("pressed", selected)
-		button.add_theme_color_override("font_pressed_color", Color("#ffc481"))
+		button.theme_type_variation = &"CategoryButton"
 		button.pressed.connect(_select_category.bind(category))
 		categories.add_child(button)
 		_categories[category] = button
@@ -163,7 +156,6 @@ func _add_match(label: String, id: String, category: String, words: PackedString
 	var index := _catalog.add_item(label, _icons.get(art, _icons.get("_model")))
 	_catalog.set_item_metadata(index, [id, imported])
 	_catalog.set_item_tooltip(index, label if imported else "%s · %s" % [label, category])
-	_catalog.set_item_custom_bg_color(index, Color("#23262c"))
 
 
 func _submit_search(_term: String) -> void:

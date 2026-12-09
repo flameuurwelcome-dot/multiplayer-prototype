@@ -30,7 +30,6 @@ grow_horizontal = 2
 grow_vertical = 0
 mouse_filter = 2
 theme = ExtResource("2_ar2j5")
-theme_type_variation = &"OverlayPanel"
 
 [node name="Hint" type="Label" parent="Controls/PanelContainer" unique_id=298871196]
 unique_name_in_owner = true

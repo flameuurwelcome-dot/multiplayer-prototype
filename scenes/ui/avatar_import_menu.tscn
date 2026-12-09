@@ -38,7 +38,7 @@ theme_override_constants/separation = 12
 
 [node name="PlayerModel" type="Label" parent="CenterContainer/PanelContainer/VBoxContainer" unique_id=1699394938]
 layout_mode = 2
-theme_type_variation = &"TechnicalLabel"
+theme_type_variation = &"DisplayLabel"
 theme_override_font_sizes/font_size = 27
 text = "Player Model"
 

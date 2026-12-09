@@ -1,7 +1,7 @@
 extends CanvasLayer
 
 ## The Esc menu (Resume / Respawn / Settings / Controls / Leave / Quit), the Settings
-## screen and the Controls screen. Everything sits in one centered panel.
+## screen and the Controls screen.
 ## Multiplayer games can't really pause, so the world keeps running underneath;
 ## your own player just stops listening to your keys while the menu is open.
 
@@ -254,7 +254,8 @@ func _populate_graphics() -> void:
 	for section in Settings.OPTIONS:
 		var heading := Label.new()
 		heading.text = section[0]
-		heading.theme_type_variation = &"AccentLabel"
+		heading.theme_type_variation = &"DisplayLabel"
+		heading.add_theme_font_size_override("font_size", 23)
 		list.add_child(heading)
 		var grid := GridContainer.new()
 		grid.columns = 2
@@ -331,8 +332,7 @@ func _on_preset_pressed(preset: String) -> void:
 func _show_graphics_values() -> void:
 	for preset in _preset_buttons:
 		_preset_buttons[preset].theme_type_variation = &"AccentButton" if preset == settings.graphics_preset else &""
-	_preset_note.text = "Custom: you changed something below" if settings.graphics_preset == "Custom" \
-			else "Preset: %s" % settings.graphics_preset
+	_preset_note.visible = settings.graphics_preset == "Custom"
 	for setting in _graphics_widgets:
 		var control: Control = _graphics_widgets[setting][0]
 		var option: Array = _graphics_widgets[setting][1]
@@ -418,10 +418,13 @@ func _add_row(grid: GridContainer, label_text: String, control: Control) -> void
 	var label := Label.new()
 	label.text = label_text
 	label.custom_minimum_size.y = 36
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_child(label)
 	if control is BaseButton:
 		control.accessibility_name = label_text
-	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	control.custom_minimum_size.x = 244
+	control.size_flags_horizontal = Control.SIZE_SHRINK_END
 	control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	grid.add_child(control)
 

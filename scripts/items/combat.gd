@@ -149,7 +149,7 @@ func _apply_health(peer_id: int, hp: int, respawned: bool, kick := Vector3.ZERO)
 func _update_hud(hp: int) -> void:
 	_status.text = "%d HP" % hp
 	_meter.value = hp
-	_meter.modulate = Color("#82b9a6") if hp > 30 else Color("#ee7861")
+	_meter.modulate = Color("#cbd8c4") if hp > 30 else Color("#f28b75")
 	_downed.visible = hp == 0
 
 

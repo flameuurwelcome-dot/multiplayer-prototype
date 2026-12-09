@@ -14,6 +14,7 @@ func run() -> void:
 	_q(menu, true)
 	_q(menu, false)
 	assert(menu.visible and game.settings.spawn_menu_open)
+	assert(not game.combat.hud.visible)
 	assert(menu._catalog.get_item_icon(0) is AtlasTexture)
 
 	menu._categories["Tools"].pressed.emit()
@@ -75,9 +76,7 @@ func run() -> void:
 	_q(menu, false)
 	assert(not menu.visible)
 	menu.open()
-	for button: Button in menu._panel_root.find_children("*", "Button", true, false):
-		if button.text == "Import OBJ…":
-			button.pressed.emit()
+	menu.get_node("%ImportObj").pressed.emit()
 	assert(not menu.visible and game.obj_menu.visible)
 	game._leave_game("")
 	await create_timer(0.4).timeout

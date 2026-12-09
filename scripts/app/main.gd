@@ -146,6 +146,7 @@ func _ready() -> void:
 		settings_button.grab_focus()
 	)
 	add_child(pause_menu)
+	pause_menu.backdrop.visibility_changed.connect(_sync_hud)
 
 	props = PropsScript.new()
 	props.name = "Props" # same name on every computer, so network messages find it
@@ -170,6 +171,7 @@ func _ready() -> void:
 	spawn_menu.clear_requested.connect(_on_clear_requested)
 	spawn_menu.import_requested.connect(_open_obj_import)
 	add_child(spawn_menu)
+	spawn_menu.visibility_changed.connect(_sync_hud)
 	spawn_menu.cached_model_requested.connect(_on_cached_model_requested)
 	props.model_cached.connect(spawn_menu.add_cached_model)
 	props.model_cache_cleared.connect(spawn_menu.clear_cached_models)
@@ -197,6 +199,7 @@ func _ready() -> void:
 	add_child(sandbox_console)
 
 	game_version = FileAccess.get_file_as_string("res://version.txt").strip_edges()
+	$HUD/Lobby/Content/Actions/BottomRow/Version.text = "v" + game_version
 	var scene_multiplayer := multiplayer as SceneMultiplayer
 	scene_multiplayer.auth_callback = _check_peer_version
 	scene_multiplayer.auth_timeout = 30.0 # a guest builds the map before it answers: the Mega Map takes seconds
@@ -589,13 +592,14 @@ func _on_pose_selected(pose: StringName) -> void:
 
 func _sync_hud() -> void:
 	var visible_hud: bool = not settings.hud_hidden and not photo_mode.active
+	var show_readouts: bool = visible_hud and not pause_menu.backdrop.visible and not spawn_menu.visible
 	hud_layer.visible = visible_hud or not pause_menu.in_game
-	combat.hud.visible = pause_menu.in_game and visible_hud and not (world is StudioWorld and world.console.is_processing())
+	combat.hud.visible = pause_menu.in_game and show_readouts and not (world is StudioWorld and world.console.is_processing())
 	download_stack.get_parent().visible = visible_hud
 	for player in players_root.get_children():
 		player._update_name_tag_visibility()
 		if player.inventory:
-			player.inventory.visible = visible_hud
+			player.inventory.visible = show_readouts
 	if world is StudioWorld:
 		world.console.set_hud_hidden(not visible_hud)
 	photo_mode.set_hud_hidden(settings.hud_hidden)
@@ -836,6 +840,9 @@ func _sync_studio_avatar() -> void:
 
 
 func _connect_lobby_actions() -> void:
+	lobby_content.visibility_changed.connect(func() -> void:
+		$HUD/Lobby/TitleRail.visible = lobby_content.is_visible_in_tree()
+	)
 	for map_id: String in SessionRules.MAPS:
 		map_select.add_item(SessionRules.MAPS[map_id])
 		map_select.set_item_metadata(map_select.item_count - 1, map_id)
@@ -860,14 +867,8 @@ func _connect_lobby_actions() -> void:
 func _show_model_download(id: String, filename: String, loaded: int, total: int) -> void:
 	if not download_rows.has(id):
 		var row := PanelContainer.new()
+		row.theme_type_variation = &"OverlayPanel"
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var surface := StyleBoxFlat.new()
-		surface.bg_color = Color(0.075, 0.083, 0.096, 0.91)
-		surface.content_margin_left = 10
-		surface.content_margin_right = 10
-		surface.content_margin_top = 6
-		surface.content_margin_bottom = 6
-		row.add_theme_stylebox_override("panel", surface)
 		download_stack.add_child(row)
 		# Keep the most recent few cards visible when a newcomer receives the whole session.
 		if download_stack.get_child_count() > 5:
@@ -877,18 +878,13 @@ func _show_model_download(id: String, filename: String, loaded: int, total: int)
 		row.add_child(column)
 		var text := Label.new()
 		text.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		text.add_theme_font_size_override("font_size", 13)
+		text.theme_type_variation = &"OverlayMutedLabel"
 		column.add_child(text)
 		var progress := ProgressBar.new()
+		progress.theme_type_variation = &"OverlayProgress"
 		progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		progress.show_percentage = false
 		progress.custom_minimum_size.y = 2
-		var track := StyleBoxFlat.new()
-		track.bg_color = Color("#323942")
-		var fill := StyleBoxFlat.new()
-		fill.bg_color = Color("#a4bed0")
-		progress.add_theme_stylebox_override("background", track)
-		progress.add_theme_stylebox_override("fill", fill)
 		column.add_child(progress)
 		download_rows[id] = [row, text, progress]
 	var entry: Array = download_rows[id]
@@ -907,31 +903,34 @@ func _show_model_download(id: String, filename: String, loaded: int, total: int)
 
 
 func _notify(title: String, detail := "") -> void:
-	var slot := Control.new()
-	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	notifications.add_child(slot)
+	var panel := PanelContainer.new()
+	panel.theme_type_variation = &"OverlayPanel"
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notifications.add_child(panel)
 
-	var card := PanelContainer.new()
-	card.theme_type_variation = &"OverlayPanel"
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.custom_minimum_size.x = 380
-	slot.add_child(card)
+	var rows := VBoxContainer.new()
+	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rows.add_theme_constant_override("separation", 2)
+	panel.add_child(rows)
 
 	var label := Label.new()
-	label.theme_type_variation = &"AccentLabel"
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.text = title if detail.is_empty() else "%s\n%s" % [title, detail]
-	card.add_child(label)
+	label.theme_type_variation = &"OverlayHeading"
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.text = title
+	rows.add_child(label)
+	if not detail.is_empty():
+		var secondary := Label.new()
+		secondary.theme_type_variation = &"OverlayMutedLabel"
+		secondary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		secondary.text = detail
+		rows.add_child(secondary)
 
-	card.reset_size()
-	slot.custom_minimum_size.y = card.size.y
-	card.modulate.a = 0.0
-
-	var motion := slot.create_tween()
-	motion.tween_property(card, "modulate:a", 1.0, 0.2)
+	panel.modulate.a = 0.0
+	var motion := panel.create_tween()
+	motion.tween_property(panel, "modulate:a", 1.0, 0.14)
 	motion.tween_interval(4.0)
-	motion.tween_property(card, "modulate:a", 0.0, 0.3)
-	motion.tween_callback(slot.queue_free)
+	motion.tween_property(panel, "modulate:a", 0.0, 0.25)
+	motion.tween_callback(panel.queue_free)
 
 
 func _clear_notifications() -> void:
@@ -991,7 +990,9 @@ func _update_player_count() -> void:
 	if _offline_session:
 		pause_menu.match_players.text = "%s   ·   Solo" % SessionRules.MAPS[_world_map]
 	else:
-		pause_menu.match_players.text = "%s   ·   %d players\n%s" % [SessionRules.MAPS[_world_map], players_root.get_child_count(), _player_list()]
+		var count := players_root.get_child_count()
+		var players := "%d %s" % [count, "player" if count == 1 else "players"]
+		pause_menu.match_players.text = "%s   ·   %s\n%s" % [SessionRules.MAPS[_world_map], players, _player_list()]
 
 
 # Everyone here with their number: "1 Host (you)     2 Guest".

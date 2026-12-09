@@ -1,5 +1,5 @@
-The loading screen shows the current task, progress for assets and shader preparation, and a live count of shader pipelines compiled during the load. It stays on screen through the first playable frame.
+The interface has a new industrial palette, clearer keyboard focus, and typography that gives menus, labels, and key hints distinct roles. The title screen keeps the live Studio in view alongside the session controls.
 
-Choose **Play offline** from the title screen to start any map as a solo game. When you choose **Host a game**, you can start playing while the public address and room code are being set up. The room code appears in the pause menu when it is ready.
+The Q menu gives prop previews more room and puts categories, search, and import in predictable places. Health and hotbar readouts tuck away while the Q or pause menu is open.
 
-The automatic update includes the new in-game loading screen and session options. Download the fresh standalone ZIP to get the new launcher screen as well.
+The redesign also covers loading, settings, the model picker, import dialogs, photo mode, and the HUD. Download the standalone ZIP for the redesigned interface from startup.

@@ -11,7 +11,7 @@ script = ExtResource("1_ln21r")
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-color = Color(0.025, 0.03, 0.035, 0.55)
+color = Color(0.08, 0.11, 0.09, 0.54)
 
 [node name="CenterContainer" type="CenterContainer" parent="." unique_id=1914950529]
 anchors_preset = 15
@@ -29,7 +29,7 @@ theme_override_constants/separation = 10
 
 [node name="SandboxConsole" type="Label" parent="CenterContainer/PanelContainer/VBoxContainer" unique_id=610270182]
 layout_mode = 2
-theme_type_variation = &"TechnicalLabel"
+theme_type_variation = &"DisplayLabel"
 theme_override_font_sizes/font_size = 26
 text = "Sandbox console"
 

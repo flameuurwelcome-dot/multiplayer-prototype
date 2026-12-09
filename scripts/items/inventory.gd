@@ -141,27 +141,37 @@ func _rebuild() -> void:
 		column.alignment = BoxContainer.ALIGNMENT_END # the numbers line up along the bottom
 		column.custom_minimum_size.x = 150 if slot == selected_slot else 44
 		_slot_row.add_child(column)
-		if slot == selected_slot:
-			if selected == "tool": # its modes, the current one lit
-				column.add_child(_make_cell("Ctrl + Scroll", false, &"MutedLabel"))
+		var active := slot == selected_slot
+		if active:
+			var tray := PanelContainer.new()
+			tray.theme_type_variation = &"OverlayPanel"
+			tray.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var details := VBoxContainer.new()
+			details.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			column.add_child(tray)
+			tray.add_child(details)
+			details.add_child(_caption(Items.TOOLS[selected].name, &"OverlayHeading"))
+			if selected == "tool":
 				for mode_id: String in Items.MODE_IDS:
-					column.add_child(_make_cell(Items.MODES[mode_id].name, mode_id == mode, &"AccentLabel" if mode_id == mode else &"MutedLabel"))
-			for tool_id in tools_here:
-				column.add_child(_make_cell(Items.TOOLS[tool_id]["name"], tool_id == selected, &"AccentLabel" if tool_id == selected else &"MutedLabel"))
-		var header := _make_cell(str(slot + 1), slot == selected_slot, &"KeyLabel")
+					var label: String = Items.MODES[mode_id].name
+					var current := mode_id == mode
+					details.add_child(_caption("› " + label if current else "  " + label,
+						&"OverlayLabel" if current else &"OverlayMutedLabel"))
+				details.add_child(_caption("Ctrl + scroll", &"OverlayMutedLabel"))
+		var header := PanelContainer.new()
+		header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		header.theme_type_variation = &"ActiveSlot" if active else &"Slot"
+		var number := _caption(str(slot + 1), &"TechnicalLabel" if active else &"OverlayNumber")
+		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		header.add_child(number)
 		if tools_here.is_empty():
-			header.modulate.a = 0.25 # empty slot
+			header.modulate.a = 0.48
 		column.add_child(header)
 
 
-func _make_cell(text: String, highlighted: bool, style: StringName) -> PanelContainer:
-	var panel := PanelContainer.new()
-	panel.theme_type_variation = &"OverlayPanel"
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.modulate.a = 1.0 if highlighted else 0.7
+func _caption(text: String, style: StringName) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.theme_type_variation = style
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	panel.add_child(label)
-	return panel
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label

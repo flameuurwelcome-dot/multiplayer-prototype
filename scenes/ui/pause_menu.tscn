@@ -14,42 +14,43 @@ visible = false
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-color = Color(0.03, 0.035, 0.045, 0.76)
+color = Color(0.08, 0.11, 0.09, 0.54)
 
 [node name="PauseRoot" type="CenterContainer" parent="." unique_id=262382681]
 unique_name_in_owner = true
-anchors_preset = 15
-anchor_right = 1.0
+anchors_preset = 9
 anchor_bottom = 1.0
+offset_left = 32.0
+offset_right = 394.0
 theme = ExtResource("2_ua1f3")
 
 [node name="PanelContainer" type="PanelContainer" parent="PauseRoot" unique_id=1193715997]
 layout_mode = 2
 
 [node name="VBoxContainer" type="VBoxContainer" parent="PauseRoot/PanelContainer" unique_id=606684265]
-custom_minimum_size = Vector2(320, 0)
+custom_minimum_size = Vector2(310, 0)
 layout_mode = 2
-theme_override_constants/separation = 14
+theme_override_constants/separation = 7
 
 [node name="Paused" type="Label" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=694212260]
 layout_mode = 2
-theme_type_variation = &"TechnicalLabel"
-theme_override_font_sizes/font_size = 36
+theme_type_variation = &"DisplayLabel"
+theme_override_font_sizes/font_size = 46
 text = "Paused"
-horizontal_alignment = 1
 
 [node name="MatchConnection" type="Label" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=1863392035]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"AccentLabel"
-horizontal_alignment = 1
 autowrap_mode = 3
 
 [node name="MatchPlayers" type="Label" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=781065092]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"MutedLabel"
-horizontal_alignment = 1
+
+[node name="MatchDivider" type="HSeparator" parent="PauseRoot/PanelContainer/VBoxContainer"]
+layout_mode = 2
 
 [node name="ResumeButton" type="Button" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=627986310]
 unique_name_in_owner = true
@@ -57,36 +58,47 @@ custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 theme_type_variation = &"AccentButton"
 text = "Resume"
+alignment = 0
 
 [node name="Respawn" type="Button" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=1769914268]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 text = "Respawn"
+theme_type_variation = &"MenuAction"
+alignment = 0
 
 [node name="PhotoMode" type="Button" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=270029619]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 text = "Photo Mode"
+theme_type_variation = &"MenuAction"
+alignment = 0
 
 [node name="PausePlayerModel" type="Button" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=1734477060]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 text = "Player Model"
+theme_type_variation = &"MenuAction"
+alignment = 0
 
 [node name="Settings" type="Button" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=1925299127]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 text = "Settings"
+theme_type_variation = &"MenuAction"
+alignment = 0
 
 [node name="Controls" type="Button" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=1340018894]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 text = "Controls"
+theme_type_variation = &"MenuAction"
+alignment = 0
 
 [node name="HSeparator" type="HSeparator" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=253170823]
 layout_mode = 2
@@ -110,12 +122,12 @@ text = "Quit"
 
 [node name="Credits" type="Button" parent="PauseRoot/PanelContainer/VBoxContainer" unique_id=1187020594]
 unique_name_in_owner = true
-modulate = Color(1, 1, 1, 0.6)
-custom_minimum_size = Vector2(0, 24)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
-theme_type_variation = &"MenuAction"
-theme_override_font_sizes/font_size = 13
 text = "Credits"
+theme_type_variation = &"MenuAction"
+alignment = 0
+
 
 [node name="SettingsRoot" type="CenterContainer" parent="." unique_id=152573752]
 unique_name_in_owner = true
@@ -135,10 +147,9 @@ theme_override_constants/separation = 14
 
 [node name="Settings" type="Label" parent="SettingsRoot/PanelContainer/VBoxContainer" unique_id=12468877]
 layout_mode = 2
-theme_type_variation = &"TechnicalLabel"
-theme_override_font_sizes/font_size = 36
+theme_type_variation = &"DisplayLabel"
+theme_override_font_sizes/font_size = 42
 text = "Settings"
-horizontal_alignment = 1
 
 [node name="GridContainer" type="GridContainer" parent="SettingsRoot/PanelContainer/VBoxContainer" unique_id=1734633979]
 layout_mode = 2
@@ -278,10 +289,9 @@ theme_override_constants/separation = 14
 
 [node name="Controls" type="Label" parent="ControlsRoot/PanelContainer/VBoxContainer" unique_id=2132054719]
 layout_mode = 2
-theme_type_variation = &"TechnicalLabel"
-theme_override_font_sizes/font_size = 36
+theme_type_variation = &"DisplayLabel"
+theme_override_font_sizes/font_size = 42
 text = "Controls"
-horizontal_alignment = 1
 
 [node name="GridContainer" type="GridContainer" parent="ControlsRoot/PanelContainer/VBoxContainer" unique_id=1115519167]
 layout_mode = 2
@@ -683,10 +693,9 @@ theme_override_constants/separation = 14
 
 [node name="Graphics" type="Label" parent="GraphicsRoot/PanelContainer/VBoxContainer" unique_id=1151905731]
 layout_mode = 2
-theme_type_variation = &"TechnicalLabel"
-theme_override_font_sizes/font_size = 36
+theme_type_variation = &"DisplayLabel"
+theme_override_font_sizes/font_size = 42
 text = "Graphics"
-horizontal_alignment = 1
 
 [node name="PresetButtons" type="HBoxContainer" parent="GraphicsRoot/PanelContainer/VBoxContainer" unique_id=249404665]
 unique_name_in_owner = true
@@ -694,9 +703,10 @@ layout_mode = 2
 
 [node name="PresetNote" type="Label" parent="GraphicsRoot/PanelContainer/VBoxContainer" unique_id=262016155]
 unique_name_in_owner = true
+visible = false
 layout_mode = 2
 theme_type_variation = &"MutedLabel"
-horizontal_alignment = 1
+text = "Custom settings"
 
 [node name="ScrollContainer" type="ScrollContainer" parent="GraphicsRoot/PanelContainer/VBoxContainer" unique_id=313473852]
 custom_minimum_size = Vector2(0, 380)
@@ -749,10 +759,9 @@ theme_override_constants/separation = 14
 
 [node name="Poses" type="Label" parent="PosesRoot/PanelContainer/VBoxContainer" unique_id=1206640046]
 layout_mode = 2
-theme_type_variation = &"TechnicalLabel"
-theme_override_font_sizes/font_size = 36
+theme_type_variation = &"DisplayLabel"
+theme_override_font_sizes/font_size = 42
 text = "Poses"
-horizontal_alignment = 1
 
 [node name="PoseButtons" type="GridContainer" parent="PosesRoot/PanelContainer/VBoxContainer" unique_id=1190667252]
 unique_name_in_owner = true
