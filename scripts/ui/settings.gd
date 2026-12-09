@@ -188,8 +188,8 @@ func apply_graphics(viewport: Viewport) -> void:
 			_apply_viewport(studio_view, renderer)
 		# The console monitor has a 480×270 render target.
 		studio_view.positional_shadow_atlas_size = shadow_atlas >> 2 if studio_view is SubViewport and not studio_view.own_world_3d else shadow_atlas
-	for garage in viewport.get_tree().get_nodes_in_group("garage_lighting"):
-		garage.set_shadow_quality(shadows, shadow_distance, shadow_atlas)
+	for world in viewport.get_tree().get_nodes_in_group("baked_fixture_shadows"):
+		world.set_shadow_quality(shadows, shadow_distance, shadow_atlas)
 
 	for meadow in viewport.get_tree().get_nodes_in_group("meadow"):
 		meadow.set_detail(model_detail)
@@ -197,9 +197,9 @@ func apply_graphics(viewport: Viewport) -> void:
 	RenderingServer.directional_shadow_atlas_set_size(SHADOW_SIZES[shadows], true)
 	RenderingServer.directional_soft_shadow_filter_set_quality(SHADOW_FILTERS[shadows])
 	RenderingServer.positional_soft_shadow_filter_set_quality(SHADOW_FILTERS[shadows])
-	for sun in viewport.get_tree().get_nodes_in_group("sun"):
-		sun.shadow_enabled = shadows > 0
-		sun.directional_shadow_max_distance = shadow_distance
+	for sky_light: DirectionalLight3D in viewport.get_tree().get_nodes_in_group("sun"):
+		sky_light.shadow_enabled = shadows > 0
+		sky_light.directional_shadow_max_distance = shadow_distance
 	for lamp: Light3D in viewport.get_tree().get_nodes_in_group("industrial_lights"):
 		lamp.shadow_enabled = shadows > 1 and lamp.get_meta("shadow_fixture", true)
 	for lamp: SpotLight3D in viewport.get_tree().get_nodes_in_group("studio_lights"):
@@ -226,6 +226,8 @@ func apply_graphics(viewport: Viewport) -> void:
 		env.adjustment_brightness = brightness
 		env.adjustment_contrast = contrast
 		env.adjustment_saturation = saturation
+	for studio in viewport.get_tree().get_nodes_in_group("studio_lighting"):
+		studio.set_indirect_quality(global_illumination and forward_plus, indirect_light and forward_plus)
 
 
 func _apply_viewport(viewport: Viewport, renderer: StringName) -> void:

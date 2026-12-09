@@ -213,6 +213,14 @@ Then run `godot --headless --script res://tools/compile_garage.gd -- --finalize`
 to remove the bake inputs already stored in the lightmap. Host the map to preview
 gameplay. Geometry and collision compile by section so Godot can cull hidden sections.
 
+Studio and Wide Awake Market bake directly from `studio.tscn` and `market_world.scn`.
+After changing their static geometry or fixtures, select **LightmapGI**, click **Bake
+Lightmaps**, and save the scene. Keep each EXR atlas and `.lmbake` beside its scene.
+Studio bakes the default rig's bounce light and uses live light after console edits.
+Market bakes the permanent fixtures. Its sun and moon stay live so the clock can move
+their shadows. Fixtures in the `baked_shadow_fixture` group can cast live shadows from
+players and props onto the baked surfaces, which use visual layer 19.
+
 The court and the Christmas decorations are ordinary scenes written by builder scripts
 (`tools/build_court.gd`, `tools/build_winter.gd`): edit them in the editor, or change the
 script and run it again (that overwrites editor changes). Run `build_winter.gd` without

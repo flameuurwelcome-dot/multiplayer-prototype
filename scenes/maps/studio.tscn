@@ -1,10 +1,11 @@
-[gd_scene format=4]
+[gd_scene format=4 uid="uid://css87kp15ri2d"]
 
 [ext_resource type="Script" path="res://scripts/world/studio/studio.gd" id="1_r2jkr"]
 [ext_resource type="Script" path="res://scripts/world/atmosphere.gd" id="2_7l3i5"]
 [ext_resource type="Script" path="res://scripts/world/studio/studio_lighting.gd" id="3_we7y6"]
 [ext_resource type="Texture2D" path="res://assets/textures/concrete_floor_worn_001_diff_1k.jpg" id="4_3opsu"]
 [ext_resource type="Texture2D" path="res://assets/textures/concrete_floor_worn_001_nor_gl_512.png" id="5_5jfmk"]
+[ext_resource type="LightmapGIData" uid="uid://balm5by6j27op" path="res://scenes/maps/studio.lmbake" id="6_caf51"]
 
 [sub_resource type="Environment" id="Environment_dl38o"]
 resource_local_to_scene = true
@@ -165,12 +166,18 @@ roughness = 0.71
 
 [sub_resource type="BoxMesh" id="BoxMesh_pamjc"]
 resource_name = "Detail"
+lightmap_size_hint = Vector2i(9, 26)
 material = SubResource("StandardMaterial3D_41d1m")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(0.14, 1.35, 0.14)
 
 [sub_resource type="BoxMesh" id="BoxMesh_erdmn"]
 resource_name = "Detail"
+lightmap_size_hint = Vector2i(20, 36)
 material = SubResource("StandardMaterial3D_41d1m")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(2.22, 1.3, 0.38)
 
 [sub_resource type="BoxMesh" id="BoxMesh_7s7ca"]
@@ -187,7 +194,10 @@ size = Vector3(2.06, 1.14, 0.045)
 
 [sub_resource type="BoxMesh" id="BoxMesh_od57v"]
 resource_name = "Detail"
+lightmap_size_hint = Vector2i(20, 23)
 material = SubResource("StandardMaterial3D_41d1m")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(2.08, 0.14, 0.42)
 
 [sub_resource type="BoxMesh" id="BoxMesh_ve71l"]
@@ -252,7 +262,10 @@ texture_filter = 5
 
 [sub_resource type="BoxMesh" id="BoxMesh_5qvom"]
 resource_name = "Slab"
+lightmap_size_hint = Vector2i(338, 186)
 material = SubResource("StandardMaterial3D_pfday")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(34, 0.44, 32)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_s36qj"]
@@ -263,7 +276,10 @@ size = Vector3(33.98, 0.42, 31.98)
 
 [sub_resource type="BoxMesh" id="BoxMesh_wos8v"]
 resource_name = "Slab"
+lightmap_size_hint = Vector2i(338, 189)
 material = SubResource("StandardMaterial3D_41d1m")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(34, 0.72, 32)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_n86w2"]
@@ -286,7 +302,10 @@ texture_filter = 5
 
 [sub_resource type="BoxMesh" id="BoxMesh_mdclu"]
 resource_name = "Wall"
+lightmap_size_hint = Vector2i(169, 242)
 material = SubResource("StandardMaterial3D_rbspi")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(0.28, 7, 32)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_hh8w1"]
@@ -297,7 +316,10 @@ size = Vector3(0.26, 6.98, 31.98)
 
 [sub_resource type="BoxMesh" id="BoxMesh_iya31"]
 resource_name = "Wall"
+lightmap_size_hint = Vector2i(179, 252)
 material = SubResource("StandardMaterial3D_rbspi")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(34, 7, 0.28)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_tp8x2"]
@@ -308,7 +330,10 @@ size = Vector3(33.98, 6.98, 0.26)
 
 [sub_resource type="BoxMesh" id="BoxMesh_6rsbp"]
 resource_name = "Column"
+lightmap_size_hint = Vector2i(11, 84)
 material = SubResource("StandardMaterial3D_41d1m")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(0.46, 7, 0.3)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_42y1x"]
@@ -320,7 +345,10 @@ roughness = 0.71
 
 [sub_resource type="BoxMesh" id="BoxMesh_bdmdt"]
 resource_name = "Detail"
+lightmap_size_hint = Vector2i(21, 50)
 material = SubResource("StandardMaterial3D_rj6q0")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(0.12, 2.55, 2.65)
 
 [sub_resource type="BoxMesh" id="BoxMesh_uain6"]
@@ -335,12 +363,18 @@ roughness = 0.71
 
 [sub_resource type="BoxMesh" id="BoxMesh_tjh5k"]
 resource_name = "Marking"
+lightmap_size_hint = Vector2i(48, 52)
 material = SubResource("StandardMaterial3D_kitr3")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(0.045, 0.012, 8)
 
 [sub_resource type="BoxMesh" id="BoxMesh_jeu4f"]
 resource_name = "Wall"
+lightmap_size_hint = Vector2i(21, 78)
 material = SubResource("StandardMaterial3D_41d1m")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(2.5, 5.4, 0.28)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_b5k88"]
@@ -348,7 +382,10 @@ size = Vector3(2.5, 5.4, 0.28)
 
 [sub_resource type="BoxMesh" id="BoxMesh_uvqfw"]
 resource_name = "Detail"
+lightmap_size_hint = Vector2i(9, 66)
 material = SubResource("StandardMaterial3D_rj6q0")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(0.18, 5.38, 0.11)
 
 [sub_resource type="BoxMesh" id="BoxMesh_kupi2"]
@@ -359,7 +396,10 @@ size = Vector3(0.055, 4.55, 0.08)
 
 [sub_resource type="BoxMesh" id="BoxMesh_fe55k"]
 resource_name = "Structure"
+lightmap_size_hint = Vector2i(32, 41)
 material = SubResource("StandardMaterial3D_41d1m")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(3.5, 1.22, 1.42)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_4fk8u"]
@@ -371,27 +411,42 @@ roughness = 0.71
 
 [sub_resource type="BoxMesh" id="BoxMesh_irfpk"]
 resource_name = "Detail"
+lightmap_size_hint = Vector2i(33, 30)
 material = SubResource("StandardMaterial3D_8waxh")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(3.55, 0.1, 1.47)
 
 [sub_resource type="BoxMesh" id="BoxMesh_kldum"]
 resource_name = "Detail"
+lightmap_size_hint = Vector2i(9, 24)
 material = SubResource("StandardMaterial3D_8waxh")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(0.09, 1.24, 0.09)
 
 [sub_resource type="BoxMesh" id="BoxMesh_f7w2r"]
 resource_name = "Detail"
+lightmap_size_hint = Vector2i(30, 78)
 material = SubResource("StandardMaterial3D_41d1m")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(4.15, 4.58, 0.3)
 
 [sub_resource type="BoxMesh" id="BoxMesh_4h7qn"]
 resource_name = "Detail"
+lightmap_size_hint = Vector2i(27, 31)
 material = SubResource("StandardMaterial3D_8waxh")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(3.82, 0.028, 0.05)
 
 [sub_resource type="BoxMesh" id="BoxMesh_vthlx"]
 resource_name = "Structure"
+lightmap_size_hint = Vector2i(12, 17)
 material = SubResource("StandardMaterial3D_41d1m")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(0.88, 0.07, 0.11)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_o8uoy"]
@@ -399,7 +454,10 @@ size = Vector3(0.88, 0.07, 0.11)
 
 [sub_resource type="BoxMesh" id="BoxMesh_m4wl5"]
 resource_name = "Structure"
+lightmap_size_hint = Vector2i(12, 17)
 material = SubResource("StandardMaterial3D_41d1m")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(0.11, 0.08, 0.88)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_v4a5c"]
@@ -407,12 +465,18 @@ size = Vector3(0.11, 0.08, 0.88)
 
 [sub_resource type="BoxMesh" id="BoxMesh_fvi2b"]
 resource_name = "Detail"
+lightmap_size_hint = Vector2i(9, 33)
 material = SubResource("StandardMaterial3D_8waxh")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(0.085, 2.1, 0.085)
 
 [sub_resource type="BoxMesh" id="BoxMesh_pnrmf"]
 resource_name = "Detail"
+lightmap_size_hint = Vector2i(12, 19)
 material = SubResource("StandardMaterial3D_41d1m")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(0.56, 0.52, 0.4)
 
 [sub_resource type="BoxMesh" id="BoxMesh_e0xqn"]
@@ -458,16 +522,18 @@ uv1_world_triplanar = true
 texture_filter = 5
 
 [sub_resource type="ArrayMesh" id="ArrayMesh_5j3qk"]
+lightmap_size_hint = Vector2i(94, 110)
 _surfaces = [{
 "aabb": AABB(-6.95, 0.022, -12.15, 13.9, 6.578, 6.2499995),
-"format": 34359742471,
+"attribute_data": PackedByteArray("QUyuOwUZlTukDJk+e/uUO8zcrjsc1n4/0g6ZPuHVfj92CKE+IfmUO1wKoT7d1X4/TwSpPon4lDvjBak+29V+PyEAsT7D9pQ7bQGxPtjVfj/7+7g+LPaUO/X8uD7X1X4/0PfAPv70lDt/+MA+1tV+P6XzyD5m9JQ7CPTIPtXVfj9579A+ZvSUO5Pv0D7U1X4/UOvYPmb0lDsb69g+1NV+Pybn4D7P85Q7DOjgPtTVfj/74ug+OPOUO5Tj6D7U1X4/0N7wPqHylDsd3/A+0dV+P6fa+D4J8pQ7p9r4PtHVfj8+awA/CfKUOxlrAD/R1X4/KWkEPwnylDvdaAQ/09V+PxJnCD+h8pQ7oWYIP9PVfj/+ZAw/ofKUOxtlDD/U1X4/6WIQP6HylDveYhA/1NV+P9RgFD+h8pQ7omAUP9TVfj++Xhg/ofKUO2deGD/U1X4/qlwcPzjzlDssXBw/1dV+P5RaID8485Q78FkgP9bVfj9/WCQ/ZvSUO7ZXJD/Y1X4/alYoP/70lDt5VSg/29V+P1RULD8s9pQ7P1MsP93Vfj9no34/EBaVO1Cifj8c1n4/"),
+"format": 34359742503,
 "index_count": 156,
-"index_data": PackedByteArray("AAACAAEAAQACAAMAAgAEAAMAAwAEAAUABAAGAAUABQAGAAcABgAIAAcABwAIAAkACAAKAAkACQAKAAsACgAMAAsACwAMAA0ADAAOAA0ADQAOAA8ADgAQAA8ADwAQABEAEAASABEAEQASABMAEgAUABMAEwAUABUAFAAWABUAFQAWABcAFgAYABcAFwAYABkAGAAaABkAGQAaABsAGgAcABsAGwAcAB0AHAAeAB0AHQAeAB8AHgAgAB8AHwAgACEAIAAiACEAIQAiACMAIgAkACMAIwAkACUAJAAmACUAJQAmACcAJgAoACcAJwAoACkAKAAqACkAKQAqACsAKgAsACsAKwAsAC0ALAAuAC0ALQAuAC8ALgAwAC8ALwAwADEAMAAyADEAMQAyADMAMgA0ADMAMwA0ADUA"),
+"index_data": PackedByteArray("AAABAAIAAgABAAMAAQAEAAMAAwAEAAUABAAGAAUABQAGAAcABgAIAAcABwAIAAkACAAKAAkACQAKAAsACgAMAAsACwAMAA0ADAAOAA0ADQAOAA8ADgAQAA8ADwAQABEAEAASABEAEQASABMAEgAUABMAEwAUABUAFAAWABUAFQAWABcAFgAYABcAFwAYABkAGAAaABkAGQAaABsAGgAcABsAGwAcAB0AHAAeAB0AHQAeAB8AHgAgAB8AHwAgACEAIAAiACEAIQAiACMAIgAkACMAIwAkACUAJAAmACUAJQAmACcAJgAoACcAJwAoACkAKAAqACkAKQAqACsAKgAsACsAKwAsAC0ALAAuAC0ALQAuAC8ALgAwAC8ALwAwADEAMAAyADEAMQAyADMAMgA0ADMAMwA0ADUA"),
 "material": SubResource("StandardMaterial3D_3aeu1"),
 "primitive": 3,
 "uv_scale": Vector4(0, 0, 0, 0),
 "vertex_count": 54,
-"vertex_data": PackedByteArray("ZmbewFg5tDzNzLzAZmbeQFg5tDzNzLzAZmbewFg5tDyamRXBZmbeQFg5tDyamRXBZmbewM1V5TyyhxjBZmbeQM1V5TyyhxjBZmbewKs6PD2UchvBZmbeQKs6PD2UchvBZmbewKs9mz0NVx7BZmbeQKs9mz0NVx7BZmbewHFz8D3yMSHBZmbeQHFz8D3yMSHBZmbewJ+wLj4gACTBZmbeQJ+wLj4gACTBZmbewNbHcD6FvibBZmbeQNbHcD6FvibBZmbewHQbnz4fainBZmbeQHQbnz4fainBZmbewHpUyz4AACzBZmbeQHpUyz4AACzBZmbewILe/D5TfS7BZmbeQILe/D5TfS7BZmbewJ/BGT9d3zDBZmbeQJ/BGT9d3zDBZmbewGODNz+BIzPBZmbeQGODNz+BIzPBZmbewO+TVz9ERzXBZmbeQO+TVz9ERzXBZmbewBzQeT9NSDfBZmbeQBzQeT9NSDfBZmbewDEJjz9pJDnBZmbeQDEJjz9pJDnBZmbewIEZoj+P2TrBZmbeQIEZoj+P2TrBZmbewBkEtj/fZTzBZmbeQBkEtj/fZTzBZmbewCKzyj+nxz3BZmbeQCKzyj+nxz3BZmbewPAP4D9k/T7BZmbeQPAP4D9k/T7BZmbewBkD9j/BBUDBZmbeQBkD9j/BBUDBZmbewEY6BkCc30DBZmbeQEY6BkCc30DBZmbewNelEUAIikHBZmbeQNelEUAIikHBZmbewLw3HUBIBELBZmbeQLw3HUBIBELBZmbewETjKEDYTULBZmbeQETjKEDYTULBZmbewKabNEBmZkLBZmbeQKabNEBmZkLBZmbewDMz00BmZkLBZmbeQDMz00BmZkLB/3///wAA/7//f///AAD/v/9///8AAP+//3///wAA/7//fx/4Wwi9v/9/H/hbCL2//38a8ZgQCL//fxrxmBAIv/9/wuqlGPO9/3/C6qUY873/f/LkdSCRvP9/8uR1IJG8/3+O3wEo7br/f47fASjtuv9/gdpILxK5/3+B2kgvErn/f7jVRzYIt/9/uNVHNgi3/38l0QE91LT/fyXRAT3UtP9/usx3Q3yy/3+6zHdDfLL/f2zIrEkAsP9/bMisSQCw/38xxKBPZa3/fzHEoE9lrf9//79UVamq/3//v1RVqar/f827y1rPp/9/zbvLWs+n/3+StwJg1aT/f5K3AmDVpP9/RLP5ZLuh/39Es/lku6H/f9muqmmAnv9/2a6qaYCe/39FqhJuI5v/f0WqEm4jm/9/fKUmcqOX/398pSZyo5f/f2+g23UAlP9/b6DbdQCU/38MmyN5OpD/fwybI3k6kP9/O5Xoe1KM/387leh7Uoz/f+OOEX5LiP9/444RfkuI/3/fh3t/LYT/f9+He38thP9//3//fwCA/3//f/9/AID/f/9//38AgP9//3//fwCA")
+"vertex_data": PackedByteArray("ZmbewFg5tDzNzLzAZmbewFg5tDyamRXBZmbeQFg5tDzNzLzAZmbeQFg5tDyamRXBZmbewM1V5TyyhxjBZmbeQM1V5TyyhxjBZmbewKs6PD2UchvBZmbeQKs6PD2UchvBZmbewKs9mz0NVx7BZmbeQKs9mz0NVx7BZmbewHFz8D3yMSHBZmbeQHFz8D3yMSHBZmbewJ+wLj4gACTBZmbeQJ+wLj4gACTBZmbewNbHcD6FvibBZmbeQNbHcD6FvibBZmbewHQbnz4fainBZmbeQHQbnz4fainBZmbewHpUyz4AACzBZmbeQHpUyz4AACzBZmbewILe/D5TfS7BZmbeQILe/D5TfS7BZmbewJ/BGT9d3zDBZmbeQJ/BGT9d3zDBZmbewGODNz+BIzPBZmbeQGODNz+BIzPBZmbewO+TVz9ERzXBZmbeQO+TVz9ERzXBZmbewBzQeT9NSDfBZmbeQBzQeT9NSDfBZmbewDEJjz9pJDnBZmbeQDEJjz9pJDnBZmbewIEZoj+P2TrBZmbeQIEZoj+P2TrBZmbewBkEtj/fZTzBZmbeQBkEtj/fZTzBZmbewCKzyj+nxz3BZmbeQCKzyj+nxz3BZmbewPAP4D9k/T7BZmbeQPAP4D9k/T7BZmbewBkD9j/BBUDBZmbeQBkD9j/BBUDBZmbewEY6BkCc30DBZmbeQEY6BkCc30DBZmbewNelEUAIikHBZmbeQNelEUAIikHBZmbewLw3HUBIBELBZmbeQLw3HUBIBELBZmbewETjKEDYTULBZmbeQETjKEDYTULBZmbewKabNEBmZkLBZmbeQKabNEBmZkLBZmbewDMz00BmZkLBZmbeQDMz00BmZkLBAID//wAA/78AgP//AAD/vwCA//8AAP+/AID//wAA/7//fx/4Wwi9v/9/H/hbCL2//38a8ZcQCL//fxrxlxAIv/9/wuqkGPO9/3/C6qQY873/f/HkdSCRvP9/8eR1IJG8/3+O3wEo7br/f47fASjtuv9/gdpHLxK5/3+B2kcvErn/f7jVRjYIt/9/uNVGNgi3/38l0QE91LT/fyXRAT3UtP9/usx3Q3yy/3+6zHdDfLL/f2zIq0kAsP9/bMirSQCw/38xxKBPZa3/fzHEoE9lrf9//79UVamq/3//v1RVqar/f827y1rPp/9/zbvLWs+n/3+StwJg1aT/f5K3AmDVpP9/RLP5ZLuh/39Es/lku6H/f9muqmmAnv9/2a6qaYCe/39FqhJuI5v/f0WqEm4jm/9/fKUmcqOX/398pSZyo5f/f2+g23UAlP9/b6DbdQCU/38MmyN5OpD/fwybI3k6kP9/O5Xoe1KM/387leh7Uoz/f+OOEX5LiP9/444RfkuI/3/fh3t/LYT/f9+He38thP9//3//fwCA/3//f/9/AID/f/9//38AgP9//3//fwCA")
 }]
 
 [sub_resource type="ConcavePolygonShape3D" id="ConcavePolygonShape3D_qntd1"]
@@ -486,6 +552,9 @@ uv1_world_triplanar = true
 texture_filter = 5
 
 [sub_resource type="CylinderMesh" id="CylinderMesh_fl7t4"]
+lightmap_size_hint = Vector2i(64, 27)
+add_uv2 = true
+uv2_padding = 4.0
 top_radius = 1.85
 bottom_radius = 1.94
 height = 0.095
@@ -497,7 +566,10 @@ data = PackedVector3Array(0, 0.0475, 1.8499999, 0.1612, 0.0475, 1.8429999, 0, -0
 
 [sub_resource type="BoxMesh" id="BoxMesh_4pxns"]
 resource_name = "Structure"
+lightmap_size_hint = Vector2i(178, 183)
 material = SubResource("StandardMaterial3D_41d1m")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(33.8, 0.29, 0.24)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_m5n7u"]
@@ -505,7 +577,10 @@ size = Vector3(33.8, 0.29, 0.24)
 
 [sub_resource type="BoxMesh" id="BoxMesh_tnfy6"]
 resource_name = "Detail"
+lightmap_size_hint = Vector2i(179, 181)
 material = SubResource("StandardMaterial3D_8waxh")
+add_uv2 = true
+uv2_padding = 4.0
 size = Vector3(33.8, 0.07, 0.54)
 
 [node name="Studio" type="Node3D" unique_id=401113787]
@@ -521,6 +596,7 @@ environment = SubResource("Environment_dl38o")
 metadata/indoor = true
 metadata/base_fog_density = 0.004
 metadata/base_volumetric_fog_density = 0.006
+metadata/baked_lighting = true
 
 [node name="Lighting" type="Node3D" parent="." unique_id=772458454]
 script = ExtResource("3_we7y6")
@@ -529,7 +605,7 @@ script = ExtResource("3_we7y6")
 transform = Transform3D(0.65381116, 0.35630342, -0.66751695, 0, 0.8821914, 0.47089106, 0.75665784, -0.30787382, 0.5767865, -5.063223, 4.688784, -3.7249823)
 light_color = Color(1, 0.8784314, 0.73333335, 1)
 light_energy = 4.2
-light_indirect_energy = 10.0
+light_indirect_energy = 3.2
 light_size = 0.14
 shadow_enabled = true
 shadow_normal_bias = 1.4
@@ -545,7 +621,7 @@ metadata/stage_shadow = true
 transform = Transform3D(-0.4710327, -0.46605295, 0.7489478, 0, 0.84903574, 0.5283354, -0.8821157, 0.24886325, -0.3999236, 5.052637, 4.6813164, -10.79801)
 light_color = Color(0.65882355, 0.8745098, 1, 1)
 light_energy = 5.3
-light_indirect_energy = 10.0
+light_indirect_energy = 3.2
 light_size = 0.14
 shadow_enabled = true
 shadow_normal_bias = 1.4
@@ -561,7 +637,7 @@ metadata/stage_shadow = true
 transform = Transform3D(0.86193424, -0.17194502, 0.47697413, 0, 0.94074005, 0.33912858, -0.5070201, -0.29230654, 0.81085604, 2.9379933, 3.2059133, -3.1054113)
 light_color = Color(0.84705883, 0.8980392, 1, 1)
 light_energy = 1.2
-light_indirect_energy = 10.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 11.0
@@ -575,7 +651,7 @@ metadata/stage_shadow = false
 transform = Transform3D(0.85519785, -0.37743038, 0.35522243, 0, 0.6853584, 0.7282059, -0.5183017, -0.6227601, 0.586117, 1.353821, 5.605333, -8.776195)
 light_color = Color(0.6666667, 0.79607844, 0.8745098, 1)
 light_energy = 1.55
-light_indirect_energy = 10.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 10.0
@@ -589,7 +665,7 @@ metadata/stage_shadow = false
 transform = Transform3D(-1, 0, 0, 0, 0.009999539, 0.99995005, 0, 0.99995005, -0.009999539, -11, 5.7800064, -10.4487)
 light_color = Color(0.8980392, 0.8627451, 0.8039216, 1)
 light_energy = 3.1
-light_indirect_energy = 10.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 14.0
@@ -603,7 +679,7 @@ metadata/stage_shadow = false
 transform = Transform3D(-1, 0, 0, 0, 0.009999539, 0.99995005, 0, 0.99995005, -0.009999539, 11, 5.7800064, -10.4487)
 light_color = Color(0.8980392, 0.8627451, 0.8039216, 1)
 light_energy = 3.1
-light_indirect_energy = 10.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 14.0
@@ -617,7 +693,7 @@ metadata/stage_shadow = false
 transform = Transform3D(-1, 0, 0, 0, 0.00999949, 0.99995005, 0, 0.99995005, -0.00999949, -11, 5.7800064, 3.7013)
 light_color = Color(0.8980392, 0.8627451, 0.8039216, 1)
 light_energy = 3.1
-light_indirect_energy = 10.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 14.0
@@ -631,7 +707,7 @@ metadata/stage_shadow = false
 transform = Transform3D(-1, 0, 0, 0, 0.00999949, 0.99995005, 0, 0.99995005, -0.00999949, 0, 5.7800064, 3.7013)
 light_color = Color(0.8980392, 0.8627451, 0.8039216, 1)
 light_energy = 3.1
-light_indirect_energy = 10.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 14.0
@@ -645,7 +721,7 @@ metadata/stage_shadow = false
 transform = Transform3D(-1, 0, 0, 0, 0.00999949, 0.99995005, 0, 0.99995005, -0.00999949, 11, 5.7800064, 3.7013)
 light_color = Color(0.8980392, 0.8627451, 0.8039216, 1)
 light_energy = 3.1
-light_indirect_energy = 10.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 14.0
@@ -659,7 +735,7 @@ metadata/stage_shadow = false
 transform = Transform3D(-1, 0, 0, 0, 0.009999539, 0.99995005, 0, 0.99995005, -0.009999539, -11, 5.7800064, 11.2013)
 light_color = Color(0.8980392, 0.8627451, 0.8039216, 1)
 light_energy = 3.1
-light_indirect_energy = 10.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 14.0
@@ -673,7 +749,7 @@ metadata/stage_shadow = false
 transform = Transform3D(-1, 0, 0, 0, 0.009999539, 0.99995005, 0, 0.99995005, -0.009999539, 0, 5.7800064, 11.2013)
 light_color = Color(0.8980392, 0.8627451, 0.8039216, 1)
 light_energy = 3.1
-light_indirect_energy = 10.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 14.0
@@ -687,7 +763,7 @@ metadata/stage_shadow = false
 transform = Transform3D(-1, 0, 0, 0, 0.009999539, 0.99995005, 0, 0.99995005, -0.009999539, 11, 5.7800064, 11.2013)
 light_color = Color(0.8980392, 0.8627451, 0.8039216, 1)
 light_energy = 3.1
-light_indirect_energy = 10.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 14.0
@@ -701,7 +777,7 @@ metadata/stage_shadow = false
 transform = Transform3D(0, -0.97672486, 0.21449624, 0, 0.21449624, 0.97672486, -1, 0, 0, -16.027885, 3.4230256, 3.44)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -715,7 +791,7 @@ metadata/stage_shadow = false
 transform = Transform3D(0, -0.97672486, 0.21449624, 0, 0.21449624, 0.97672486, -1, 0, 0, -16.027885, 3.4230256, -10.36)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -727,7 +803,7 @@ metadata/fixture = &"Left wall strips"
 transform = Transform3D(0, -0.97672486, 0.21449624, 0, 0.21449624, 0.97672486, -1, 0, 0, -16.027885, 3.4230256, -6.91)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -739,7 +815,7 @@ metadata/fixture = &"Left wall strips"
 transform = Transform3D(0, -0.97672486, 0.21449624, 0, 0.21449624, 0.97672486, -1, 0, 0, -16.027885, 3.4230256, -3.46)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -751,7 +827,7 @@ metadata/fixture = &"Left wall strips"
 transform = Transform3D(0, -0.97672486, 0.21449624, 0, 0.21449624, 0.97672486, -1, 0, 0, -16.027885, 3.4230256, -0.009999943)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -763,7 +839,7 @@ metadata/fixture = &"Left wall strips"
 transform = Transform3D(0, -0.97672486, 0.21449624, 0, 0.21449624, 0.97672486, -1, 0, 0, -16.027885, 3.4230256, 6.89)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -775,7 +851,7 @@ metadata/fixture = &"Left wall strips"
 transform = Transform3D(0, -0.97672486, 0.21449624, 0, 0.21449624, 0.97672486, -1, 0, 0, -16.027885, 3.4230256, 10.34)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -787,7 +863,7 @@ metadata/fixture = &"Left wall strips"
 transform = Transform3D(0, -0.97672486, 0.21449624, 0, 0.21449624, 0.97672486, -1, 0, 0, -16.027885, 3.4230256, 13.79)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -799,7 +875,7 @@ metadata/fixture = &"Left wall strips"
 transform = Transform3D(0, -0.97672486, 0.21449624, 0, 0.21449624, 0.97672486, -1, 0, 0, -16.027885, 3.4230256, 17.24)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -811,7 +887,7 @@ metadata/fixture = &"Left wall strips"
 transform = Transform3D(0.91158676, -0.22246027, 0.34571812, 0, 0.84094286, 0.541124, -0.41110775, -0.49328145, 0.7665924, -9.744944, 5.129654, -8.599657)
 light_color = Color(0.95686275, 0.84313726, 0.70980394, 1)
 light_energy = 3.0
-light_indirect_energy = 10.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 13.0
@@ -825,7 +901,7 @@ metadata/stage_shadow = false
 transform = Transform3D(-0.5017182, -0.14746512, -0.85236895, 0, 0.9853622, -0.1704738, 0.86503106, -0.08552981, -0.49437422, -4.5901947, 2.1779609, -10.231912)
 light_color = Color(0.77254903, 0.8745098, 0.92941177, 1)
 light_energy = 0.55
-light_indirect_energy = 10.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 7.0
@@ -839,7 +915,7 @@ metadata/stage_shadow = false
 transform = Transform3D(0, 0.97672486, -0.21449624, 0, 0.21449624, 0.97672486, 1, 0, 0, 16.027885, 3.4230256, 3.44)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -853,7 +929,7 @@ metadata/stage_shadow = false
 transform = Transform3D(0, 0.97672486, -0.21449624, 0, 0.21449624, 0.97672486, 1, 0, 0, 16.027885, 3.4230256, -10.36)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -865,7 +941,7 @@ metadata/fixture = &"Right wall strips"
 transform = Transform3D(0, 0.97672486, -0.21449624, 0, 0.21449624, 0.97672486, 1, 0, 0, 16.027885, 3.4230256, -6.91)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -877,7 +953,7 @@ metadata/fixture = &"Right wall strips"
 transform = Transform3D(0, 0.97672486, -0.21449624, 0, 0.21449624, 0.97672486, 1, 0, 0, 16.027885, 3.4230256, -3.46)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -889,7 +965,7 @@ metadata/fixture = &"Right wall strips"
 transform = Transform3D(0, 0.97672486, -0.21449624, 0, 0.21449624, 0.97672486, 1, 0, 0, 16.027885, 3.4230256, -0.009999943)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -901,7 +977,7 @@ metadata/fixture = &"Right wall strips"
 transform = Transform3D(0, 0.97672486, -0.21449624, 0, 0.21449624, 0.97672486, 1, 0, 0, 16.027885, 3.4230256, 6.89)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -913,7 +989,7 @@ metadata/fixture = &"Right wall strips"
 transform = Transform3D(0, 0.97672486, -0.21449624, 0, 0.21449624, 0.97672486, 1, 0, 0, 16.027885, 3.4230256, 10.34)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -925,7 +1001,7 @@ metadata/fixture = &"Right wall strips"
 transform = Transform3D(0, 0.97672486, -0.21449624, 0, 0.21449624, 0.97672486, 1, 0, 0, 16.027885, 3.4230256, 13.79)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -937,7 +1013,7 @@ metadata/fixture = &"Right wall strips"
 transform = Transform3D(0, 0.97672486, -0.21449624, 0, 0.21449624, 0.97672486, 1, 0, 0, 16.027885, 3.4230256, 17.24)
 light_color = Color(1, 0.827451, 0.6313726, 1)
 light_energy = 0.95
-light_indirect_energy = 20.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 6.5
@@ -949,7 +1025,7 @@ metadata/fixture = &"Right wall strips"
 transform = Transform3D(0.91158676, 0.22246027, -0.34571812, 0, 0.84094286, 0.541124, 0.41110775, -0.49328145, 0.7665924, 9.744944, 5.129654, -8.599657)
 light_color = Color(0.95686275, 0.84313726, 0.70980394, 1)
 light_energy = 3.0
-light_indirect_energy = 10.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 13.0
@@ -963,7 +1039,7 @@ metadata/stage_shadow = false
 transform = Transform3D(-0.5017182, 0.14746512, 0.85236895, 0, 0.9853622, -0.1704738, -0.86503106, -0.08552981, -0.49437422, 4.5901947, 2.1779609, -10.231912)
 light_color = Color(0.77254903, 0.8745098, 0.92941177, 1)
 light_energy = 0.55
-light_indirect_energy = 10.0
+light_indirect_energy = 3.2
 shadow_enabled = true
 shadow_blur = 2.0
 spot_range = 7.0
@@ -1940,14 +2016,21 @@ shape = SubResource("BoxShape3D_m5n7u")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6.54, 11.2)
 mesh = SubResource("BoxMesh_tnfy6")
 
-[node name="ConsolePosition" type="Marker3D" parent="."]
+[node name="ConsolePosition" type="Marker3D" parent="." unique_id=149411618]
 transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 15.8)
 
-[node name="StageMark" type="Marker3D" parent="."]
-position = Vector3(0, 0.117, -8.1)
+[node name="StageMark" type="Marker3D" parent="." unique_id=1023401786]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.117, -8.1)
 
+[node name="PlayerSpawn" type="Marker3D" parent="." unique_id=1956606669]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 7)
 
-[node name="PlayerSpawn" type="Marker3D" parent="."]
-position = Vector3(0, 0.45, 7)
+[node name="StarterProps" type="Marker3D" parent="." unique_id=951438463]
 
-[node name="StarterProps" type="Marker3D" parent="."]
+[node name="LightmapGI" type="LightmapGI" parent="." unique_id=1447209521]
+quality = 2
+directional = true
+interior = true
+environment_mode = 0
+generate_probes_subdiv = 3
+light_data = ExtResource("6_caf51")

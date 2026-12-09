@@ -693,7 +693,7 @@ func _spawn_player(id: int) -> void:
 	var spot := Vector3([-3.0, 3.0, -1.0, 1.0][slot % 4], 0.0, [0.0, 1.3, -1.3][(slot / 4) % 3])
 	player.position = world.get_node("PlayerSpawn").position + spot
 	player.clip_follow_camera = world is GarageWorld
-	player.use_baked_light_probes = world is GarageWorld
+	player.use_baked_light_probes = world.has_node("LightmapGI")
 	players_root.add_child(player)
 	var appearance: Dictionary = props.avatar_for(id)
 	if not appearance.is_empty():

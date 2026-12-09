@@ -35,7 +35,7 @@ func _ready() -> void:
 	joints.roughness = 0.6
 	_mannequin_meshes = _mannequin.find_children("*", "MeshInstance3D", true, false)
 	for mesh: MeshInstance3D in _mannequin_meshes:
-		mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		mesh.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
 		if mesh.get_surface_override_material_count() > 0:
 			mesh.set_surface_override_material(0, body)
 		if mesh.get_surface_override_material_count() > 1:
@@ -69,7 +69,7 @@ func set_avatar(asset: Dictionary) -> void:
 			_rig = null
 		else:
 			for mesh: MeshInstance3D in _rig.meshes:
-				mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+				mesh.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
 	for mesh: MeshInstance3D in _mannequin_meshes:
 		mesh.visible = _rig == null
 

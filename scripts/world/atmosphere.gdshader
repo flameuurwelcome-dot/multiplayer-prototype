@@ -2,6 +2,7 @@ shader_type sky;
 
 uniform sampler2D stars : source_color, filter_linear;
 uniform vec3 sun_direction = vec3(0.3, 0.8, 0.5);
+uniform vec3 moon_direction = vec3(-0.3, -0.8, -0.5);
 
 const vec3 RAYLEIGH = vec3(0.20, 0.37, 0.83);
 const vec3 MIE = vec3(0.075);
@@ -34,9 +35,12 @@ void sky() {
 		float dark = 1.0 - smoothstep(-0.36, -0.13, solar_height);
 		night += texture(stars, SKY_COORDS).rgb * dark * smoothstep(-0.015, 0.12, view.y);
 	}
-	float moon = smoothstep(0.99983, 0.99987, -cos_scatter) * (1.0 - day);
+	float to_moon = dot(view, moon_direction);
+	float moon_visibility = smoothstep(0.0, 0.10, moon_direction.y);
+	float moon = smoothstep(0.99989, 0.99993, to_moon) * moon_visibility;
+	float moon_halo = pow(max(to_moon, 0.0), 96.0) * moon_visibility;
 	vec3 above_ground = mix(night, daylight, day) + late_light + sunlight * sundisk * 7.5
-		+ vec3(1.14, 1.29, 1.49) * moon;
+		+ vec3(1.14, 1.29, 1.49) * moon + vec3(0.025, 0.041, 0.07) * moon_halo;
 	vec3 below_ground = mix(vec3(0.008, 0.014, 0.023), vec3(0.25, 0.33, 0.37), day);
 	COLOR = mix(below_ground, above_ground, smoothstep(-0.21, 0.02, view.y));
 }

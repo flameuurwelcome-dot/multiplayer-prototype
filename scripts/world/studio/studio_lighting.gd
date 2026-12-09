@@ -21,7 +21,11 @@ var _base: Array[Basis] = []
 var _defaults: Array[Dictionary] = []
 var _states: Array[Dictionary] = []
 var _environment: Environment
+var _lightmap: LightmapGI
+var _default_bake: LightmapGIData
 var _bounce_energy := 0.0
+var _live_gi := false
+var _live_ssil := false
 
 
 static func reserve_shadow_slots(viewport: Viewport, menu_preview := false) -> PackedInt32Array:
@@ -49,9 +53,18 @@ func register(light: SpotLight3D, caption: String, linked: Array[SpotLight3D], l
 	_apply(index)
 
 
-func set_environment(environment: Environment) -> void:
+func set_environment(environment: Environment, lightmap: LightmapGI) -> void:
 	_environment = environment
+	_lightmap = lightmap
+	_default_bake = lightmap.light_data
 	_bounce_energy = environment.sdfgi_energy
+	add_to_group("studio_lighting")
+	_update_indirect_light()
+
+
+func set_indirect_quality(gi: bool, ssil: bool) -> void:
+	_live_gi = gi
+	_live_ssil = ssil
 	_update_indirect_light()
 
 
@@ -122,7 +135,11 @@ func _replace_all(states: Array) -> void:
 	if states.size() != _states.size():
 		return
 	for index in states.size():
-		_replace_fixture(index, states[index])
+		_states[index] = states[index].duplicate()
+		_apply(index)
+	_update_indirect_light()
+	for index in states.size():
+		fixture_changed.emit(index)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -154,5 +171,11 @@ func _update_indirect_light() -> void:
 		return
 	var lit := not blackout and _states.any(func(state: Dictionary) -> bool:
 		return state.enabled and state.intensity > 0.0 and state.color != Color.BLACK)
-	# Silence the probe history immediately when the room is dark.
+	# The bake belongs to the default rig and must disappear as soon as the rig changes.
+	var baked := not blackout and _default_bake != null and _states == _defaults
+	var data := _default_bake if baked else null
+	if _lightmap.light_data != data:
+		_lightmap.light_data = data
+	_environment.sdfgi_enabled = _live_gi and lit and not baked
+	_environment.ssil_enabled = _live_ssil and lit and not baked
 	_environment.sdfgi_energy = _bounce_energy if lit else 0.0

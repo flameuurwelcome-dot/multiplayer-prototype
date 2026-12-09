@@ -46,7 +46,7 @@ func _ready() -> void:
 		if linked_lights.has(fixture.name):
 			linked = linked_lights[fixture.name]
 		lighting.register(fixture, fixture.get_meta(&"caption"), linked, fixture.get_meta(&"lens"))
-	lighting.set_environment(atmosphere.environment)
+	lighting.set_environment(atmosphere.environment, $LightmapGI)
 
 	if not menu_preview:
 		console = StudioConsoleScene.instantiate()

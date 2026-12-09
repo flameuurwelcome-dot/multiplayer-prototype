@@ -3,6 +3,8 @@ render_mode unshaded, fog_disabled, cull_disabled, depth_draw_never, shadows_dis
 
 uniform sampler2D cloud_panorama : filter_linear_mipmap, repeat_enable;
 uniform vec3 sun_direction = vec3(0.3, 0.8, 0.5);
+uniform vec3 moon_direction = vec3(-0.3, -0.8, -0.5);
+uniform float moonlight = 0.0;
 uniform float daylight = 1.0;
 uniform float warmth = 0.0;
 
@@ -28,7 +30,9 @@ void fragment() {
 	vec4 cloud = texture(cloud_panorama, vec2(longitude, latitude));
 	float sunward = 0.4 + 0.6 * pow(max(dot(view, sun_direction), 0.0), 2.0);
 	vec3 shadow = mix(vec3(0.016, 0.023, 0.04), vec3(0.36, 0.48, 0.61), daylight);
-	vec3 lit = mix(vec3(0.046, 0.06, 0.10), mix(vec3(1.15, 1.21, 1.28),
+	float moonward = pow(max(dot(view, moon_direction), 0.0), 12.0) * moonlight;
+	vec3 night_lit = vec3(0.028, 0.038, 0.063) + vec3(0.072, 0.10, 0.15) * moonward;
+	vec3 lit = mix(night_lit, mix(vec3(1.15, 1.21, 1.28),
 		vec3(1.22, 0.72, 0.43), warmth * sunward), daylight);
 	ALBEDO = mix(shadow, lit, cloud.r);
 	ALPHA = cloud.a * smoothstep(0.008, 0.075, view.y) * mix(0.52, 0.94, daylight);

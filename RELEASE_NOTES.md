@@ -1,5 +1,5 @@
-The Cessna and F-16 now use sourced aircraft sounds. The car tyres, gearbox, turbo and damage effects use field recordings and Foley. Metal impacts, shell clinks and basketball net sounds have new recorded cues.
+Soundstage Studio now uses baked bounce lighting in its default setup, including the title screen. Stage lights still cast live shadows, and adjusting the console or using Blackout switches the room to live lighting. Reset restores the baked setup.
 
-Range, Flat, Mega and Wide Awake Market use photographed clouds that change with the time of day. Mega's building exteriors use scanned concrete, brick and steel. Fire and smoke use authored sprites with soft depth fades.
+Wide Awake Market now bakes its fixed lights into the store, fuel canopy, and forecourt. Nearby fixtures still cast shadows from players, cars, and props onto the baked surfaces.
 
-The standalone downloads include the source credits and aircraft licenses.
+Outdoor maps now have directional moonlight with real-time shadows. Night skies have a moon halo and clouds catch light on the moon-facing side.
