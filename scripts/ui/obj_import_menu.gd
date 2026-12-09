@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const MenuMotion := preload("res://scripts/ui/menu_motion.gd")
+
 signal import_requested(data: PackedByteArray, options: Dictionary)
 
 const Obj := preload("res://scripts/props/obj_model.gd")
@@ -59,6 +61,7 @@ func open(restore_mouse: int) -> void:
 	settings.menu_open = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	show()
+	MenuMotion.expand(_root.get_node("PanelContainer"))
 	_choose_button.grab_focus()
 
 

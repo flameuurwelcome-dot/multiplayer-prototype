@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/world/studio/studio_console.gd" id="1_8ns7s"]
-[ext_resource type="Theme" path="res://assets/ui/interface_theme.tres" id="2_r4523"]
+[ext_resource type="Theme" path="res://assets/ui/dark_theme.tres" id="2_r4523"]
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_4vtay"]
 albedo_color = Color(0.14117648, 0.16862746, 0.1764706, 1)

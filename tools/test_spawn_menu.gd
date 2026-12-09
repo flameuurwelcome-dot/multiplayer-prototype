@@ -16,6 +16,11 @@ func run() -> void:
 	assert(menu.visible and game.settings.spawn_menu_open)
 	assert(not game.combat.hud.visible)
 	assert(menu._catalog.get_item_icon(0) is AtlasTexture)
+	var panel: Control = menu._panel_root
+	if DisplayServer.accessibility_should_reduce_animation() != 1:
+		assert(panel.scale.x < 1.0 and panel.scale.y < 1.0)
+	await create_timer(0.3).timeout
+	assert(panel.scale.is_equal_approx(Vector2.ONE) and is_equal_approx(panel.modulate.a, 1.0))
 
 	menu._categories["Tools"].pressed.emit()
 	assert(menu._catalog.item_count == 1 and menu._catalog.get_item_text(0) == "Multi-Tool")

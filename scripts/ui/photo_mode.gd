@@ -1,5 +1,7 @@
 extends Node3D
 
+const MenuMotion := preload("res://scripts/ui/menu_motion.gd")
+
 signal closed
 
 const SCREENSHOTS := "user://screenshots"
@@ -41,6 +43,8 @@ func open(player: CharacterBody3D, players: Node3D) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_hint.text = HELP
 	set_hud_hidden(_player.settings.hud_hidden)
+	if _controls.visible:
+		MenuMotion.expand(_hint.get_parent(), Vector2(0.5, 1.0))
 	set_process(true)
 	set_process_input(true)
 

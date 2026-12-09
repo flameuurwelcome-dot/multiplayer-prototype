@@ -13,7 +13,7 @@ extends CanvasLayer
 
 signal tool_changed(tool_id: String)
 
-const InterfaceTheme := preload("res://assets/ui/interface_theme.tres")
+const InterfaceTheme := preload("res://assets/ui/dark_theme.tres")
 const Items := preload("res://scripts/items/items.gd")
 
 const SLOT_COUNT := 9

@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/spawn_menu.gd" id="1_tjbwu"]
-[ext_resource type="Theme" path="res://assets/ui/interface_theme.tres" id="2_y3vpa"]
+[ext_resource type="Theme" path="res://assets/ui/dark_theme.tres" id="2_y3vpa"]
 
 [node name="SpawnMenu" type="CanvasLayer" unique_id=1768748507]
 layer = 5

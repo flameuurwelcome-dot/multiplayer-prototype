@@ -1,5 +1,7 @@
 extends CenterContainer
 
+const MenuMotion := preload("res://scripts/ui/menu_motion.gd")
+
 signal confirmed(rules: Dictionary)
 signal canceled
 
@@ -42,6 +44,7 @@ func open(rules: Dictionary, offline := false) -> void:
 	if not outdoor:
 		_checks["cycle"].button_pressed = false
 	show()
+	MenuMotion.expand($PanelContainer)
 	_submit.grab_focus()
 
 

@@ -99,6 +99,6 @@ To publish, update `version.txt` and `RELEASE_NOTES.md`, commit them, then push 
 | `scripts/ui/`, `scripts/network/`, `scripts/audio/` | Menus and settings, online sessions, and shared sound effects |
 | `assets/`, `addons/`, `tools/` | Game assets, Godot plugins, and build and test tools |
 
-Open `boot.tscn` to work on the launcher or `main.tscn` to edit the lobby. The shared theme lives at `assets/ui/interface_theme.tres`. Add built-in chairs and scanned objects in `scripts/props/prop_catalog.gd`.
+Open `boot.tscn` to work on the launcher or `main.tscn` to edit the lobby. The shared theme lives at `assets/ui/dark_theme.tres`. Add built-in chairs and scanned objects in `scripts/props/prop_catalog.gd`.
 
 `version.txt` is the release version. `Test multiplayer.bat` opens a local host and guest. `Open in Godot editor.bat` opens the project.

@@ -88,10 +88,10 @@ Runtime scripts and shaders are grouped by feature under `scripts/`. Editable sc
 | `scripts/ui/spawn_menu.gd` | Q catalog with categories, global search and a scrolling thumbnail grid. Add furniture to `scripts/props/prop_catalog.gd` and other built-in catalog entries to `CATALOG`. Append new thumbnail slots and run `tools/bake_spawn_thumbnails.gd` with a display. |
 | `scripts/ui/obj_import_menu.gd`, `scripts/props/obj_model.gd` | Import menu, spinning preview, bounded OBJ geometry, and rigid-body mesh/collision building |
 | `scripts/props/grab_outline.gd`, `scripts/props/grab_outline.gdshader` | Outline drawn on props you can grab |
-| `scripts/ui/pause_menu.gd` | Esc menu (room code and players at the top), Settings (camera, mouse, field of view, "Limit steering at speed"), Graphics, Controls, a small Credits link (picture: `assets/credits_picture.webp`). Centered panels using `assets/ui/interface_theme.tres` |
+| `scripts/ui/pause_menu.gd` | Esc menu (room code and players at the top), Settings (camera, mouse, field of view, "Limit steering at speed"), Graphics, Controls, a small Credits link (picture: `assets/credits_picture.webp`). Centered panels using `assets/ui/dark_theme.tres` |
 | `scripts/ui/settings.gd` | Saved settings, runtime UI flags, graphics presets and the `OPTIONS` list for the Graphics menu. `apply_graphics()` applies the values to Godot. |
 | `scripts/network/online.gd`, `scripts/network/mqtt_client.gd` | Room codes: STUN, MQTT signaling, UDP hole punching |
-| `assets/ui/interface_theme.tres` | Shared UI theme (FlimLick's). Use its type variations for new UI |
+| `assets/ui/dark_theme.tres` | Shared UI theme (FlimLick's). Use its type variations for new UI |
 | `assets/` | Mannequin model (Quaternius, CC0), Space Mono font (OFL), credits, the sky photo |
 | `scripts/avatars/protogen.gd` | Secret player look: an original protogen-style robot (visor face, ears, tail) pinned to mannequin bones. Toggled by the faint switch at the very bottom of the Graphics menu (`settings.protogen`), sent to everyone in `_receive_state` |
 | `scenes/props/donut.scn` | Donut mesh, sprinkle instances, and compound collision |

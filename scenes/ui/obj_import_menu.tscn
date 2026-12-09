@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/obj_import_menu.gd" id="1_s0pv7"]
-[ext_resource type="Theme" path="res://assets/ui/interface_theme.tres" id="2_ubp2a"]
+[ext_resource type="Theme" path="res://assets/ui/dark_theme.tres" id="2_ubp2a"]
 
 [sub_resource type="Environment" id="Environment_ftcvb"]
 background_mode = 1

@@ -1,5 +1,5 @@
-The interface has a new industrial palette, clearer keyboard focus, and typography that gives menus, labels, and key hints distinct roles. The title screen keeps the live Studio in view alongside the session controls.
+The interface now uses a dark enamel palette with light lettering and oxide-red accents. It carries through the title screen, loading, settings, the spawn menu, import dialogs, and the HUD.
 
-The Q menu gives prop previews more room and puts categories, search, and import in predictable places. Health and hotbar readouts tuck away while the Q or pause menu is open.
+Menus and in-game notifications expand into place when they open. The transitions are brief and respect the system’s reduced-motion preference where Godot provides it.
 
-The redesign also covers loading, settings, the model picker, import dialogs, photo mode, and the HUD. Download the standalone ZIP for the redesigned interface from startup.
+Download the standalone ZIP to get the dark loading screen from startup.

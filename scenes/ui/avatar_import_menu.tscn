@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/avatar_import_menu.gd" id="1_ytiar"]
-[ext_resource type="Theme" path="res://assets/ui/interface_theme.tres" id="2_gb7b4"]
+[ext_resource type="Theme" path="res://assets/ui/dark_theme.tres" id="2_gb7b4"]
 
 [sub_resource type="Environment" id="Environment_cp1gk"]
 background_mode = 1
@@ -222,6 +222,7 @@ text = "Back"
 [node name="Files" type="FileDialog" parent="." unique_id=547881132]
 unique_name_in_owner = true
 title = "Open a File"
+theme = ExtResource("2_gb7b4")
 file_mode = 0
 access = 2
 filters = PackedStringArray("*.mdl,*.glb,*.gma ; Player models and addons", "*.mdl ; Source model", "*.glb ; Binary glTF", "*.gma ; Garry’s Mod addon")
@@ -229,12 +230,14 @@ filters = PackedStringArray("*.mdl,*.glb,*.gma ; Player models and addons", "*.m
 [node name="BlenderFile" type="FileDialog" parent="." unique_id=1704293554]
 unique_name_in_owner = true
 title = "Open a File"
+theme = ExtResource("2_gb7b4")
 file_mode = 0
 access = 2
 
 [node name="ExportFile" type="FileDialog" parent="." unique_id=382381192]
 unique_name_in_owner = true
 title = "Save converted GLB"
+theme = ExtResource("2_gb7b4")
 access = 2
 filters = PackedStringArray("*.glb ; Binary glTF")
 

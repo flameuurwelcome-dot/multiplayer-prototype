@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const MenuMotion := preload("res://scripts/ui/menu_motion.gd")
+
 signal action_requested(command: String)
 
 var settings
@@ -43,6 +45,7 @@ func _open() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_cheats.visible = cheats_enabled
 	show()
+	MenuMotion.expand($CenterContainer/PanelContainer)
 	_entry.grab_focus()
 
 

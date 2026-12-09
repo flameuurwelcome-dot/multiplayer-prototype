@@ -40,6 +40,7 @@ const MAP_SCENES := {
 const StudioWorld := preload("res://scripts/world/studio/studio.gd")
 const GarageWorld := preload("res://scripts/world/garage.gd")
 const StudioMenu := preload("res://scripts/ui/studio_menu.gd")
+const MenuMotion := preload("res://scripts/ui/menu_motion.gd")
 const SessionRules := preload("res://scripts/network/session_rules.gd")
 const HostSetup := preload("res://scripts/ui/host_setup.gd")
 const SandboxConsoleScene := preload("res://scenes/ui/sandbox_console.tscn")
@@ -51,7 +52,7 @@ const Combat := preload("res://scripts/items/combat.gd")
 const ToolItems := preload("res://scripts/items/items.gd")
 const AtmosphereScript := preload("res://scripts/world/atmosphere.gd")
 const Car := preload("res://scripts/vehicles/cars/car.gd")
-const InterfaceTheme := preload("res://assets/ui/interface_theme.tres")
+const InterfaceTheme := preload("res://assets/ui/dark_theme.tres")
 
 @onready var players_root: Node3D = $Players
 var world: Node3D
@@ -89,7 +90,6 @@ var sandbox_console: SandboxConsole
 @onready var studio_menu: StudioMenu = $HUD/Lobby/StudioMenu
 var photo_mode: PhotoMode
 @onready var hud_layer: CanvasLayer = $HUD
-var lobby_tween: Tween
 @onready var settings_button: Button = $HUD/Lobby/Content/Actions/BottomRow/Settings
 @onready var host_button: Button = $HUD/Lobby/Content/Actions/Host
 @onready var offline_button: Button = $HUD/Lobby/Content/Actions/Offline
@@ -887,6 +887,7 @@ func _show_model_download(id: String, filename: String, loaded: int, total: int)
 		progress.custom_minimum_size.y = 2
 		column.add_child(progress)
 		download_rows[id] = [row, text, progress]
+		MenuMotion.expand(row, Vector2.ONE)
 	var entry: Array = download_rows[id]
 	var percent := clampi(roundi(100.0 * loaded / total), 0, 100)
 	var caption := "Receiving %s · %d%%" % [filename, percent]
@@ -925,9 +926,7 @@ func _notify(title: String, detail := "") -> void:
 		secondary.text = detail
 		rows.add_child(secondary)
 
-	panel.modulate.a = 0.0
-	var motion := panel.create_tween()
-	motion.tween_property(panel, "modulate:a", 1.0, 0.14)
+	var motion := MenuMotion.expand(panel, Vector2(1.0, 0.0))
 	motion.tween_interval(4.0)
 	motion.tween_property(panel, "modulate:a", 0.0, 0.25)
 	motion.tween_callback(panel.queue_free)
@@ -958,11 +957,7 @@ func _cancel_host_setup() -> void:
 
 func _show_lobby_actions() -> void:
 	lobby_content.show()
-	if lobby_tween:
-		lobby_tween.kill()
-	lobby_content.modulate.a = 0.0
-	lobby_tween = create_tween()
-	lobby_tween.tween_property(lobby_content, "modulate:a", 1.0, 0.15)
+	MenuMotion.expand(lobby_content, Vector2(0.0, 0.5))
 
 
 func _enter_game(title: String, details := "") -> void:

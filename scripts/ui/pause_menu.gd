@@ -14,6 +14,7 @@ signal avatar_requested(from_settings: bool)
 
 const Settings := preload("res://scripts/ui/settings.gd")
 const PlayerMotion := preload("res://scripts/player/player_motion.gd")
+const MenuMotion := preload("res://scripts/ui/menu_motion.gd")
 
 var settings # the shared settings object, handed to us by main.gd
 var in_game := false # main.gd sets this; Esc only opens the menu during a game
@@ -37,7 +38,6 @@ var _graphics_widgets := {} # setting -> [control, option row from Settings.OPTI
 @onready var match_players: Label = %MatchPlayers
 var settings_opened_from_main_menu := false
 @onready var resume_button: Button = %ResumeButton
-var screen_tween: Tween
 
 # Settings widgets (kept so we can show the current values when the screen opens)
 @onready var camera_choice: OptionButton = %CameraChoice
@@ -149,12 +149,9 @@ func _reveal(screen: Control) -> void:
 	for other in [pause_root, settings_root, controls_root, graphics_root, credits_root, poses_root]:
 		if other != screen:
 			other.hide()
-	if screen_tween:
-		screen_tween.kill()
 	screen.show()
-	screen.modulate.a = 0.65
-	screen_tween = create_tween()
-	screen_tween.tween_property(screen, "modulate:a", 1.0, 0.13)
+	var origin := Vector2(0.0, 0.5) if screen == pause_root else Vector2(0.5, 0.5)
+	MenuMotion.expand(screen.get_child(0), origin)
 
 
 func _close_settings() -> void:

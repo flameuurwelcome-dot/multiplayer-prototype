@@ -1,10 +1,10 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/app/main.gd" id="main"]
-[ext_resource type="Theme" path="res://assets/ui/interface_theme.tres" id="theme"]
+[ext_resource type="Theme" path="res://assets/ui/dark_theme.tres" id="theme"]
 [ext_resource type="PackedScene" path="res://scenes/ui/studio_menu.tscn" id="studio"]
 [ext_resource type="PackedScene" path="res://scenes/ui/host_setup.tscn" id="host_setup"]
-[ext_resource type="PackedScene" path="res://scenes/ui/loading_screen.tscn" id="loading"]
+[ext_resource type="PackedScene" path="res://scenes/ui/loading_panel.tscn" id="loading"]
 
 [node name="Main" type="Node3D"]
 script = ExtResource("main")
@@ -31,7 +31,7 @@ anchor_bottom = 1.0
 offset_right = 404.0
 grow_vertical = 2
 mouse_filter = 2
-color = Color(0.886275, 0.901961, 0.870588, 1)
+color = Color(0.101961, 0.117647, 0.101961, 1)
 
 [node name="Content" type="MarginContainer" parent="HUD/Lobby"]
 layout_mode = 1

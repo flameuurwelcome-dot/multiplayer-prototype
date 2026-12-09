@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/photo_mode.gd" id="1_2ofs8"]
-[ext_resource type="Theme" path="res://assets/ui/interface_theme.tres" id="2_ar2j5"]
+[ext_resource type="Theme" path="res://assets/ui/dark_theme.tres" id="2_ar2j5"]
 
 [node name="PhotoMode" type="Node3D" unique_id=1261358153]
 script = ExtResource("1_2ofs8")

@@ -10,6 +10,7 @@ signal clear_requested
 const Items := preload("res://scripts/items/items.gd")
 const Guns := preload("res://scripts/items/guns.gd")
 const Catalog := preload("res://scripts/props/prop_catalog.gd")
+const MenuMotion := preload("res://scripts/ui/menu_motion.gd")
 
 const CATALOG := {
 	"Props": [["Crate", "crate"], ["Wooden Crate", "wooden_crate"], ["Cardboard Box", "cardboard_box"],
@@ -51,7 +52,6 @@ var _category := "All items"
 var _mouse_was_captured := false
 var _last_cursor := Vector2.INF
 var _opened_at_msec := 0
-var _open_tween: Tween
 
 
 func _ready() -> void:
@@ -241,13 +241,6 @@ func open() -> void:
 		return
 	visible = true
 	_opened_at_msec = Time.get_ticks_msec()
-	if _open_tween:
-		_open_tween.kill()
-	_panel_root.modulate.a = 0.0
-	_panel_root.position.x = 12
-	_open_tween = create_tween().set_parallel().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_open_tween.tween_property(_panel_root, "modulate:a", 1.0, 0.12)
-	_open_tween.tween_property(_panel_root, "position:x", 20.0, 0.15)
 	settings.spawn_menu_open = true
 	if _models_dirty:
 		_refresh_catalog()
@@ -257,6 +250,7 @@ func open() -> void:
 		get_viewport().warp_mouse(_last_cursor.clamp(Vector2.ZERO, get_viewport().get_visible_rect().size - Vector2.ONE))
 	elif _mouse_was_captured:
 		get_viewport().warp_mouse(_catalog.get_global_rect().get_center())
+	MenuMotion.expand(_panel_root, Vector2(0.0, 1.0))
 
 
 func close(restore_mouse := true) -> void:

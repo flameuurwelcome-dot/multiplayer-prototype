@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const MenuMotion := preload("res://scripts/ui/menu_motion.gd")
+
 signal closed
 signal saved_model_changed
 
@@ -99,6 +101,7 @@ func open() -> void:
 	_show_preview()
 	_update_controls()
 	show()
+	MenuMotion.expand($CenterContainer/PanelContainer)
 	set_process(true)
 	_workshop_url.grab_focus()
 
