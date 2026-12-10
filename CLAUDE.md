@@ -252,8 +252,10 @@ Garage fixtures use 4,200-lumen overhead lights and 1,200-lumen side lights.
 Wide Awake Market uses 4,000-lumen interior fixtures and 10,000-lumen canopy fixtures.
 The fixtures and dimmers use manufacturer output ranges, with 50 lux for indoor parking
 and 300 lux for sales areas as design references. Add `fixture_lumens` or
-`fixture_kelvin` metadata to tune an individual lamp. The original baked atlases
-are exposure-scaled and remain editable in their existing scenes.
+`fixture_kelvin` metadata to tune an individual lamp. The atlases and the probes
+used by moving objects use the same exposure scale. Outdoor sky brightness varies
+in the sky shader, keeping the exposure of the probes stable over the day. The Market
+adds diffuse skylight and ground bounce for both the baked geometry and live props.
 [Parking structure field measurements](https://www.pnnl.gov/main/publications/external/technical_reports/pnnl-22388.pdf),
 [indoor illumination design levels](https://help.iesve.com/ve2026/room_design_details_.htm),
 [sales floor design levels](https://www.normsplash.com/Samples/DIN/152919279/DIN-EN-12464-1-2021-en-2.pdf#page=7),

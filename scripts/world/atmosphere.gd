@@ -24,6 +24,8 @@ var _reference := 0.2
 var _profile: String
 var _physical := false
 var _fixed_exposure := false
+var _market_sky: DirectionalLight3D
+var _market_bounce: DirectionalLight3D
 
 
 func _ready() -> void:
@@ -49,9 +51,9 @@ func _ready() -> void:
 	if indoor:
 		_reference = 0.0012 if _physical else 0.10
 		if _profile == "studio":
-			_reference = 0.0019 if _physical else 0.14
+			_reference = 0.00135 if _physical else 0.14
 		if _fixed_exposure:
-			_reference = 0.00155 if _physical else METER_GREY
+			_reference = 0.00105 if _physical else METER_GREY
 		if _physical:
 			environment.ambient_light_energy *= 0.005
 			environment.fog_light_energy *= 0.004
@@ -68,6 +70,7 @@ func _ready() -> void:
 	moon.directional_shadow_split_1 = 0.24
 	moon.directional_shadow_blend_splits = true
 	if _physical:
+		environment.background_intensity = 1.0 / Photometry.NORMALIZATION
 		sun.set_param(Light3D.PARAM_INTENSITY, Photometry.SUN_LUX)
 		moon.set_param(Light3D.PARAM_INTENSITY, Photometry.MOON_LUX)
 		sun.light_angular_distance = 0.53
@@ -75,9 +78,27 @@ func _ready() -> void:
 		sun.light_color = Color.WHITE
 		moon.light_color = Color.WHITE
 		moon.light_temperature = 4300.0
+		if _profile == "market_world":
+			# Lightmap receivers skip Environment ambient. Both surfaces and props need the same fill.
+			_market_sky = _make_sky_fill("Skylight", Vector3(-0.32, 0.79, 0.45))
+			_market_bounce = _make_sky_fill("GroundBounce", Vector3(0.43, -0.79, -0.30))
+			environment.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
 	_sky_material = environment.sky.sky_material
 	_cloud_material = $CloudDeck.material_override
 	configure(hour, cycling)
+
+
+func _make_sky_fill(light_name: String, direction: Vector3) -> DirectionalLight3D:
+	# shortcut: shadowless fill approximates the open canopy and glazed storefront. Use baked sky visibility for enclosed additions.
+	var light := DirectionalLight3D.new()
+	light.name = light_name
+	light.basis = Basis.looking_at(-direction.normalized())
+	light.light_specular = 0.0
+	light.light_volumetric_fog_energy = 0.0
+	light.light_bake_mode = Light3D.BAKE_DISABLED
+	light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	add_child(light)
+	return light
 
 
 func set_auto_exposure(enabled: bool) -> void:
@@ -144,11 +165,18 @@ func _refresh() -> void:
 		var diffuse_lux := 12500.0 * smoothstep(-0.026, 0.72, to_sun.y)
 		diffuse_lux += 350.0 * smoothstep(-0.14, 0.026, to_sun.y) + 0.001 + 0.025 * moonlight
 		environment.ambient_light_energy = diffuse_lux * Photometry.NORMALIZATION / PI
+		if _market_sky:
+			_market_sky.light_intensity_lux = diffuse_lux * 1.15
+			_market_sky.light_color = Color("#c9dcf3")
+			_market_bounce.light_intensity_lux = diffuse_lux * 0.60
+			_market_bounce.light_color = Color("#e6d1bb")
 		var sky_scale := clampf(environment.ambient_light_energy * 5.0, 0.000020, 0.90)
-		environment.background_intensity = sky_scale / Photometry.NORMALIZATION
+		# Sky background intensity also scales all lightmap probes in Godot's renderer.
+		_sky_material.set_shader_parameter("radiance_scale", sky_scale)
 		environment.fog_light_energy = sky_scale
 		_cloud_material.set_shader_parameter("radiance_scale", sky_scale)
-		_reference = maxf(0.000013, Photometry.render_energy(sun) * 0.21 + sky_scale * 0.18)
+		var night_reference := 0.000022 if _market_sky else 0.000013
+		_reference = maxf(night_reference, Photometry.render_energy(sun) * 0.21 + sky_scale * 0.18)
 	else:
 		sun.light_energy = 1.10 * smoothstep(-0.025, 0.30, to_sun.y)
 		moon.light_energy = 0.36 * moonlight

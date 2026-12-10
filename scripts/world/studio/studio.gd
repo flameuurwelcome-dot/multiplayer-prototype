@@ -45,7 +45,10 @@ func _ready() -> void:
 		var linked: Array[SpotLight3D] = []
 		if linked_lights.has(fixture.name):
 			linked = linked_lights[fixture.name]
-		lighting.register(fixture, fixture.get_meta(&"caption"), linked, fixture.get_meta(&"lens"))
+		var lens: StandardMaterial3D = fixture.get_meta(&"lens")
+		if atmosphere._physical:
+			lens.emission_intensity = 260.0
+		lighting.register(fixture, fixture.get_meta(&"caption"), linked, lens)
 	lighting.set_environment(atmosphere.environment, $LightmapGI)
 
 	if not menu_preview:

@@ -16,7 +16,10 @@ func run() -> void:
 	root.add_child(game)
 	game._set_world("market")
 	var sky = game.atmosphere
+	var sky_normalization: float = sky.environment.background_intensity
 	sky.configure(0.0, false)
+	assert(is_equal_approx(sky.environment.background_intensity, sky_normalization))
+	assert(sky.get_node("Skylight").light_intensity_lux < 1.0)
 	var moon: DirectionalLight3D = sky.moon
 	assert(moon.visible and not sky.sun.visible)
 	var ground_lux := moon.light_intensity_lux * moon.light_energy * moon.global_basis.z.y
@@ -26,7 +29,10 @@ func run() -> void:
 	assert(fixture.spot_attenuation == 2.0)
 	assert(Photometry.atlas_scale(game.world.get_node("LightmapGI").light_data) < 0.02)
 	sky.configure(14.0, false)
+	assert(sky.get_node("Skylight").light_intensity_lux > 2500.0)
 	var forward_plus := RenderingServer.get_current_rendering_method() == &"forward_plus"
+	if forward_plus and DisplayServer.get_name() != "headless":
+		check_bake_exposure(game.world)
 	game.pause_menu._graphics_widgets["auto_exposure"][0].toggled.emit(false)
 	assert(not sky._exposure.auto_exposure_enabled)
 	assert(is_equal_approx(sky.environment.tonemap_exposure, sky.METER_GREY / sky._reference))
@@ -37,6 +43,10 @@ func run() -> void:
 		assert(sky.environment.tonemap_exposure == 1.0)
 
 	var camera_attributes: CameraAttributesPractical = sky._exposure.duplicate()
+	if forward_plus and DisplayServer.get_name() != "headless":
+		for id in ["garage", "studio"]:
+			game._set_world(id)
+			check_bake_exposure(game.world)
 	game._unload_world()
 	game.queue_free()
 	await process_frame
@@ -44,6 +54,19 @@ func run() -> void:
 		await test_meter(camera_attributes)
 	print("PHOTOMETRY: sun, moon, fixture output, atlases and exposure controls passed.")
 	quit()
+
+
+func check_bake_exposure(world: Node3D) -> void:
+	var authored := (load(world.scene_file_path) as PackedScene).instantiate()
+	var original: LightmapGIData = authored.get_node("LightmapGI").light_data
+	var calibrated: LightmapGIData = world.get_node("LightmapGI").light_data
+	var before: PackedColorArray = original.get("probe_data").sh
+	var after: PackedColorArray = calibrated.get("probe_data").sh
+	var scale := Photometry.atlas_scale(calibrated)
+	assert(before.size() > 0 and before.size() == after.size())
+	for index in before.size():
+		assert(after[index].is_equal_approx(before[index] * scale), "Probes and the static atlas must share the same exposure.")
+	authored.free()
 
 
 func test_meter(attributes: CameraAttributesPractical) -> void:

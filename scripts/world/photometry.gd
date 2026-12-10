@@ -5,7 +5,7 @@ const MOON_LUX := 0.12
 const EXPOSURE_ISO := 100.0
 # Godot uses this conversion for CameraAttributesPractical.
 const NORMALIZATION := EXPOSURE_ISO / 3072007.0
-const LEGACY_LIGHTMAP_SCALE := { "garage_compiled": 0.004, "garage": 0.004, "market_world": 0.013, "studio": 0.008 }
+const LEGACY_LIGHTMAP_SCALE := { "garage_compiled": 0.004, "garage": 0.004, "market_world": 0.0042, "studio": 0.008 }
 
 
 static func physical_units() -> bool:
@@ -70,17 +70,33 @@ static func calibrate_map(world: Node3D, profile: String) -> void:
 					"VergeRetainingWalls":
 						lumens = 6500.0
 			"studio":
-				lumens = 8000.0 if lamp.name in [&"Stage key", &"Stage rim"] else 2300.0
+				match lamp.name:
+					&"Stage key":
+						lumens = 18000.0
+					&"Stage rim":
+						lumens = 12000.0
+					&"Stage fill":
+						lumens = 16000.0
+					&"Backdrop wash":
+						lumens = 15000.0
+					_:
+						lumens = 2300.0
 				kelvin = 5600.0
 		calibrate_fixture(lamp, float(lamp.get_meta(&"fixture_lumens", lumens)),
 				float(lamp.get_meta(&"fixture_kelvin", kelvin)))
 	var lightmap := world.get_node_or_null("LightmapGI") as LightmapGI
-	if lightmap and lightmap.light_data and LEGACY_LIGHTMAP_SCALE.has(profile):
+	if lightmap and lightmap.light_data:
 		var probes: Dictionary = lightmap.light_data.get("probe_data")
-		# Interpret existing relative-unit atlases at the new intensity. Native rebakes already carry exposure.
-		if is_equal_approx(probes.get("baked_exposure", 0.0), 1.0):
-			var calibrated := lightmap.light_data.duplicate() as LightmapGIData
+		if is_equal_approx(probes.get("baked_exposure", 0.0), 1.0) and LEGACY_LIGHTMAP_SCALE.has(profile):
 			probes.baked_exposure = NORMALIZATION / float(LEGACY_LIGHTMAP_SCALE[profile])
+		if probes.has("baked_exposure"):
+			# Godot applies baked exposure to the atlas, but reads the probe coefficients as-is.
+			var scale := NORMALIZATION / maxf(float(probes.baked_exposure), 0.000001)
+			var coefficients: PackedColorArray = probes.sh
+			for index in coefficients.size():
+				coefficients[index] *= scale
+			probes.sh = coefficients
+			var calibrated := lightmap.light_data.duplicate() as LightmapGIData
 			calibrated.set("probe_data", probes)
 			lightmap.light_data = calibrated
 
