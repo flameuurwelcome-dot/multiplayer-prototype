@@ -50,6 +50,8 @@ func _ready() -> void:
 		_reference = 0.0012 if _physical else 0.10
 		if _profile == "studio":
 			_reference = 0.0019 if _physical else 0.14
+		if _fixed_exposure:
+			_reference = 0.00155 if _physical else METER_GREY
 		if _physical:
 			environment.ambient_light_energy *= 0.005
 			environment.fog_light_energy *= 0.004
@@ -80,7 +82,8 @@ func _ready() -> void:
 
 func set_auto_exposure(enabled: bool) -> void:
 	_exposure.auto_exposure_enabled = enabled and not _fixed_exposure
-	_exposure.exposure_multiplier = 1.0 if _exposure.auto_exposure_enabled else METER_GREY / _reference
+	# Tone mapping applies the fixed gain to ambient, sky and emissive effects together.
+	environment.tonemap_exposure = 1.0 if _exposure.auto_exposure_enabled else METER_GREY / _reference
 
 
 func _update_meter() -> void:
@@ -99,7 +102,7 @@ func _update_meter() -> void:
 	_exposure.auto_exposure_min_sensitivity = minimum * 800.0
 	_exposure.auto_exposure_max_sensitivity = maximum * 800.0
 	if not _exposure.auto_exposure_enabled:
-		_exposure.exposure_multiplier = METER_GREY / _reference
+		environment.tonemap_exposure = METER_GREY / _reference
 
 
 func configure(value: float, advance: bool) -> void:

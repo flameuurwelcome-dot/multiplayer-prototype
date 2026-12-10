@@ -29,8 +29,12 @@ func run() -> void:
 	var forward_plus := RenderingServer.get_current_rendering_method() == &"forward_plus"
 	game.pause_menu._graphics_widgets["auto_exposure"][0].toggled.emit(false)
 	assert(not sky._exposure.auto_exposure_enabled)
+	assert(is_equal_approx(sky.environment.tonemap_exposure, sky.METER_GREY / sky._reference))
+	assert(sky._exposure.exposure_multiplier == 1.0)
 	game.pause_menu._graphics_widgets["auto_exposure"][0].toggled.emit(true)
 	assert(sky._exposure.auto_exposure_enabled == forward_plus)
+	if forward_plus:
+		assert(sky.environment.tonemap_exposure == 1.0)
 
 	var camera_attributes: CameraAttributesPractical = sky._exposure.duplicate()
 	game._unload_world()
